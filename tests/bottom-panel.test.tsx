@@ -26,14 +26,26 @@ function buildResult(overrides: Partial<BuildResult> = {}): BuildResult {
 }
 
 describe("BottomPanel", () => {
-  it("has the build and diagnostics tabs and renders only the active body", () => {
+  it("is the build's panel, with no second diagnostics copy in it", () => {
     const html = renderToStaticMarkup(
-      <BottomPanel tab="build" onTabChange={() => undefined} build={<p>build-body</p>} diagnostics={<p>diagnostics-body</p>} />,
+      <BottomPanel build={<p>build-body</p>} onCollapse={() => undefined} />,
     );
-    expect(html).toContain('data-testid="bottom-tab-build"');
-    expect(html).toContain('data-testid="bottom-tab-diagnostics"');
+    // One responsibility, one label, no tab strip to choose a duplicate through.
+    expect(html).toContain('data-testid="bottom-panel-title"');
+    expect(html).toContain("Build output");
     expect(html).toContain("build-body");
-    expect(html).not.toContain("diagnostics-body");
+    // Diagnostics has one canonical destination (System Status); the bottom panel does not
+    // repeat it — which is exactly what the IA remediation deleted.
+    expect(html).not.toContain("bottom-tab-diagnostics");
+    expect(html).not.toContain("status-facts");
+  });
+
+  it("offers the collapse control that Ctrl+J restores", () => {
+    const html = renderToStaticMarkup(
+      <BottomPanel build={<p>build-body</p>} onCollapse={() => undefined} />,
+    );
+    expect(html).toContain('data-testid="bottom-panel-collapse"');
+    expect(html).toContain("Ctrl+J reopens it");
   });
 });
 
@@ -72,5 +84,32 @@ describe("BuildOutputView", () => {
     const html = renderToStaticMarkup(<BuildOutputView status={failed} lastSuccessful={null} />);
     expect(html).toMatch(/data-state="failed"/);
     expect(html).toContain("TS2307");
+  });
+
+  it("lists the session's build history, newest last, from the manager's own records", () => {
+    const history = [
+      buildResult({ id: "build-x-1", ok: false, failure: { kind: "compile", summary: "the production build failed", detail: "TS2307: Cannot find module", hint: "fix the import" } }),
+      buildResult({ id: "build-x-2", ok: true, durationMs: 3800 }),
+    ];
+    const html = renderToStaticMarkup(
+      <BuildOutputView status={{ kind: "ok", id: "build-x-2", durationMs: 3800 }} lastSuccessful={history[1]!} history={history} />,
+    );
+    expect(html).toContain('data-testid="build-history"');
+    const rows = html.match(/data-testid="build-history-row"/g) ?? [];
+    expect(rows).toHaveLength(2);
+    // Order is judged inside the history section alone: the live status rows above it
+    // already name the successful build's id.
+    const historyHtml = html.slice(html.indexOf('data-testid="build-history"'));
+    expect(historyHtml.indexOf("build-x-1")).toBeLessThan(historyHtml.indexOf("build-x-2"));
+    // A failure keeps its reason; a success keeps its duration. Nothing is inferred.
+    expect(html).toContain("TS2307");
+    expect(html).toContain("3.8 s");
+  });
+
+  it("renders no history section when the manager has no records", () => {
+    const html = renderToStaticMarkup(
+      <BuildOutputView status={initialBuild()} lastSuccessful={null} history={[]} />,
+    );
+    expect(html).not.toContain('data-testid="build-history"');
   });
 });

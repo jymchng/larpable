@@ -22,7 +22,13 @@
 
 export type ThemeKind = "dark" | "light";
 export type WorkspacePresetKind = "preview" | "balanced" | "developer";
-export type InspectorTabKind = "files" | "changes" | "environment" | "diagnostics";
+/**
+ * The inspector's tabs. The IA remediation removed the Environment and Diagnostics tabs —
+ * machine health has one canonical destination (System Status), and a second, third and
+ * fourth copy of the status facts was the duplication the remediation exists to delete.
+ * Legacy stored values ("environment"/"diagnostics") fall back to "files" on read.
+ */
+export type InspectorTabKind = "files" | "changes";
 
 /** The preferences the shell reads, all user-owned, none machine-owned. */
 export interface WorkspacePreferences {
@@ -59,7 +65,9 @@ export interface PreferenceStorage {
 
 const THEMES: readonly ThemeKind[] = ["dark", "light"];
 const PRESETS: readonly WorkspacePresetKind[] = ["preview", "balanced", "developer"];
-const TABS: readonly InspectorTabKind[] = ["files", "changes", "environment", "diagnostics"];
+const TABS: readonly InspectorTabKind[] = ["files", "changes"];
+/** Tabs the inspector used to have; a stored value of these reads as "files". */
+const RETIRED_TABS: readonly string[] = ["environment", "diagnostics"];
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
@@ -82,6 +90,13 @@ export function parsePreferences(raw: string | null): WorkspacePreferences {
   }
   if (typeof data !== "object" || data === null) return { ...DEFAULT_PREFERENCES };
   const record = data as Record<string, unknown>;
+  // A stored tab the inspector no longer has reads as "files", not as a broken tab: the
+  // removal is a UI decision, and old stored state must not break the new shell.
+  const storedTab = typeof record.inspectorTab === "string" ? record.inspectorTab : null;
+  const inspectorTab =
+    storedTab !== null && RETIRED_TABS.includes(storedTab)
+      ? DEFAULT_PREFERENCES.inspectorTab
+      : oneOf(record.inspectorTab, TABS, DEFAULT_PREFERENCES.inspectorTab);
   return {
     theme: oneOf(record.theme, THEMES, DEFAULT_PREFERENCES.theme),
     sidebarCollapsed:
@@ -89,7 +104,7 @@ export function parsePreferences(raw: string | null): WorkspacePreferences {
         ? record.sidebarCollapsed
         : DEFAULT_PREFERENCES.sidebarCollapsed,
     preset: oneOf(record.preset, PRESETS, DEFAULT_PREFERENCES.preset),
-    inspectorTab: oneOf(record.inspectorTab, TABS, DEFAULT_PREFERENCES.inspectorTab),
+    inspectorTab,
     inspectorOpen:
       typeof record.inspectorOpen === "boolean"
         ? record.inspectorOpen

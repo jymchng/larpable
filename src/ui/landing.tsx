@@ -33,6 +33,8 @@ export interface LandingProps {
   onOpenProject: (id: string) => void;
   onRenameProject: (id: string, name: string) => void;
   onRemoveProject: (id: string) => void;
+  /** Open the canonical Projects directory (the "view all" hand-off). */
+  onViewAllProjects?: () => void;
   /** The store's metadata, already sorted by the caller (newest first). */
   projects: readonly ProjectMetadata[];
   /** True while a project action is running. */
@@ -60,6 +62,7 @@ export function Landing({
   onOpenProject,
   onRenameProject,
   onRemoveProject,
+  onViewAllProjects,
   projects,
   projectsBusy = false,
   projectsUnavailable = false,
@@ -142,7 +145,9 @@ export function Landing({
 
         <TemplateGallery onCreate={onCreateTemplate} disabled={projectsUnavailable} />
 
-        {/* Recent projects (§5.1): the store's metadata, newest first. */}
+        {/* Recent projects (§5.1): the store's metadata, newest first — a curated section
+            of the same cards the Projects page renders, with a hand-off to the directory
+            rather than a second project manager. */}
         <section aria-label="Recent projects" className="mt-8" data-testid="recent-projects">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase">
@@ -150,6 +155,15 @@ export function Landing({
             </h2>
             {projectsUnavailable ? (
               <span className="text-muted-foreground text-[11px]">Available when Linux is ready</span>
+            ) : onViewAllProjects !== undefined ? (
+              <button
+                type="button"
+                data-testid="landing-view-all-projects"
+                onClick={onViewAllProjects}
+                className="text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center rounded-md px-1.5 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                View all projects
+              </button>
             ) : null}
           </div>
           {recent.length === 0 ? (

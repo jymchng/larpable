@@ -26,16 +26,23 @@ import {
   type WorkspacePreferences,
 } from "@/ui/preferences";
 import { deriveProjectName, uniqueName } from "@/ui/project-naming";
+import { ProjectsPage } from "@/ui/projects-page";
 import { presetByKind, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { DEFAULT_STAGE, stageFromSearch } from "@/ui/stage";
 import { Dashboard } from "@/ui/dashboard";
-import { EnvironmentPanel } from "@/ui/environment-panel";
+import {
+  DEFAULT_SURFACE,
+  isSettingsSection,
+  surfaceFromSearch,
+  type SettingsSection,
+  type SurfaceKind,
+} from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
 import { SettingsPage } from "@/ui/settings-page";
-import { SettingsPanel } from "@/ui/settings-panel";
-import { StatusFacts } from "@/ui/status-bar-view";
+import { SystemStatusPage } from "@/ui/system-status";
+import { WorkspaceStatusIndicator } from "@/ui/workspace-status";
+import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
-import { DEFAULT_SURFACE, surfaceFromSearch, type SurfaceKind } from "@/ui/surface";
 import type { TemplateDef } from "@/ui/templates";
 import { TerminalPanel } from "@/ui/terminal-panel";
 import { NO_TERMINAL, type TerminalStatus } from "@/ui/terminal-connection";
@@ -59,13 +66,16 @@ import type { WorkspacePresetKind } from "@/ui/preferences";
 
 /**
  * Container: owns the async reads, the booted environment, the UI preferences and the
- * three surfaces, and hands plain values down. Keeping that here is what lets `Dashboard`,
- * `Landing`, `SettingsPage` and the shell stay deterministic in tests.
+ * surfaces, and hands plain values down. Keeping that here is what lets `Dashboard`,
+ * `Landing`, `ProjectsPage`, `SettingsPage`, `SystemStatusPage` and the shell stay
+ * deterministic in tests.
  *
- * The redesign (prds/02-ui-transformation-prd.md) keeps every existing wiring — machine,
- * preview, build, agent, projects, toasts — and adds the application surfaces around it:
- * the landing page (§4), the inspector (§9), the bottom panel (§10), the settings page
- * (§13), the command palette (§16) and the persisted preferences (§17.5).
+ * The IA remediation (docs/ui-information-architecture.md) keeps every existing wiring —
+ * machine, preview, build, agent, projects, toasts — and reorganises the destinations:
+ * one Projects directory, one Settings page (the workspace cog navigates instead of
+ * rendering a second form), one System Status page (the status facts render exactly once),
+ * and a mobile Tools stage. The surfaces stay mounted in the shell, so navigation never
+ * drops a streaming reply, a build in flight or the terminal.
  */
 export function App() {
   const support = useMemo(
@@ -83,6 +93,14 @@ export function App() {
     () => (typeof window === "undefined" ? DEFAULT_SURFACE : surfaceFromSearch(window.location.search)),
     [],
   );
+  // Which Settings section a `?section=ai` link names — the deep link the workspace cog
+  // produces. Null when no link named one, so a normal visit highlights nothing. Read
+  // once, for the same reason as the surface.
+  const initialSettingsSection = useMemo<SettingsSection | null>(() => {
+    if (typeof window === "undefined") return null;
+    const value = new URLSearchParams(window.location.search).get("section");
+    return isSettingsSection(value) ? value : null;
+  }, []);
   // The device, read once: the handset notes are about the hardware, which does not change
   // during a session, and re-reading a user agent on every render buys nothing.
   const handset = useMemo(() => detectHandset(), []);
@@ -126,14 +144,14 @@ export function App() {
   const projects = useProjects({ environment: environment.environment });
   const activeProjectName = projects.state.active?.name ?? null;
   // The build: one controller per machine, behind the warm-runtime gate, publishing into the
-  // pane's strip and the status bar. Its successful id is what the preview publishes, so the
-  // frame always shows exactly the bytes that were built.
+  // pane's strip, the status facts and the build panel. Its successful id is what the preview
+  // publishes, so the frame always shows exactly the bytes that were built.
   const build = useBuild({
     environment: environment.environment,
     onBuilt: (result) => preview.refresh(result.id),
   });
   // The agent's Netlify tool validates against the last successful build, read at call time;
-  // the run's own verdict is what the status bar's Netlify segment renders.
+  // the run's own verdict is what the status facts' Netlify segment renders.
   const netlify = useNetlify({
     environment: environment.environment,
     lastBuild: () => build.port?.lastSuccessfulBuild() ?? null,
@@ -150,7 +168,8 @@ export function App() {
   // Everything the app has to *announce* is a toast. `notifications.ts` derives one
   // notification per source from the objects above — the machine, the build, the preview, the
   // app server, the Netlify check — and names its colour; this hook raises whatever is new and
-  // forgets whatever has gone quiet.
+  // forgets whatever has gone quiet. The ownership matrix in `docs/toast.md` records, event by
+  // event, which announcements are toasts and which are persistent state.
   const toast = useToast();
   useNotifications(toast.raise, {
     environment: environment.snapshot,
@@ -167,8 +186,8 @@ export function App() {
     distroQuery.error ? distroQuery.error.message : null,
   );
 
-  // The terminal's own answer to "is my shell attached?", held here because the debug popover
-  // outlives the panel: the panel is a sibling in the layout and unmounts on the preview stage,
+  // The terminal's own answer to "is my shell attached?", held here because the status facts
+  // outlive the panel: the panel is a sibling in the layout and unmounts on the preview stage,
   // and a fact that vanished with it would be worse than no fact.
   const [terminalStatus, setTerminalStatus] = useState<TerminalStatus>(NO_TERMINAL);
 
@@ -214,8 +233,25 @@ export function App() {
   );
 
   // Which surface is on screen. The others stay mounted (see `AppShell`), so switching
-  // never drops a streaming reply, a build or the terminal (§3, §7.8).
+  // never drops a streaming reply, a build or the terminal.
   const [surface, setSurface] = useState<SurfaceKind>(initialSurface);
+  // The Settings section a deep link (or the workspace cog) asked for. Null when the user
+  // navigated here normally — the highlight is an arrival cue, not decoration.
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(
+    initialSettingsSection,
+  );
+
+  const navigateToSettings = useCallback(
+    (section: SettingsSection | null) => {
+      setSettingsSection(section);
+      setSurface("settings");
+    },
+    [],
+  );
+
+  const navigateToStatus = useCallback(() => {
+    setSurface("status");
+  }, []);
 
   // Templates navigation: the landing page, scrolled to the gallery. The scroll respects
   // reduced motion by asking the media query first (§14.7).
@@ -234,7 +270,8 @@ export function App() {
   const [draft, setDraft] = useState("");
 
   // ---------------------------------------------------------------------------
-  // The workspace's inspector: files, changes, environment, diagnostics (§9).
+  // The workspace's inspector: files, changes (§9). Machine health moved to System
+  // Status; the inspector inspects the project.
   // ---------------------------------------------------------------------------
   const files = useWorkspaceFiles({ environment: environment.environment });
 
@@ -316,7 +353,7 @@ export function App() {
           });
         }
       }).catch(() => {
-        // The failure is in projects.error and the landing page prints it.
+        // The failure is in projects.error and the surfaces print it.
       });
     },
     [projects, chat, toast],
@@ -334,7 +371,7 @@ export function App() {
           tone: "success",
         });
       }).catch(() => {
-        // The failure is in projects.error and the landing page prints it.
+        // The failure is in projects.error and the surfaces print it.
       });
     },
     [projects, toast],
@@ -343,20 +380,47 @@ export function App() {
   const openProjectFromList = useCallback(
     (id: string) => {
       void projects.open(id).then(() => setSurface("workspace")).catch(() => {
-        // The failure is in projects.error and the landing page prints it.
+        // The failure is in projects.error and the surfaces print it.
       });
     },
     [projects],
   );
 
-  // Projects newest-first, the landing page's and sidebar's shared order (§5.3).
+  // Deletion is an event (the matrix in docs/toast.md announces it once) and every
+  // surface's list reflects the result, because they all read the same store.
+  const removeProjectFromLists = useCallback(
+    (id: string) => {
+      const name = projects.state.projects.find((project) => project.id === id)?.name ?? null;
+      void projects.remove(id).then(() => {
+        toast.raise({
+          id: "project-deleted",
+          message: name === null ? "Project deleted." : `Deleted “${name}”.`,
+          tone: "success",
+        });
+      }).catch(() => {
+        // The failure is in projects.error and the surfaces print it.
+      });
+    },
+    [projects, toast],
+  );
+
+  const renameProjectFromLists = useCallback(
+    (id: string, name: string) => {
+      void projects.rename(id, name);
+    },
+    [projects],
+  );
+
+  // Projects newest-first, the one order every project surface shares (§5.3): the
+  // landing page's curated section, the Projects directory, the sidebar's recent rows.
   const sortedProjects = useMemo(
     () => [...projects.state.projects].sort((a, b) => b.updatedAt - a.updatedAt),
     [projects.state.projects],
   );
 
   // ---------------------------------------------------------------------------
-  // Shared status pieces.
+  // Shared status pieces: one derivation per fact, consumed by the status facts list,
+  // the workspace indicator and System Status.
   // ---------------------------------------------------------------------------
   const machineReady = environment.snapshot.status === "ready";
   const environmentSummaryText = describeEnvironment(environment.snapshot);
@@ -369,7 +433,8 @@ export function App() {
   // Every segment is derived from an object that owns the fact: the environment snapshot,
   // the build status the build hook publishes, the Netlify verdict the Netlify port
   // reported for the last run, the preview controller's own phase, and the terminal's
-  // connection state.
+  // connection state. This input is the status facts' whole diet — and, through
+  // `overallHealth`, the workspace chip's and System Status's verdict.
   const statusInput: StatusInput = {
     environment: environment.snapshot,
     project: { name: activeProjectName, root: DEFAULT_WORKSPACE_PATH },
@@ -379,26 +444,36 @@ export function App() {
     terminal: terminalStatus,
   };
 
-  const environmentBody = (
-    <EnvironmentPanel
-      support={support}
-      snapshot={environment.snapshot}
-      stage={environment.stage}
+  const health = useMemo(
+    () =>
+      overallHealth({
+        environment: environment.snapshot,
+        support,
+        build: build.status,
+        netlify: netlify.status,
+        preview: preview.phase,
+        terminal: terminalStatus,
+      }),
+    [environment.snapshot, support, build.status, netlify.status, preview.phase, terminalStatus],
+  );
+
+  // The workspace's one status indicator: machine chrome while the machine is in motion,
+  // the overall verdict when settled, System Status one press away either way.
+  const statusIndicator = (
+    <WorkspaceStatusIndicator
+      supported={support.ok}
+      status={environment.snapshot.status}
       busy={environment.busy}
-      selfTest={environment.selfTest}
-      selfTestBusy={environment.selfTestBusy}
-      bootDurationMs={environment.bootDurationMs}
+      stage={environment.stage}
       error={environment.error}
-      handset={handset}
-      compact
-      onBoot={environment.boot}
-      onSelfTest={environment.runSelfTest}
-      onShutdown={environment.shutdown}
+      health={health}
+      onOpenStatus={navigateToStatus}
+      onRetry={environment.boot}
     />
   );
 
   // ---------------------------------------------------------------------------
-  // Inspector bodies (§9). Each one comes from the object that owns its facts.
+  // Inspector bodies (§9). Files and changes — the two views that inspect the project.
   // ---------------------------------------------------------------------------
   const inspectorBodies = {
     files: (
@@ -426,55 +501,25 @@ export function App() {
         observedPaths={files.changes.map((change) => change.path)}
       />
     ),
-    environment: (
-      <div className="space-y-2">
-        <p data-testid="inspector-environment-sentence" className="font-mono text-[11.5px]">
-          {environmentSummaryText}
-        </p>
-        {environmentBody}
-      </div>
-    ),
-    diagnostics: (
-      <div className="space-y-2">
-        <StatusFacts input={statusInput} />
-        {support.problems.length > 0 ? (
-          <ul data-testid="inspector-support-problems" className="space-y-1">
-            {support.problems.map((problem) => (
-              <li key={problem} className="text-muted-foreground text-[11.5px]">
-                {problem}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {distro !== null ? (
-          <p className="text-muted-foreground text-[11.5px]">
-            Linux image: <span className="font-mono">{distro.head}</span> — {distro.detail}
-          </p>
-        ) : null}
-      </div>
-    ),
   };
 
   // ---------------------------------------------------------------------------
-  // The bottom panel (§10): the build's own record and the same diagnostics, in the
-  // workspace's technical view. The terminal keeps its existing home in the chat pane —
-  // a deliberate deviation, documented in docs/ui-redesign.md.
+  // The bottom panel (§10): the build's own record, in the workspace's technical view.
+  // The terminal keeps its existing home in the chat pane — a deliberate deviation,
+  // documented in docs/ui-redesign.md. Diagnostics is not here: System Status owns it.
   // ---------------------------------------------------------------------------
-  const [bottomTab, setBottomTab] = useState<"build" | "diagnostics">("build");
   const lastSuccessful = build.port?.lastSuccessfulBuild() ?? null;
   const bottomPanel = (
     <BottomPanel
-      tab={bottomTab}
-      onTabChange={setBottomTab}
       onCollapse={() => updatePreferences({ bottomPanelOpen: false })}
       build={
         <BuildOutputView
           status={build.status}
           lastSuccessful={lastSuccessful}
           packageManager={build.port?.packageManager ?? null}
+          history={build.port?.history() ?? []}
         />
       }
-      diagnostics={<StatusFacts input={statusInput} />}
     />
   );
 
@@ -488,8 +533,9 @@ export function App() {
       onSubmitPrompt={createFromPrompt}
       onCreateTemplate={createFromTemplate}
       onOpenProject={openProjectFromList}
-      onRenameProject={(id, name) => void projects.rename(id, name)}
-      onRemoveProject={(id) => void projects.remove(id)}
+      onRenameProject={renameProjectFromLists}
+      onRemoveProject={removeProjectFromLists}
+      onViewAllProjects={() => setSurface("projects")}
       projects={sortedProjects}
       projectsBusy={projects.busy}
       projectsUnavailable={!machineReady}
@@ -500,8 +546,55 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
+  // The Projects directory: the one canonical project manager (§5.2). The landing
+  // page's cards and the sidebar's recent rows read the same store; this page owns CRUD.
+  // ---------------------------------------------------------------------------
+  const projectsPage = (
+    <ProjectsPage
+      projects={sortedProjects}
+      projectsBusy={projects.busy}
+      projectsUnavailable={!machineReady}
+      projectsError={projects.error}
+      activeProjectId={projects.state.active?.id ?? null}
+      onOpenProject={openProjectFromList}
+      onRenameProject={renameProjectFromLists}
+      onRemoveProject={removeProjectFromLists}
+      onNewProject={() => setSurface("landing")}
+    />
+  );
+
+  // ---------------------------------------------------------------------------
+  // System Status: the one canonical diagnostics destination (§9). The status facts
+  // render here and nowhere else; the environment's operations — boot, self-test,
+  // shutdown — are reachable from exactly this page.
+  // ---------------------------------------------------------------------------
+  const systemStatus = (
+    <SystemStatusPage
+      health={health}
+      environmentSummary={environmentSummaryText}
+      support={support}
+      environment={environment.snapshot}
+      distro={distro}
+      statusInput={statusInput}
+      stage={environment.stage}
+      busy={environment.busy}
+      selfTest={environment.selfTest}
+      selfTestBusy={environment.selfTestBusy}
+      bootDurationMs={environment.bootDurationMs}
+      error={environment.error}
+      handset={handset}
+      onBoot={environment.boot}
+      onSelfTest={environment.runSelfTest}
+      onShutdown={environment.shutdown}
+      onOpenSettings={() => navigateToSettings("general")}
+      version={__APP_VERSION__}
+    />
+  );
+
+  // ---------------------------------------------------------------------------
   // The workspace: the existing dashboard, now with the inspector and the bottom panel,
-  // laid out per the chosen preset (§6.3).
+  // laid out per the chosen preset (§6.3). Both stay mounted whether or not they are
+  // visible — the phone's Tools stage shows them, and visibility never remounts them.
   // ---------------------------------------------------------------------------
   const preset = presetByKind(preferences.preset);
   const workspace = (
@@ -510,20 +603,15 @@ export function App() {
       support={support}
       environment={environment.snapshot}
       initialStage={initialStage}
-      distro={distro}
-      boot={{
-        busy: environment.busy,
-        stage: environment.stage,
-        error: environment.error,
-        onRetry: environment.boot,
-      }}
-      statusFacts={<StatusFacts input={statusInput} />}
+      statusIndicator={statusIndicator}
+      onOpenStatus={navigateToStatus}
+      onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
       inspectorButton={
         <IconButton
           testId="inspector-toggle"
           label={preferences.inspectorOpen ? "Hide the inspector" : "Show the inspector"}
-          hint="Files, changes and diagnostics"
+          hint="Files and changes"
           tone="nav"
           aria-pressed={preferences.inspectorOpen}
           onClick={() => updatePreferences({ inspectorOpen: !preferences.inspectorOpen })}
@@ -532,24 +620,16 @@ export function App() {
         </IconButton>
       }
       inspector={
-        preferences.inspectorOpen ? (
-          <InspectorPanel
-            tab={preferences.inspectorTab}
-            onTabChange={(tab) => updatePreferences({ inspectorTab: tab })}
-            bodies={inspectorBodies}
-            onClose={() => updatePreferences({ inspectorOpen: false })}
-          />
-        ) : undefined
-      }
-      bottomPanel={preferences.bottomPanelOpen ? bottomPanel : undefined}
-      settings={
-        <SettingsPanel
-          settings={settings.settings}
-          onChange={settings.update}
-          preview={previewSettings}
-          problem={null}
+        <InspectorPanel
+          tab={preferences.inspectorTab}
+          onTabChange={(tab) => updatePreferences({ inspectorTab: tab })}
+          bodies={inspectorBodies}
+          onClose={() => updatePreferences({ inspectorOpen: false })}
         />
       }
+      inspectorVisible={preferences.inspectorOpen}
+      bottomPanel={bottomPanel}
+      bottomPanelVisible={preferences.bottomPanelOpen}
       chat={
         <ChatPanel
           state={chat.state}
@@ -564,25 +644,6 @@ export function App() {
           blockedReason={chat.blockedReason}
           draft={draft}
           onDraftChange={setDraft}
-        />
-      }
-      environmentPanel={
-        <EnvironmentPanel
-          support={support}
-          snapshot={environment.snapshot}
-          stage={environment.stage}
-          busy={environment.busy}
-          selfTest={environment.selfTest}
-          selfTestBusy={environment.selfTestBusy}
-          bootDurationMs={environment.bootDurationMs}
-          error={environment.error}
-          handset={handset}
-          // It is the body of the debug popover, so it drops its own card framing and keeps
-          // the controls.
-          compact
-          onBoot={environment.boot}
-          onSelfTest={environment.runSelfTest}
-          onShutdown={environment.shutdown}
         />
       }
       terminal={
@@ -621,8 +682,9 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // Settings page (§13): the existing provider and preview bodies, plus theme, layout
-  // and the environment's facts.
+  // Settings page: the one settings destination (§10). The provider and preview bodies
+  // are the same components the old popover rendered — one implementation — and the
+  // machine's facts are not here: System Status owns them, and this page links there.
   // ---------------------------------------------------------------------------
   const settingsPage = (
     <SettingsPage
@@ -633,11 +695,8 @@ export function App() {
       onThemeChange={(theme) => updatePreferences({ theme })}
       preset={preferences.preset}
       onPresetChange={applyPreset}
-      environmentBody={environmentBody}
-      environmentSummary={environmentSummaryText}
-      support={support}
-      distro={distro}
-      bootDurationMs={environment.bootDurationMs}
+      section={settingsSection}
+      onOpenSystemStatus={navigateToStatus}
       version={__APP_VERSION__}
     />
   );
@@ -658,8 +717,24 @@ export function App() {
         run: navigateToTemplates,
       },
       { id: "go-landing", label: "Go to Home", group: "Navigate", run: () => { setSurface("landing"); } },
+      { id: "go-projects", label: "Go to Projects", group: "Navigate", run: () => { setSurface("projects"); } },
       { id: "go-workspace", label: "Go to Workspace", group: "Navigate", run: () => { setSurface("workspace"); } },
-      { id: "go-settings", label: "Go to Settings", group: "Navigate", run: () => { setSurface("settings"); } },
+      { id: "go-settings", label: "Go to Settings", group: "Navigate", run: () => { navigateToSettings(null); } },
+      {
+        id: "go-settings-ai",
+        label: "Open AI settings",
+        group: "Navigate",
+        keywords: "provider model key",
+        run: () => navigateToSettings("ai"),
+      },
+      {
+        id: "go-settings-preview",
+        label: "Open preview settings",
+        group: "Navigate",
+        keywords: "port build directory",
+        run: () => navigateToSettings("preview"),
+      },
+      { id: "go-status", label: "Open System Status", group: "Navigate", run: navigateToStatus },
       {
         id: "toggle-sidebar",
         label: preferences.sidebarCollapsed ? "Expand the sidebar" : "Collapse the sidebar",
@@ -701,15 +776,6 @@ export function App() {
         run: () => preview.refresh(lastSuccessful?.id),
       },
       {
-        id: "open-environment",
-        label: "Open environment information",
-        group: "Workspace",
-        run: () => {
-          updatePreferences({ inspectorOpen: true, inspectorTab: "environment" });
-          setSurface("workspace");
-        },
-      },
-      {
         id: "open-files",
         label: "Open the file explorer",
         group: "Workspace",
@@ -718,8 +784,26 @@ export function App() {
           setSurface("workspace");
         },
       },
+      {
+        id: "open-changes",
+        label: "Open the change explorer",
+        group: "Workspace",
+        run: () => {
+          updatePreferences({ inspectorOpen: true, inspectorTab: "changes" });
+          setSurface("workspace");
+        },
+      },
+      {
+        id: "open-build-output",
+        label: "Open the build output",
+        group: "Workspace",
+        run: () => {
+          updatePreferences({ bottomPanelOpen: true });
+          setSurface("workspace");
+        },
+      },
     ];
-  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, applyPreset, updatePreferences]);
+  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, navigateToSettings, navigateToStatus, applyPreset, updatePreferences]);
 
   useKeyboardShortcuts(
     useMemo(
@@ -734,7 +818,7 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // The shell (§3): sidebar left, one surface right, switcher strip on a phone.
+  // The shell: sidebar left, one surface right, switcher strip on a phone.
   // ---------------------------------------------------------------------------
   const sidebar = (
     <AppSidebar
@@ -766,8 +850,10 @@ export function App() {
         onNavigate={setSurface}
         sidebar={sidebar}
         landing={landing}
+        projects={projectsPage}
         workspace={workspace}
         settings={settingsPage}
+        status={systemStatus}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a

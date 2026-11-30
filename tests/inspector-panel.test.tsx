@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The inspector's shell and its two developer views: tabs switch, the file tree renders
- * the guest listing's shape, the change explorer reads only tool records.
+ * the guest listing's shape, the change explorer reads only tool records. The Environment
+ * and Diagnostics tabs are gone — machine health has one canonical destination (System
+ * Status), so the inspector renders project facts only.
  */
 
 import { act } from "react";
@@ -59,18 +61,13 @@ describe("InspectorPanel", () => {
   const bodies = {
     files: <p>files-body</p>,
     changes: <p>changes-body</p>,
-    environment: <p>environment-body</p>,
-    diagnostics: <p>diagnostics-body</p>,
   };
 
   it("renders one tab per view, with the active body only", () => {
     const html = renderToStaticMarkup(<InspectorPanel tab="files" onTabChange={() => undefined} bodies={bodies} />);
-    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual([
-      "files",
-      "changes",
-      "environment",
-      "diagnostics",
-    ]);
+    // Two tabs, not four: environment and diagnostics moved to System Status, and the
+    // removal is the point of the consolidation, not a regression.
+    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual(["files", "changes"]);
     expect(html).toContain("files-body");
     expect(html).not.toContain("changes-body");
     expect(html).toMatch(/role="tablist"/);
@@ -87,12 +84,12 @@ describe("InspectorPanel", () => {
       />,
     );
     act(() => {
-      (container!.querySelector('[data-testid="inspector-tab-diagnostics"]') as HTMLButtonElement).click();
+      (container!.querySelector('[data-testid="inspector-tab-changes"]') as HTMLButtonElement).click();
     });
     act(() => {
       (container!.querySelector('[data-testid="inspector-close"]') as HTMLButtonElement).click();
     });
-    expect(events).toEqual(["diagnostics", "close"]);
+    expect(events).toEqual(["changes", "close"]);
   });
 });
 

@@ -9,21 +9,17 @@
  * This is a *static-markup* test, which is the only layer this suite has for layout: the real
  * Escape / press-outside / focus behaviour belongs to `Popover` and is measured in Chromium by
  * `bun run acceptance:debug` and `bun run acceptance:popover`. What can be asserted here is the
- * thing a refactor would silently undo: the facts are *inside* the surface, there is no second
- * copy of them in the layout, and the controls the environment card owns are reachable there.
+ * thing a refactor would silently undo: the popover is a *summary* — environment sentence,
+ * support verdict, requirements — with a link to System Status, and it no longer embeds the
+ * status-facts list, the machine controls or the image line that now live on their one page.
  */
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { summarizeDistro, type DistroAssetStatus } from "../src/env/distro";
 import { describeEnvironment, INITIAL_ENVIRONMENT } from "../src/env/status";
 import { evaluateSupport } from "../src/env/support";
-import type { StatusInput } from "../src/ui/status-bar";
-import { StatusFacts } from "../src/ui/status-bar-view";
 import { Dashboard, DEBUG_POPOVER_ID } from "../src/ui/dashboard";
-import { EnvironmentPanel } from "../src/ui/environment-panel";
-import { NO_TERMINAL } from "../src/ui/terminal-connection";
 
 const supported = evaluateSupport({
   crossOriginIsolated: true,
@@ -31,34 +27,14 @@ const supported = evaluateSupport({
   sharedArrayBuffer: true,
 });
 
-const debianAsset: DistroAssetStatus = {
-  entry: {
-    name: "debian",
-    file: "debian.erofs",
-    size: 72_593_408,
-    sha256: "d5894fa27ee868108c56c8a635d122687937c741f26535296e7b61b5e2c2f5e8",
-    image: "debian-13.7-a6bb4b5e547bc28a",
-  },
-  url: "/distros/debian.erofs",
-  present: true,
-  bytes: 72_593_408,
-};
-
-/** The six facts, in the state the user quoted: everything up, nothing built or deployed yet. */
-const FACTS: StatusInput = {
-  environment: {
-    status: "ready",
-    runtime: "node (guest shim)",
-    distro: "debian",
-    cpus: 4,
-    memoryMiB: 2048,
-    error: null,
-  },
-  project: { name: null, root: "/workspace" },
-  build: { kind: "none" },
-  netlify: { kind: "unknown" },
-  preview: { kind: "idle" },
-  terminal: NO_TERMINAL,
+/** The environment state the popover's sentence summarises: everything up, nothing built. */
+const FACTS_ENVIRONMENT = {
+  status: "ready" as const,
+  runtime: "node (guest shim)",
+  distro: "debian",
+  cpus: 4,
+  memoryMiB: 2048,
+  error: null,
 };
 
 /** A literal string as a regular expression, for counting how often a sentence was rendered. */
@@ -66,33 +42,13 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function render(options: { support?: typeof supported; withPanel?: boolean } = {}): string {
+function render(options: { support?: typeof supported; onOpenStatus?: () => void } = {}): string {
   return renderToStaticMarkup(
     <Dashboard
       version="9.9.9"
       support={options.support ?? supported}
-      environment={FACTS.environment}
-      distro={summarizeDistro([debianAsset], null)}
-      statusFacts={<StatusFacts input={FACTS} />}
-      {...(options.withPanel === false
-        ? {}
-        : {
-            environmentPanel: (
-              <EnvironmentPanel
-                support={options.support ?? supported}
-                snapshot={FACTS.environment}
-                stage={null}
-                busy={false}
-                selfTest={null}
-                selfTestBusy={false}
-                error={null}
-                onBoot={() => undefined}
-                onSelfTest={() => undefined}
-                onShutdown={() => undefined}
-                compact
-              />
-            ),
-          })}
+      environment={FACTS_ENVIRONMENT}
+      {...(options.onOpenStatus !== undefined ? { onOpenStatus: options.onOpenStatus } : {})}
     />,
   );
 }
@@ -124,33 +80,25 @@ describe("the debug popover", () => {
     expect(html).toContain('aria-modal="false"');
   });
 
-  it("holds all six facts, with no second copy in the layout", () => {
-    const html = render();
+  it("is a summary and a link: the status facts render once, on System Status", () => {
+    const html = render({ onOpenStatus: () => undefined });
     const panel = surface(html);
 
-    for (const key of ["linux", "runtime", "project", "build", "netlify", "preview"]) {
-      expect(panel).toContain(`data-testid="status-${key}"`);
-      expect(panel).toContain(`data-value=`);
-    }
-    // The values the user quoted are the ones rendered from the same derivation.
-    expect(panel).toContain('data-value="Ready"');
-    expect(panel).toContain('data-value="node (guest shim)"');
-    expect(panel).toContain('data-value="/workspace"');
-    expect(panel).toContain('data-value="not validated"');
-    // Exactly one list, and it is after the surface opens.
-    expect(html.match(/data-testid="status-facts"/g)).toHaveLength(1);
-    expect(html.indexOf('data-testid="status-facts"')).toBeGreaterThan(
-      html.indexOf(`id="${DEBUG_POPOVER_ID}"`),
-    );
-    // Nothing of the old band survives outside the header.
-    expect(html.indexOf('data-testid="status-facts"')).toBeLessThan(html.indexOf("</header>"));
-    expect(html).not.toContain('data-testid="status-bar"');
+    // The sentence and the verdict stay (they are the summary the user asked for)…
+    expect(panel).toContain('data-testid="environment-verdict"');
+    expect(panel).toContain('data-testid="requirements-status"');
+    // …but the seven-row facts list does not: its one home is the System Status page, and
+    // a second copy here was the duplication the IA remediation exists to delete.
+    expect(html).not.toContain('data-testid="status-facts"');
+    // The link is the way through to the full report.
+    expect(panel).toContain('data-testid="debug-open-system-status"');
+    expect(panel).toContain("Open System Status");
   });
 
   it("shows the environment sentence and the support verdict as rows inside the surface", () => {
     const html = render();
     const panel = surface(html);
-    const sentence = describeEnvironment(FACTS.environment);
+    const sentence = describeEnvironment(FACTS_ENVIRONMENT);
 
     // The sentence the user quoted ("Linux: Ready | Distro: debian | Runtime: … | CPUs: 2 |
     // Memory: 1024 MiB") is rendered for real, not only in the hidden live region.
@@ -186,7 +134,7 @@ describe("the debug popover", () => {
 
   it("keeps the sentence out of the layout: the only other copy is the sr-only live region", () => {
     const html = render();
-    const sentence = describeEnvironment(FACTS.environment);
+    const sentence = describeEnvironment(FACTS_ENVIRONMENT);
 
     // Two copies exist, and both are accounted for: the popover row above, and the hidden
     // region a screen reader hears while the popover is closed.
@@ -215,14 +163,16 @@ describe("the debug popover", () => {
     }
   });
 
-  it("keeps the Boot, self-test and Shut down controls reachable inside it", () => {
+  it("keeps the machine's operations out: their one home is System Status", () => {
     const panel = surface(render());
 
+    // Boot, self-test and shutdown are operations, not chrome — the IA remediation gives
+    // them one destination, and the debug popover carries neither the controls nor the
+    // compact environment card anymore.
     for (const testId of ["boot-button", "self-test-button", "shutdown-button"]) {
-      expect(panel).toContain(`data-testid="${testId}"`);
+      expect(panel).not.toContain(`data-testid="${testId}"`);
     }
-    // The compact card drops its framing, not its controls.
-    expect(panel).toContain('data-testid="environment-panel" data-compact="true"');
+    expect(panel).not.toContain('data-testid="environment-panel"');
   });
 
   it("states the requirements as one line, with the three checks in the detail", () => {
@@ -254,11 +204,9 @@ describe("the debug popover", () => {
     expect(panel).not.toContain('data-testid="support-problems"');
   });
 
-  it("shows the Linux image on one line, with the download state as its tone", () => {
+  it("leaves the Linux image to System Status, which names it next to the machine", () => {
     const panel = surface(render());
 
-    expect(panel).toContain('data-testid="image-line"');
-    expect(panel).toContain("Linux image");
-    expect(panel).toContain("debian");
+    expect(panel).not.toContain("Linux image");
   });
 });

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The settings page: the categories exist, the theme and layout are settable, the
- * provider and preview bodies are the same components the popover uses, and the security
- * note stays honest about the limitation the UI did not fix.
+ * The settings page: the canonical sections, the theme and layout are settable, the
+ * provider and preview bodies are the same single implementation, sections deep-link,
+ * the machine's facts are *not* here (System Status owns them, and the page links to it),
+ * and the security note stays honest about the limitation the UI did not fix.
  */
 
 import { act } from "react";
@@ -44,23 +45,36 @@ function pageProps(overrides: Partial<Parameters<typeof SettingsPage>[0]> = {}) 
     onThemeChange: () => undefined,
     preset: "balanced" as const,
     onPresetChange: () => undefined,
-    environmentSummary: "Linux: Ready | CPUs: 2",
+    onOpenSystemStatus: () => undefined,
     version: "9.9.9",
     ...overrides,
   };
 }
 
 describe("SettingsPage", () => {
-  it("has the PRD's sections, with the provider body intact", () => {
+  it("has the canonical sections, with the one provider body intact", () => {
     const html = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
     expect(html).toContain('data-testid="settings-section-general"');
     expect(html).toContain('data-testid="settings-section-provider"');
-    expect(html).toContain('data-testid="settings-section-environment"');
     expect(html).toContain('data-testid="settings-section-advanced"');
-    // The provider body is the same panel the popover holds: same testids, same note.
+    // The provider body is the one implementation: same testids, same note.
     expect(html).toContain('data-testid="settings-panel"');
     expect(html).toContain('data-testid="settings-provider-default"');
     expect(html).toContain('data-testid="settings-model"');
+    // Machine facts are not settings — the environment card is gone from this page.
+    expect(html).not.toContain('data-testid="settings-section-environment"');
+    expect(html).not.toContain('data-testid="environment-panel"');
+    // …and the page links to where they went.
+    expect(html).toContain('data-testid="settings-section-status"');
+    expect(html).toContain('data-testid="settings-open-system-status"');
+  });
+
+  it("marks the section a deep link named, and carries each section's DOM id", () => {
+    const html = renderToStaticMarkup(<SettingsPage {...pageProps({ section: "ai" })} />);
+    expect(html).toContain('id="settings-section-ai"');
+    expect(html).toMatch(/data-testid="settings-section-provider"[^\n]*class="[^"]*ring-primary/);
+    const plain = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
+    expect(plain).not.toMatch(/ring-primary/);
   });
 
   it("embeds the preview fields when there is a machine to point at", () => {
@@ -104,11 +118,14 @@ describe("SettingsPage", () => {
     expect(html).toContain("docs/security.md");
   });
 
-  it("names the environment's facts and the boot duration when it has them", () => {
+  it("hands the machine's facts to System Status instead of copying them", () => {
+    const events: string[] = [];
     const html = renderToStaticMarkup(
-      <SettingsPage {...pageProps({ environmentSummary: "Linux: Ready | CPUs: 2", bootDurationMs: 4200 })} />,
+      <SettingsPage {...pageProps({ onOpenSystemStatus: () => events.push("status") })} />,
     );
-    expect(html).toContain("Linux: Ready");
-    expect(html).toContain("4.2 s");
+    expect(html).toContain("System Status page");
+    // The old facts are gone from this page — no boot summary, no boot duration.
+    expect(html).not.toContain("Linux: Ready");
+    expect(html).not.toContain("booted in");
   });
 });

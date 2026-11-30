@@ -38,7 +38,7 @@ import {
   SELF_TEST_BUTTON,
   SUPPORT_PROBLEMS,
   ensureBooted,
-  openDiagnostics,
+  openSystemStatus,
   readStatusText,
 } from "./lib/boot.ts";
 import { sizeCommand, sizeFromTranscript, sizeLine, writeFileCommand } from "./lib/pty-channel.ts";
@@ -74,7 +74,7 @@ const SHELL_TIMEOUT_MS = 120_000;
 const SAVE_CONFIRM_TIMEOUT_MS = 30_000;
 
 /* The projects panel, as the browser renders it (goal `5db99b55`). These ids are asserted by
- * `tests/project-switcher.test.tsx`, so a rename breaks a unit test before it breaks this run. */
+ * `tests/project-time.test.ts`, so a rename breaks a unit test before it breaks this run. */
 const PROJECTS_TOGGLE = "[data-testid=projects-toggle]";
 const PROJECT_NAME_INPUT = "[data-testid=project-name]";
 const PROJECT_CREATE_SUBMIT = "[data-testid=project-create-submit]";
@@ -273,12 +273,13 @@ async function bootsToReady(page: Page): Promise<BootMeasurement> {
   });
   const wallClockMs = Date.now() - startedAt;
 
-  // The badges below live in the popover's Machine section, so open it (a no-op when the
-  // helper already did) and read them where the user would.
-  await openDiagnostics(page);
+  // The badges below live on the System Status surface (the machine section's one home
+  // under the IA remediation), so navigate there (a no-op when the helper already did)
+  // and read them where the user would.
+  await openSystemStatus(page);
 
   expect(
-    "supported browser: boot control offered in the debug popover",
+    "supported browser: boot control offered on System Status",
     (await page.locator("[data-testid=boot-button]").count()) === 1,
     `${await page.locator("[data-testid=boot-button]").count()} boot button(s)`,
   );
@@ -311,8 +312,8 @@ async function bootsToReady(page: Page): Promise<BootMeasurement> {
 }
 
 async function runsSelfTest(page: Page): Promise<SelfTestMeasurement> {
-  // The self-test control is one of the three the debug popover owns.
-  await openDiagnostics(page);
+  // The self-test control is one of the three machine operations System Status owns.
+  await openSystemStatus(page);
   await page.locator(SELF_TEST_BUTTON).click();
   await page.locator("[data-testid=self-test-report]").first().waitFor({ timeout: SELF_TEST_TIMEOUT_MS });
 
@@ -505,7 +506,7 @@ async function unsupportedPath(page: Page): Promise<UnsupportedMeasurement> {
    */
   const problems = page.locator(SUPPORT_PROBLEMS);
   await problems.first().waitFor({ state: "attached", timeout: 30_000 });
-  await openDiagnostics(page);
+  await openSystemStatus(page);
 
   // Read the popover's list when this build has it, otherwise the card's own alert.
   const requirementList = page.locator("[data-testid=requirement-problems]");

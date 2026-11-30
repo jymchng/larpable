@@ -366,11 +366,11 @@ async function main(): Promise<void> {
     // The shell boots itself on mount (src/ui/autoboot.ts), so the boot button is usually
     // already mid-boot and disabled here. Press it only when it is pressable, then wait
     // for Ready either way.
-    const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
+    const bootButton = page.locator("[data-testid=boot-button]");
     const bootStartedAt = Date.now();
     if (await bootButton.isEnabled()) await bootButton.click();
     await page
-      .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
+      .locator("[data-testid=env-status]", { hasText: "Ready" })
       .first()
       // The badge lives in the debug popover, which is closed during this run — its text
       // is still the machine's own report, so attachment (not visibility) is the signal.

@@ -4,9 +4,10 @@
  * Two changes broke every acceptance script at once, and neither is a bug:
  *
  * 1. the machine now starts itself on load (goal `b90fa622`);
- * 2. the boot / self-test / shut-down controls moved inside the debug popover (goal
- *    `14e53cab`), which is closed by default, so `[data-testid=boot-button]` is
- *    `display:none` until the `d` is pressed *and* is `disabled` while a boot runs.
+ * 2. the boot / self-test / shut-down controls live on the System Status surface (the IA
+ *    remediation gave them that one home; they used to sit in the debug popover), so
+ *    `[data-testid=boot-button]` is off-surface until the app navigates there, and it is
+ *    `disabled` while a boot runs.
  *
  * A script that clicks that button unconditionally therefore hangs on a hidden element or
  * presses a dead one. The decisions are not script-specific, so they live here once:
@@ -16,10 +17,12 @@
  *   DOM as a polite live region, so it is both the screen reader's status and this module's;
  * - `bootDecision` is pure, so the three cases a script must handle — ready, idle,
  *   unsupported — are unit tested instead of being rediscovered per script;
- * - `ensureBooted` does the waiting, opens the popover only when a press is genuinely
- *   needed, and reports which path it took so the transcript says what happened;
- * - `openDiagnostics` is exported on its own because anything else the popover owns (the
- *   self-test button, the six facts) has the same problem.
+ * - `ensureBooted` does the waiting, opens System Status only when a press is genuinely
+ *   needed (the machine's operations live there under the IA remediation — one home, not
+ *   the old debug-popover copy), and reports which path it took so the transcript says
+ *   what happened;
+ * - `openSystemStatus` is exported on its own because anything else that page owns (the
+ *   self-test button, the status facts) has the same problem.
  *
  * The summary is read rather than `[data-testid=env-status]` because that badge lives
  * inside the popover: waiting for it while the surface is closed waits for a hidden
@@ -50,7 +53,8 @@ import type { Page } from "playwright-core";
  * and "the script is looking at the wrong element".
  *
  *  1. `environment-summary` — the shell's `sr-only` polite live region (current build);
- *  2. `environment-sentence` — the same sentence inside the debug popover (current build, open);
+ *  2. `environment-sentence` — the same sentence inside the debug popover (open) or the
+ *     System Status page's summary;
  *  3. `footer` — the band that used to carry it (any older build).
  */
 export const FOOTER_STATUS =
@@ -65,11 +69,11 @@ export const SELF_TEST_BUTTON = "[data-testid=self-test-button]";
  * Where a support problem shows up, in either place it can.
  *
  * The environment card's own alert (`support-problems`) only renders in the card's full mode;
- * inside the debug popover the card is `compact` and the popover's *Requirements* section is
- * what lists the same strings (`requirement-problems`, rendered only when there are any). A
- * helper that looked for one of them would read "supported" on the half of the page that does
- * not render it, so it asks for both. `count()` on a selector list counts the union, which is
- * exactly the question being asked: does this page say it cannot boot anywhere?
+ * the compact card's callers list the same strings themselves (`requirement-problems`, in the
+ * debug popover, rendered only when there are any). A helper that looked for one of them would
+ * read "supported" on the half of the page that does not render it, so it asks for both.
+ * `count()` on a selector list counts the union, which is exactly the question being asked:
+ * does this page say it cannot boot anywhere?
  */
 export const SUPPORT_PROBLEMS =
   "[data-testid=support-problems], [data-testid=requirement-problems]";
@@ -148,7 +152,7 @@ export function bootDecision(observation: BootObservation): BootDecision {
       return {
         action: "press-boot",
         state,
-        reason: "the machine is not started, so it needs the Boot control inside the debug popover",
+        reason: "the machine is not started, so it needs the Boot control on System Status",
       };
     case "failed":
       return {
@@ -166,17 +170,42 @@ export function bootDecision(observation: BootObservation): BootDecision {
 }
 
 /**
- * Open the debug popover if it is closed. Returns `true` when this call opened it, so a
- * transcript can say whether anything was pressed.
+ * Navigate to the System Status surface if the app is not already on it. Returns `true`
+ * when this call navigated, so the caller knows to navigate back afterwards.
+ *
+ * The status page is reached the way a person reaches it: the workspace's status chip,
+ * or the Settings page's link when the app is sitting on Settings. A build that predates
+ * the chip offers neither, and the helper says so rather than pressing something random.
  */
-export async function openDiagnostics(page: Page): Promise<boolean> {
-  const surface = page.locator(DIAGNOSTICS_SURFACE);
-  const state = await surface.getAttribute("data-state").catch(() => null);
-  if (state === "open") return false;
+export async function openSystemStatus(page: Page): Promise<boolean> {
+  const statusPage = page.locator("[data-testid=system-status-page]");
+  if ((await statusPage.count()) > 0) return false;
 
-  await page.locator(DIAGNOSTICS_TOGGLE).click();
-  await surface.waitFor({ state: "visible", timeout: 10_000 });
+  const chip = page.locator("[data-testid=workspace-status]");
+  if ((await chip.count()) === 1) {
+    await chip.click();
+  } else {
+    const link = page.locator("[data-testid=settings-open-system-status]");
+    if ((await link.count()) !== 1) return false;
+    await link.click();
+  }
+  await statusPage.waitFor({ state: "visible", timeout: 10_000 });
   return true;
+}
+
+/**
+ * Return to the workspace after a detour to System Status: the switcher tab on a phone,
+ * the sidebar item on a laptop. Silent best-effort — the caller's next steps re-wait on
+ * whatever they need, so a missed return is a slow script, not a broken one.
+ */
+export async function backToWorkspace(page: Page): Promise<void> {
+  const tab = page.locator("[data-testid=surface-tab-workspace]");
+  if ((await tab.count()) === 1) {
+    await tab.click().catch(() => undefined);
+    return;
+  }
+  const nav = page.locator("[data-testid=sidebar-nav-workspace]");
+  if ((await nav.count()) === 1) await nav.click().catch(() => undefined);
 }
 
 async function readObservation(page: Page): Promise<BootObservation> {
@@ -212,11 +241,11 @@ export async function readStatusText(page: Page): Promise<string> {
 
 export interface EnsureBootedResult {
   /** Which path this run took; printed in the transcript. */
-  path: "already ready" | "pressed boot in the debug popover";
+  path: "already ready" | "pressed boot on System Status";
   /** The footer text at the moment the machine was ready. */
   footer: string;
   waitedMs: number;
-  /** `true` when this helper opened the popover (only possible on the press path). */
+  /** `true` when this helper navigated to System Status (only possible on the press path). */
   openedDiagnostics: boolean;
 }
 
@@ -309,7 +338,7 @@ export async function ensureBooted(
     if (decision.action === "none" && decision.state === "ready") {
       log(`boot: ${decision.reason}`);
       return {
-        path: pressed ? "pressed boot in the debug popover" : "already ready",
+        path: pressed ? "pressed boot on System Status" : "already ready",
         footer: last.footer,
         waitedMs: Date.now() - startedAt,
         openedDiagnostics,
@@ -330,9 +359,11 @@ export async function ensureBooted(
         log(`boot: still not ready after pressing Boot (${last.footer})`);
       } else {
         log(`boot: ${decision.reason}`);
-        openedDiagnostics = await openDiagnostics(page);
+        const navigated = await openSystemStatus(page);
+        openedDiagnostics = openedDiagnostics || navigated;
         pressAttempts += 1;
         pressed = await pressBoot(page, last.supported, log);
+        if (navigated) await backToWorkspace(page);
       }
     }
 

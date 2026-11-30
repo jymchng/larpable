@@ -455,10 +455,10 @@ try {
   }
   // Autoboot has usually already started the machine by now (src/ui/autoboot.ts), which
   // leaves the button disabled mid-boot; press it only when a press can do something.
-  const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
+  const bootButton = page.locator("[data-testid=boot-button]");
   if (await bootButton.isEnabled()) await bootButton.click();
   await page
-    .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
+    .locator("[data-testid=env-status]", { hasText: "Ready" })
     .first()
     .waitFor({ timeout: BOOT_TIMEOUT_MS });
   const bootMs = Date.now() - bootStartedAt;

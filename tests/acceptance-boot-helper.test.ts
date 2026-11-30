@@ -2,15 +2,16 @@
  * The boot helper's decisions, without a browser.
  *
  * `scripts/lib/boot.ts` exists because every acceptance script used to click
- * `[data-testid=boot-button]`: a control that auto-boot disabled and that the debug popover
- * hid, so the click either hung on a hidden element or pressed a dead button. The rule that
- * replaced it is pure — footer text plus support verdict in, action out — which is exactly
- * the sort of rule that belongs in the unit suite rather than being rediscovered by a
- * ten-minute run against production.
+ * `[data-testid=boot-button]`: a control that auto-boot disabled and that lived off the
+ * main surface, so the click either hung on a hidden element or pressed a dead button.
+ * The rule that replaced it is pure — footer text plus support verdict in, action out —
+ * which is exactly the sort of rule that belongs in the unit suite rather than being
+ * rediscovered by a ten-minute run against production.
  *
  * The `ensureBooted` cases below drive the helper with a fake `Page` so the *side effects*
- * are asserted too: no click when the machine is already up, one popover press and one Boot
- * press when it is idle, and none at all on a browser that cannot boot.
+ * are asserted too: no click when the machine is already up, one navigation to System
+ * Status and one Boot press when it is idle (and the navigation back), and none at all on
+ * a browser that cannot boot.
  */
 
 import { describe, expect, it } from "vitest";
@@ -20,8 +21,6 @@ import type { Page } from "playwright-core";
 import {
   BOOT_BUTTON,
   BootHelperError,
-  DIAGNOSTICS_SURFACE,
-  DIAGNOSTICS_TOGGLE,
   FOOTER_STATUS,
   SUPPORT_PROBLEMS,
   bootDecision,
@@ -29,6 +28,10 @@ import {
   machineStateFromFooter,
   readStatusText,
 } from "../scripts/lib/boot";
+
+const STATUS_PAGE = "[data-testid=system-status-page]";
+const STATUS_CHIP = "[data-testid=workspace-status]";
+const WORKSPACE_TAB = "[data-testid=surface-tab-workspace]";
 
 describe("machineStateFromFooter", () => {
   it("reads every status the footer can print", () => {
@@ -98,7 +101,8 @@ describe("bootDecision", () => {
 function fakePage(options: {
   footers: string[];
   problems?: number;
-  surfaceState?: "open" | "closed";
+  /** Whether the app is already sitting on the System Status surface. */
+  onStatusPage?: boolean;
   /** Candidates before the real sentence, each returning `""` (an empty status node). */
   staleCandidates?: number;
   /** Whether the Boot control is enabled *now* — `false` models a boot already in flight. */
@@ -106,7 +110,7 @@ function fakePage(options: {
 }): { page: Page; clicks: string[] } {
   const clicks: string[] = [];
   let index = 0;
-  let surfaceState = options.surfaceState ?? "closed";
+  let onStatusPage = options.onStatusPage ?? false;
 
   const footerAt = (): string => {
     const value = options.footers[Math.min(index, options.footers.length - 1)] ?? "";
@@ -130,19 +134,28 @@ function fakePage(options: {
       if (selector === SUPPORT_PROBLEMS) {
         return { count: async () => options.problems ?? 0 };
       }
-      if (selector === DIAGNOSTICS_SURFACE) {
+      if (selector === STATUS_PAGE) {
         return {
-          getAttribute: async () => surfaceState,
+          count: async () => (onStatusPage ? 1 : 0),
           waitFor: async () => {
-            if (surfaceState !== "open") throw new Error("surface never became visible");
+            if (!onStatusPage) throw new Error("the status page never became visible");
           },
         };
       }
-      if (selector === DIAGNOSTICS_TOGGLE) {
+      if (selector === STATUS_CHIP) {
         return {
+          count: async () => 1,
           click: async () => {
-            clicks.push("toggle");
-            surfaceState = "open";
+            clicks.push("chip");
+            onStatusPage = true;
+          },
+        };
+      }
+      if (selector === WORKSPACE_TAB) {
+        return {
+          count: async () => 1,
+          click: async () => {
+            clicks.push("back");
           },
         };
       }
@@ -177,29 +190,29 @@ describe("ensureBooted", () => {
     expect(clicks).toEqual([]);
   });
 
-  it("opens the popover and presses Boot once when the machine is idle", async () => {
+  it("presses Boot once when the app is already on System Status", async () => {
     const { page, clicks } = fakePage({
       footers: ["Linux: Not started", "Linux: Booting", "Linux: Ready | Distro: debian"],
-      surfaceState: "open",
+      onStatusPage: true,
     });
 
     const result = await ensureBooted(page, { pollMs: 1 });
 
-    expect(result.path).toBe("pressed boot in the debug popover");
-    // The surface was already open in this fixture, so only the boot press happened.
+    expect(result.path).toBe("pressed boot on System Status");
+    // The app was already there in this fixture, so only the boot press happened.
     expect(clicks).toEqual(["boot"]);
     expect(result.openedDiagnostics).toBe(false);
     expect(result.footer).toContain("Linux: Ready");
   });
 
-  it("reports that it opened the popover when the surface was closed", async () => {
+  it("navigates to System Status, presses Boot, and comes back when it had to navigate", async () => {
     const { page, clicks } = fakePage({
       footers: ["Linux: Not started", "Linux: Ready"],
     });
 
     const result = await ensureBooted(page, { pollMs: 1 });
 
-    expect(clicks).toEqual(["toggle", "boot"]);
+    expect(clicks).toEqual(["chip", "boot", "back"]);
     expect(result.openedDiagnostics).toBe(true);
   });
 
@@ -235,7 +248,9 @@ describe("ensureBooted", () => {
     const result = await ensureBooted(page, { pollMs: 1 });
 
     expect(result.path).toBe("already ready");
-    expect(clicks).toEqual(["toggle"]);
+    // The helper navigated to System Status, found Boot disabled (a boot is in flight),
+    // and came back without pressing anything.
+    expect(clicks).toEqual(["chip", "back"]);
     expect(result.footer).toContain("Linux: Ready");
   });
 
@@ -253,7 +268,9 @@ describe("ensureBooted", () => {
 
     await ensureBooted(page, { pollMs: 1 });
 
-    expect(clicks).toEqual(["toggle"]);
+    // The helper navigated to System Status, found Boot disabled (a boot is in flight),
+    // and came back without pressing anything.
+    expect(clicks).toEqual(["chip", "back"]);
   });
 
   /*

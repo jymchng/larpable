@@ -1,11 +1,16 @@
 /**
- * The workspace inspector: Files, Changes, Environment, Diagnostics (UI PRD §9.1).
+ * The workspace inspector: Files and Changes.
  *
  * The inspector is the workspace's right column. It is a shell — a header row of tabs and
  * the active body — because the *bodies* belong to the components that own their facts:
- * the file explorer owns the filesystem listing, the change explorer owns the tool
- * records, the environment body owns the machine's snapshot, and diagnostics owns the
- * support report. Passing those bodies in keeps this file free of facts it cannot verify.
+ * the file explorer owns the filesystem listing, the change explorer owns the observed
+ * changes. Passing those bodies in keeps this file free of facts it cannot verify.
+ *
+ * The Environment and Diagnostics tabs are gone: machine health has one canonical
+ * destination (System Status, opened from the workspace header's status chip), and every
+ * copy of the status facts beyond that one was duplication the IA remediation exists to
+ * delete. The tab count dropping from four to two is the point, not a regression — the
+ * remaining tabs are the two that inspect the *project*.
  *
  * Tabs are real tabs (`role="tablist"`, `aria-selected`, `aria-controls`), because §21
  * asks for accessible tabs and the two-button pressed pattern the phone uses is about
@@ -23,8 +28,6 @@ import { cn } from "@/lib/utils";
 export const INSPECTOR_TABS: readonly { kind: InspectorTabKind; label: string }[] = [
   { kind: "files", label: "Files" },
   { kind: "changes", label: "Changes" },
-  { kind: "environment", label: "Environment" },
-  { kind: "diagnostics", label: "Diagnostics" },
 ];
 
 export interface InspectorPanelProps {
@@ -75,7 +78,7 @@ export function InspectorPanel({ tab, onTabChange, bodies, onClose, className }:
           <IconButton
             testId="inspector-close"
             label="Close the inspector"
-            hint="Hide the files, changes and diagnostics column"
+            hint="Hide the files and changes column"
             tone="muted"
             onClick={onClose}
           >

@@ -7,7 +7,8 @@ PRD §21's checklist, with the evidence for each line. Three words are used prec
 - **Met, with a limitation** — it works, and the limitation is stated rather than hidden.
 - **Open** — it is not proven yet. The evidence column says what is missing.
 
-No line is marked Met on the strength of "the code exists". Last reviewed 2026-11-23.
+No line is marked Met on the strength of "the code exists". Last reviewed 2026-11-30
+(the IA remediation's own acceptance lines are in `docs/ui-information-architecture.md`).
 
 | # | §21 item | Status | Evidence |
 | --- | --- | --- | --- |

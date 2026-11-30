@@ -1,10 +1,14 @@
 # The UI transformation
 
-The redesign that lands with this document reorganises Larpable into the three surfaces
-the UI PRD (`prds/02-ui-transformation-prd.md`) asks for — a landing page, a project
-workspace and a settings page — without replacing any of the execution architecture the
-first PRD built. This document is the map: what each surface is, who owns each piece of
-state, what was deliberately not done, and what the acceptance evidence actually says.
+The redesign that lands with this document reorganises Larpable into the surfaces the UI
+PRD (`prds/02-ui-transformation-prd.md`) asks for — a landing page, a project workspace
+and a settings page — without replacing any of the execution architecture the first PRD
+built. The IA remediation that followed (see **docs/ui-information-architecture.md** for
+its own map) extended the shell to five surfaces — Home, **Projects**, Workspace,
+Settings and **System Status** — and deleted the duplicated diagnostics, settings and
+environment surfaces this document still describes below. This document is the map: what
+each surface is, who owns each piece of state, what was deliberately not done, and what
+the acceptance evidence actually says.
 
 ## Surfaces, and why they all stay mounted
 
@@ -18,11 +22,14 @@ the same elements before and after the switch.
 
 | Surface | What it is | File |
 | --- | --- | --- |
-| Landing | Welcome heading, the hero prompt composer, suggested prompts, the template gallery, recent project cards | `src/ui/landing.tsx` |
-| Workspace | The existing `Dashboard` (chat + preview + terminal), now with the inspector column, the bottom panel, layout presets and an inspector toggle in the header | `src/ui/dashboard.tsx` |
-| Settings | General (theme, layout), the provider panel, the preview fields, the environment body, and the advanced/security note | `src/ui/settings-page.tsx` |
+| Home | Welcome heading, the hero prompt composer, suggested prompts, the template gallery, recent project cards (curated, with a hand-off to Projects) | `src/ui/landing.tsx` |
+| Projects | The canonical project directory: search, grid/list views, the manager's open/rename/delete actions | `src/ui/projects-page.tsx` |
+| Workspace | The existing `Dashboard` (chat + preview + terminal), now with the inspector column (Files / Changes), the build-only bottom panel, layout presets, one status chip and an inspector toggle in the header | `src/ui/dashboard.tsx` |
+| Settings | General (theme, layout), the AI provider panel, the preview fields, and the advanced/security note — plus a link to System Status, where the machine's facts moved | `src/ui/settings-page.tsx` |
+| System Status | The canonical diagnostics destination: overall verdict, the status facts rendered once, browser requirements, and the machine's boot / self-test / shutdown controls | `src/ui/system-status.tsx` |
 
-A `?surface=workspace` deep link opens a surface directly (`src/ui/surface.ts`); the
+A `?surface=workspace` deep link opens a surface directly (`src/ui/surface.ts`); Settings
+accepts `&section=ai` and friends for the deep links the workspace cog produces; the
 workspace's own `?pane=` deep link still works underneath it.
 
 ## State ownership
@@ -63,14 +70,15 @@ can actually write — a card that scaffolds a broken project would be worse tha
 1. **The terminal keeps its home in the chat pane** instead of moving into a
    workspace-wide bottom panel (§10.1). The terminal is a live pty session; moving it
    between DOM parents on a preset change would tear the session down, and the pane's
-   current integration is tested end to end. The bottom panel carries the two views that
-   had no dedicated home — the build's own record (§10.3) and the environment facts
-   (§10.4) — which is what made them discoverable without duplicating the terminal.
-2. **The inspector is desktop-only** (hidden below `lg` by the same media-query
-   mechanism as the stage switcher). A phone's workspace is two panes and a switcher;
-   files, changes and diagnostics wait for a wider window. The PRD's mobile section
-   asks for chat/preview/files switching on mobile; this build ships chat/preview and
-   leaves the mobile files view as future work, stated here rather than shipped half.
+   current integration is tested end to end. The bottom panel carries the build's own
+   record and its session history — and, since the IA remediation, *only* that: the
+   diagnostics tab it briefly had moved to System Status with the rest of the copies.
+2. **The inspector is desktop-kept, mobile-shown on the Tools stage** (hidden below `lg`
+   by the same media-query mechanism as the stage switcher, except on the phone's Tools
+   stage, which shows the Files / Changes column and the build panel). The IA
+   remediation's third stage closes the gap this deviation used to state: files,
+   changes and build output are reachable on a phone without a second rendering of
+   them. System Status is reached from the workspace's status chip on either device.
 3. **No attachment button on the composer** (§4.3's honesty clause): the agent cannot
    process attachments, so the composer does not advertise them.
 4. **Preview element selection** (§8.5) is untouched — the PRD itself gates it behind a

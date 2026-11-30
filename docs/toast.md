@@ -52,6 +52,38 @@ know the answer:
 Quiet states announce nothing: a machine nobody booted, a build that has not run, an idle app
 server, a preview that simply loaded.
 
+### The notification ownership matrix
+
+The IA remediation audited every event against its persistent counterpart and wrote the
+answer down, event by event, so the next feature inherits a policy instead of inventing
+one. The rule the matrix encodes: **a toast is news, a persistent surface is state, and
+an inline explanation exists only where it unblocks an action.** A toast never repeats the
+complete text of a persistent error the user can still read, and a persistent surface
+never leaves a failure toastless when the user is looking somewhere else.
+
+| Event | Toast | Persistent destination | Inline explanation |
+| --- | --- | --- | --- |
+| Linux starts | yes (`machine`, green) | System Status | no |
+| Linux boot fails | concise alert (`machine`, red) | System Status (boot error + retry control) | only where an action is blocked (the send button's tooltip) |
+| Build starts | yes (`build`, blue) | Build panel; System Status | no |
+| Build succeeds | yes (`build`, green) | Build panel (record + history) | no |
+| Build fails | concise alert (`build`, red) | Build panel (status + failure sentence, stays) | only where an action is blocked |
+| Preview loads | usually no — the frame is the announcement | Preview pane | no |
+| Preview fails | concise alert (`preview`, red) | Preview pane's own error surface | if a recovery action needs explaining |
+| Netlify validation fails | concise alert (`netlify`, amber) | System Status's Netlify segment | no |
+| Project created from a template | yes (`template-created`) | Projects / Home cards reflect it | no |
+| Project deleted | yes (`project-deleted`, green) | every list reflects it | no |
+| Creation waits for the machine | yes (`creation-wait`, blue) | the draft stays in the composer, visibly | the composer's own blocked-state handling |
+| Configuration saved | (field-level edits apply immediately; nothing to announce) | Settings | no |
+| Address refused by the preview | yes (`preview-address`, red) | the frame keeps its page | no |
+
+`App` raises the project toasts directly (`template-created`, `creation-wait`,
+`project-deleted`) with stable ids, so repeating the same event replaces its toast rather
+than stacking a second one; everything derived from a controller flows through
+`notifications.ts`'s one-id-per-source rule. The same discipline governs the *live
+regions*: the boot sentence has exactly two renderings (the debug popover's row and the
+`sr-only` region), and `tests/debug-popover.test.tsx` counts them.
+
 ## How it is built
 
 | File | Job |

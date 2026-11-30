@@ -19,10 +19,10 @@
  * press has to change it; the *consequence* is CSS.
  */
 
-export type PaneStage = "agent" | "preview";
+export type PaneStage = "agent" | "preview" | "tools";
 
-/** The two stages, in the order the switcher shows them. */
-export const PANE_STAGES: readonly PaneStage[] = ["agent", "preview"];
+/** The stages, in the order the switcher shows them. */
+export const PANE_STAGES: readonly PaneStage[] = ["agent", "preview", "tools"];
 
 /** The laptop breakpoint in CSS pixels: Tailwind's `lg` (64rem at a 16 px root). */
 export const STAGE_BREAKPOINT_PX = 1024;
@@ -31,12 +31,14 @@ export const STAGE_BREAKPOINT_PX = 1024;
 export const STAGE_LABEL: Record<PaneStage, string> = {
   agent: "Agent",
   preview: "Preview",
+  tools: "Tools",
 };
 
 /** What the button does, for the `aria-label` that a screen reader announces. */
 export const STAGE_HINT: Record<PaneStage, string> = {
   agent: "Show the agent conversation and the terminal",
   preview: "Show the preview of the built site",
+  tools: "Show files, changes and build output",
 };
 
 /** The stage a fresh page opens on. The conversation is the entry point, not the result. */
@@ -44,7 +46,7 @@ export const DEFAULT_STAGE: PaneStage = "agent";
 
 /** A value from a DOM attribute or a URL: is it one of ours? */
 export function isPaneStage(value: unknown): value is PaneStage {
-  return value === "agent" || value === "preview";
+  return value === "agent" || value === "preview" || value === "tools";
 }
 
 /**

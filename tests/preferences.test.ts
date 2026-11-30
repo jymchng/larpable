@@ -38,6 +38,25 @@ describe("preferences", () => {
     expect(parsePreferences(serializePreferences(preferences))).toEqual(preferences);
   });
 
+  it("reads a retired inspector tab as the files tab instead of breaking the shell", () => {
+    // The IA remediation removed the inspector's Environment and Diagnostics tabs; a
+    // browser that stored "diagnostics" before the change must open on "files", not on a
+    // tab that no longer exists.
+    const stored = JSON.stringify({
+      theme: "light",
+      sidebarCollapsed: true,
+      preset: "developer",
+      inspectorTab: "diagnostics",
+      inspectorOpen: true,
+      bottomPanelOpen: true,
+    });
+    const parsed = parsePreferences(stored);
+    expect(parsed.inspectorTab).toBe("files");
+    // The other stored fields survive the migration untouched.
+    expect(parsed.theme).toBe("light");
+    expect(parsed.preset).toBe("developer");
+  });
+
   it("falls back per field: a bad preset must not wipe a good theme", () => {
     const parsed = parsePreferences(
       JSON.stringify({ theme: "light", preset: "nonsense", sidebarCollapsed: true }),

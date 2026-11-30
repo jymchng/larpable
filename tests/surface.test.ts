@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_SURFACE,
+  DEFAULT_SETTINGS_SECTION,
+  SETTINGS_SECTIONS,
+  isSettingsSection,
   isSurface,
+  settingsSectionFromSearch,
   SURFACE_HINT,
   SURFACE_LABEL,
   SURFACES,
@@ -10,8 +14,11 @@ import {
 } from "../src/ui/surface";
 
 describe("surface vocabulary", () => {
-  it("has the three surfaces the PRD names, in navigation order", () => {
-    expect(SURFACES).toEqual(["landing", "workspace", "settings"]);
+  it("has the IA remediation's five surfaces, in navigation order", () => {
+    // Home, Projects, Workspace, Settings — plus System Status, the technical destination
+    // reached from the workspace's status chip and Settings rather than from the nav bar.
+    expect(SURFACES).toEqual(["landing", "projects", "workspace", "settings", "status"]);
+    expect(DEFAULT_SURFACE).toBe("landing");
   });
 
   it("labels every surface and gives every surface a hint", () => {
@@ -19,12 +26,15 @@ describe("surface vocabulary", () => {
       expect(SURFACE_LABEL[surface].length).toBeGreaterThan(0);
       expect(SURFACE_HINT[surface].length).toBeGreaterThan(0);
     }
+    expect(SURFACE_LABEL.status).toBe("System Status");
   });
 
   it("parses ?surface= links and rejects anything else", () => {
     expect(surfaceFromSearch("?surface=workspace")).toBe("workspace");
     expect(surfaceFromSearch("?surface=landing")).toBe("landing");
     expect(surfaceFromSearch("?surface=settings")).toBe("settings");
+    expect(surfaceFromSearch("?surface=projects")).toBe("projects");
+    expect(surfaceFromSearch("?surface=status")).toBe("status");
     // A URL is user input: a mistyped query string opens the app, it does not error.
     expect(surfaceFromSearch("?surface=nonsense")).toBe(DEFAULT_SURFACE);
     expect(surfaceFromSearch("")).toBe(DEFAULT_SURFACE);
@@ -32,10 +42,27 @@ describe("surface vocabulary", () => {
   });
 
   it("knows its own values and nothing else", () => {
-    expect(isSurface("landing")).toBe(true);
-    expect(isSurface("workspace")).toBe(true);
-    expect(isSurface("settings")).toBe(true);
+    for (const surface of SURFACES) expect(isSurface(surface)).toBe(true);
     expect(isSurface("dashboard")).toBe(false);
     expect(isSurface(null)).toBe(false);
+  });
+});
+
+describe("settings sections", () => {
+  it("has the four canonical sections, in page order", () => {
+    expect(SETTINGS_SECTIONS).toEqual(["general", "ai", "preview", "advanced"]);
+    expect(DEFAULT_SETTINGS_SECTION).toBe("general");
+  });
+
+  it("reads ?section= links, and falls back for anything else", () => {
+    expect(settingsSectionFromSearch("?surface=settings&section=ai")).toBe("ai");
+    expect(settingsSectionFromSearch("?section=preview")).toBe("preview");
+    expect(settingsSectionFromSearch("?section=nonsense")).toBe(DEFAULT_SETTINGS_SECTION);
+    expect(settingsSectionFromSearch("")).toBe(DEFAULT_SETTINGS_SECTION);
+  });
+
+  it("knows its own values and nothing else", () => {
+    for (const section of SETTINGS_SECTIONS) expect(isSettingsSection(section)).toBe(true);
+    expect(isSettingsSection("environment")).toBe(false);
   });
 });

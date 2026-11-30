@@ -109,7 +109,7 @@ export function readCommand(path: string): string {
  * Seconds since the last save, read from the panel's own sentence.
  *
  * The panel prints `Saved just now` / `Saved 12 s ago` / `Saved 3 min ago` / `Saved 2 h ago`
- * (`describeProjectStatus` in `src/ui/project-switcher.tsx`). Only the buckets the confirmation
+ * (`describeProjectStatus` in `src/ui/project-time.ts`). Only the buckets the confirmation
  * needs are decoded; anything else returns null, which the caller treats as "not yet confirmed"
  * rather than as success.
  */

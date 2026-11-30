@@ -1,9 +1,10 @@
 /**
- * The application sidebar (UI PRD §3.1).
+ * The application sidebar (UI PRD §3.1, IA remediation §Navigation).
  *
- * The shell's navigation: the wordmark, the new-project action, the three surfaces and
- * the recent projects, plus the theme toggle and the help link at the foot. Its
- * contracted behaviours are the PRD's own list, each with where it lives:
+ * The shell's navigation: the wordmark, the new-project action, the surfaces (Home,
+ * Projects, Templates, Workspace, Settings) and the recent projects, plus the theme toggle
+ * and the help link at the foot. Its contracted behaviours are the PRD's own list, each
+ * with where it lives:
  *
  * - **Expanded and collapsed modes** — collapsed is a 48 px icon rail; the state is a
  *   preference, so it is remembered (`preferences.ts`), and the collapse control sits at
@@ -15,13 +16,16 @@
  * - **Active navigation is unambiguous** — `aria-current="page"` on the current surface,
  *   with colour as the second channel and never the only one.
  *
- * The recent-projects list is the landing page's same data (newest first, five here), and
- * opening one from the sidebar does exactly what its card does: open the project, then
- * show the workspace.
+ * The recent-projects section is a *navigation shortcut*, not a second project manager:
+ * it is the Projects page's same data (newest first, five here, no CRUD controls), and its
+ * footer link hands over to the canonical directory. Opening one from the sidebar does
+ * exactly what its card does on Projects: open the project, then show the workspace.
  */
 
 import {
+  Activity,
   ExternalLink,
+  FolderKanban,
   HelpCircle,
   LayoutDashboard,
   Moon,
@@ -39,9 +43,8 @@ import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
 import type { ThemeKind } from "@/ui/preferences";
+import { relativeTime } from "@/ui/project-time";
 import { SURFACE_HINT, SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
-import type { TemplateDef } from "@/ui/templates";
-import { relativeTime } from "@/ui/project-switcher";
 import { cn } from "@/lib/utils";
 
 export interface SidebarNavItem {
@@ -53,6 +56,7 @@ export interface SidebarNavItem {
 /** The sidebar's fixed navigation, exported so tests and the shell agree on the order. */
 export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
   { kind: "landing", label: SURFACE_LABEL.landing, hint: SURFACE_HINT.landing },
+  { kind: "projects", label: SURFACE_LABEL.projects, hint: SURFACE_HINT.projects },
   { kind: "workspace", label: SURFACE_LABEL.workspace, hint: SURFACE_HINT.workspace },
   { kind: "templates", label: "Templates", hint: "Start from a template" },
   { kind: "settings", label: SURFACE_LABEL.settings, hint: SURFACE_HINT.settings },
@@ -83,9 +87,13 @@ export interface AppSidebarProps {
 
 const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
   landing: <Sparkles aria-hidden="true" />,
+  projects: <FolderKanban aria-hidden="true" />,
   workspace: <LayoutDashboard aria-hidden="true" />,
   templates: <Plus aria-hidden="true" />,
   settings: <SettingsIcon aria-hidden="true" />,
+  // System Status is reached from the workspace's status chip and Settings, not from the
+  // sidebar (IA remediation §Entry points); the icon keeps the record complete.
+  status: <Activity aria-hidden="true" />,
 };
 
 export function AppSidebar({
@@ -222,6 +230,15 @@ export function AppSidebar({
               </li>
             ) : null}
           </ul>
+          {/* The hand-off, not a second list: the directory owns CRUD, the sidebar points at it. */}
+          <button
+            type="button"
+            data-testid="sidebar-all-projects"
+            onClick={() => onNavigate("projects")}
+            className="text-muted-foreground hover:text-foreground mt-1 inline-flex min-h-7 w-full items-center rounded-md px-2 text-left text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            All projects
+          </button>
         </div>
       )}
 

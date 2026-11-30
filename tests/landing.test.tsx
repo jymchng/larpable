@@ -156,7 +156,11 @@ describe("ProjectCard", () => {
       (container!.querySelector('[data-testid="project-card-open-button-p1"]') as HTMLButtonElement).click();
     });
     expect(events).toEqual(["open"]);
-    // Rename: press the pencil, type, save.
+    // The secondary actions live in the overflow menu (one menu per card, not two
+    // permanent buttons per card): open it, then rename.
+    act(() => {
+      (container!.querySelector('[data-testid="project-card-menu-p1"]') as HTMLButtonElement).click();
+    });
     act(() => {
       (container!.querySelector('[data-testid="project-card-rename-p1"]') as HTMLButtonElement).click();
     });
@@ -170,7 +174,10 @@ describe("ProjectCard", () => {
       (container!.querySelector('[data-testid="project-card-rename-save-p1"]') as HTMLButtonElement).click();
     });
     expect(events).toContain("rename:p1:renamed-site");
-    // Delete needs the second press.
+    // Delete needs the menu again, then the second press.
+    act(() => {
+      (container!.querySelector('[data-testid="project-card-menu-p1"]') as HTMLButtonElement).click();
+    });
     act(() => {
       (container!.querySelector('[data-testid="project-card-delete-p1"]') as HTMLButtonElement).click();
     });

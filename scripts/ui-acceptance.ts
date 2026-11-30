@@ -339,23 +339,38 @@ async function main(): Promise<void> {
       .locator("[data-testid=app-shell]")
       .waitFor({ state: "visible", timeout: 15_000 });
 
-    // ------------------------------------------------------------ the §13 layout
-    // The six facts live inside the debug popover now (goal #33), so open it the way a person
-    // would before measuring them. A press anywhere outside closes it again, which is why the
-    // rest of this run is unaffected.
-    const debugToggle = page.locator("[data-testid=diagnostics-toggle]");
-    if ((await debugToggle.getAttribute("aria-expanded")) !== "true") {
-      await debugToggle.click();
-      await page.waitForTimeout(200);
-    }
+    // ------------------------------------------------------------ the IA layout
+    // The status facts render once, on the System Status surface (the IA remediation's
+    // canonical diagnostics destination); the workspace keeps a compact chip that opens
+    // it. Navigate there, measure the one list, and come back.
+    await page.locator("[data-testid=workspace-status]").click();
+    await page.locator("[data-testid=system-status-page]").waitFor({ timeout: 10_000 });
     expect(
-      "the debug popover holds the six status facts",
+      "System Status holds the canonical status facts",
       (await page.locator("[data-testid=status-facts]").count()) === 1 &&
         (await page
           .locator("[data-testid=status-facts] [data-testid^=status-]")
           .count()) >= 6,
       `${String(await page.locator("[data-testid=status-facts] [data-testid^=status-]").count())} rows`,
     );
+    await page.locator("[data-testid=status-open-settings]").click();
+    await page.locator("[data-testid=settings-page]").waitFor({ timeout: 10_000 });
+    // Settings is one destination: the seeded provider is in force there, and the key
+    // field is a password input. The workspace cog navigates here too (no second form).
+    expect(
+      "settings paint the seeded provider as the one in force, and the key field is a password",
+      (await page
+        .locator("[data-testid=settings-page] [data-testid=settings-provider-demo]")
+        .getAttribute("aria-pressed")) ===
+        "true" &&
+        (await page
+          .locator("[data-testid=settings-page] [data-testid=settings-key]")
+          .getAttribute("type")) === "password",
+      "seeded demo pressed, key field type=password",
+    );
+    // Back to the workspace for the rest of the run.
+    await page.locator("[data-testid=surface-tab-workspace]").click();
+    await page.locator("[data-testid=app-shell]").waitFor({ timeout: 10_000 });
     expect(
       "the split pane has a separator with bounds",
       (await page.locator("[data-testid=split-handle]").count()) === 1,
@@ -363,38 +378,18 @@ async function main(): Promise<void> {
         .locator("[data-testid=agent-pane]")
         .getAttribute("data-basis")) ?? "?"} %`,
     );
-    // The workspace's settings popover is scoped to the app shell: the same provider panel
-    // also lives on the Settings surface (§13's unified page), which is display:none while
-    // the workspace is the active surface — out of the accessibility tree, but still in
-    // the DOM, so an unscoped locator would match two and Playwright's strict mode would
-    // refuse. The check's subject is the popover the cog opens; scoping says so.
-    expect(
-      "settings paint the seeded provider as the one in force, and the key field is a password",
-      (await page
-        .locator("[data-testid=app-shell] [data-testid=settings-provider-demo]")
-        .getAttribute("aria-pressed")) ===
-        "true" &&
-        (await page
-          .locator("[data-testid=app-shell] [data-testid=settings-key]")
-          .getAttribute("type")) === "password",
-      "seeded demo pressed, key field type=password",
-    );
-
     // ---------------------------------------------------------------- boot
-    // The machine's controls live in the debug popover inside the app shell; the same
-    // EnvironmentPanel body also renders on the Settings surface, which is display:none
-    // here, so the boot selectors are scoped to the shell the script actually exercises.
-    //
-    // The shell boots itself on mount (src/ui/autoboot.ts), so by the time the early
-    // checks have run the boot button is usually mid-boot and disabled — a click would
-    // wait on it forever. Press it only when it is pressable (autoboot could not start:
-    // an unsupported browser, or a machine that failed and waits for a human), and in
-    // every case wait for the guest to say Ready.
-    const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
+    // The machine's controls live on the System Status surface (their one home under the
+    // IA remediation). The shell boots itself on mount (src/ui/autoboot.ts), so by the
+    // time the early checks have run the boot button is usually mid-boot and disabled — a
+    // click would wait on it forever. The guest has already said Ready by now in the
+    // common path (the chat checks below need it); this block only presses the button
+    // when autoboot could not start and a human would have to.
+    const bootButton = page.locator("[data-testid=boot-button]");
     const bootStartedAt = Date.now();
     if (await bootButton.isEnabled()) await bootButton.click();
     await page
-      .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
+      .locator("[data-testid=env-status]", { hasText: "Ready" })
       .first()
       .waitFor({ timeout: BOOT_TIMEOUT_MS });
     const bootMs = Date.now() - bootStartedAt;
@@ -686,11 +681,9 @@ async function main(): Promise<void> {
       `${String(basisBefore)} % -> ${String(basisAfter)} %`,
     );
 
-    // Re-open: the settings popover and the split drag above both pressed outside this one.
-    if ((await debugToggle.getAttribute("aria-expanded")) !== "true") {
-      await debugToggle.click();
-      await page.waitForTimeout(200);
-    }
+    // The Build fact lives in the canonical status-facts list, on System Status.
+    await page.locator("[data-testid=workspace-status]").click();
+    await page.locator("[data-testid=system-status-page]").waitFor({ timeout: 10_000 });
     const statusSegments = await page
       .locator("[data-testid=status-facts] [data-testid^=status-]")
       .evaluateAll((nodes) =>
@@ -698,10 +691,12 @@ async function main(): Promise<void> {
       );
     note("status facts", statusSegments.join(" | "));
     expect(
-      "the status bar's Build segment reports the build that actually ran",
+      "System Status's Build segment reports the build that actually ran",
       statusSegments.some((segment) => segment.startsWith("status-build=") && /build/i.test(segment)),
       statusSegments.find((segment) => segment.startsWith("status-build=")) ?? "(no build segment)",
     );
+    await page.locator("[data-testid=surface-tab-workspace]").click();
+    await page.locator("[data-testid=app-shell]").waitFor({ timeout: 10_000 });
 
     await page.screenshot({ path: screenshotPath, fullPage: false });
     lines.push("", `screenshot: ${screenshotPath}`, "");
