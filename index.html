@@ -14,6 +14,21 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <title>Larpable</title>
+    <!--
+      The theme, applied before React mounts so a light-theme user never sees a dark flash.
+      This inline script and `applyTheme` in `src/ui/preferences.ts` share one storage key
+      (`larpable.preferences.v1`) and one rule: dark unless the stored theme says "light".
+      The script must stay in sync with that module — `tests/theme.test.ts` reads this file
+      and asserts the key is here.
+    -->
+    <script>
+      try {
+        var p = JSON.parse(localStorage.getItem("larpable.preferences.v1") || "{}");
+        document.documentElement.classList.toggle("dark", p.theme !== "light");
+      } catch (e) {
+        document.documentElement.classList.add("dark");
+      }
+    </script>
     <!-- The two theme colours a phone paints its own chrome with; both are the app's background. -->
     <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#101218" media="(prefers-color-scheme: dark)" />

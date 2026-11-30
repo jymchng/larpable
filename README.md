@@ -49,6 +49,30 @@ Other scripts:
 | `bun run fetch:node` | Download a Node ≥ 24 binary into `.tooling/` for Node-only scripts |
 | `bun run feasibility` | Run the measured unkernel feasibility probes |
 
+## Interface
+
+The app opens on the **landing page**: describe a website in the composer, pick a
+suggested prompt, or start from a template whose card maps to a scaffold the runtime can
+actually write. Creating a project names it from the prompt (never overwriting another),
+opens the **workspace** and hands the prompt to the agent.
+
+The **workspace** is the three-region layout: the agent conversation and the live preview
+side by side, with an inspector column (Files, Changes, Environment, Diagnostics), a
+bottom panel (Build, Diagnostics), and three layout presets — *Preview focus*, *Balanced*
+(the default) and *Developer*. Panels are resizable; the split, the preset, the theme and
+the inspector persist. The terminal stays docked in the chat pane. The agent's replies
+render as markdown; its tool calls fold into a live activity timeline, with every call's
+output still openable in the transcript.
+
+The **settings page** consolidates theme and layout, the provider and preview settings,
+and the environment's facts. A command palette (`Ctrl/Cmd + K`) exposes the real actions:
+navigation, new project, templates, toggles, layout presets, theme, preview reload.
+`Ctrl/Cmd + B` collapses the sidebar, `Ctrl/Cmd + J` toggles the bottom panel.
+Surfaces stay mounted, so switching never interrupts a run. The full map — surfaces,
+state ownership, deviations and acceptance evidence — is
+[`docs/ui-redesign.md`](docs/ui-redesign.md), and the requirements it implements are
+[`prds/02-ui-transformation-prd.md`](prds/02-ui-transformation-prd.md).
+
 ## Architecture
 
 The implementation keeps PRD §4.1's boundaries, so the Linux environment can be
@@ -56,7 +80,7 @@ swapped without touching the agent:
 
 ```text
 src/
-  ui/          React application: chat, preview, status
+  ui/          React application: landing, workspace, settings, chat, preview, inspector
   env/         ExecutionEnvironment abstraction + unkernel adapter
   agent/       Tool-calling loop, system prompt, conversation state
   agent/tools/ Tool definitions and argument validation
@@ -138,6 +162,7 @@ security boundary.
 
 | Document | What it covers |
 | --- | --- |
+| [`docs/ui-redesign.md`](docs/ui-redesign.md) | The UI transformation: surfaces, state ownership, deviations and the acceptance evidence |
 | [`docs/definition-of-done.md`](docs/definition-of-done.md) | PRD §21, item by item, with the evidence for each and what is still open |
 | [`docs/security.md`](docs/security.md) | §15/§16: sandbox, filesystem and command limits, keys, network, known limitations |
 | [`docs/performance.md`](docs/performance.md) | §17: measured boot/install/build timings, bundle split, responsiveness |

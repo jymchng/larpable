@@ -1,0 +1,203 @@
+/**
+ * The agent activity timeline, derived from the transcript (UI PRD §7.3).
+ *
+ * The PRD's requirement is that a person can see *what the agent is doing* without
+ * interpreting raw tool output — "✓ Analyzed your requirements ● Building the homepage ○
+ * Generating responsive layouts" — while §17.2's honesty rules still apply: the entries
+ * must reflect actual agent events, never invented ones.
+ *
+ * So the timeline is a *view* of the transcript the chat pane already renders, computed
+ * here as a pure function: consecutive tool calls of the same kind fold into one line
+ * ("Updated 3 files"), the line's state is the calls' own states (a failed call in the
+ * group fails the line), and "active" means a call is running right now. Nothing else
+ * feeds it — no assistant text is parsed for claims, and no state is guessed for a call
+ * the loop has not reported.
+ */
+
+import type { ChatEntry, ChatState, ChatToolEntry } from "@/ui/chat";
+
+/** The timeline's categories. Each maps to one icon in the pane. */
+export type ActivityKind =
+  | "read"
+  | "write"
+  | "command"
+  | "scaffold"
+  | "build"
+  | "netlify"
+  | "preview"
+  | "other";
+
+export interface ActivityItem {
+  /** Stable id: the first tool call's id, so React keys survive re-derivation. */
+  id: string;
+  kind: ActivityKind;
+  /** The human line: "Updated 3 files", "Installed packages", "Building the site". */
+  phrase: string;
+  /** The group's own state: any running call is active, any failed call failed. */
+  state: "done" | "active" | "failed";
+  /** How many tool calls the group folds. */
+  count: number;
+}
+
+export interface AgentActivity {
+  /** The one line above the list: what the run is doing overall. */
+  headline: string;
+  items: ActivityItem[];
+  /** The currently-active line, or null — the pane's polite live region. */
+  activePhrase: string | null;
+}
+
+/** How many groups the timeline keeps. A long build has many; the newest matter. */
+const MAX_ITEMS = 8;
+
+/** Which category a tool call belongs to, from the loop's own tool name. */
+function kindOf(entry: ChatToolEntry): ActivityKind {
+  switch (entry.name) {
+    case "read_file":
+    case "list_files":
+    case "search_files":
+      return "read";
+    case "write_file":
+    case "edit_file":
+    case "create_directory":
+    case "delete_file":
+      return "write";
+    case "execute_command":
+    case "get_process_output":
+    case "terminate_process":
+    case "list_processes":
+      return "command";
+    case "scaffold_project":
+      return "scaffold";
+    case "build_project":
+      return "build";
+    case "ensure_netlify_config":
+      return "netlify";
+    case "publish_preview":
+    case "preview_status":
+    case "project_status":
+      return "preview";
+    default:
+      return "other";
+  }
+}
+
+/** The words for a finished group of `count` calls in this category. */
+function donePhrase(kind: ActivityKind, count: number, fallback: string): string {
+  const n = String(count);
+  switch (kind) {
+    case "read":
+      return count === 1 ? "Read a file" : `Read ${n} files`;
+    case "write":
+      return count === 1 ? "Updated 1 file" : `Updated ${n} files`;
+    case "command":
+      return count === 1 ? "Ran a command" : `Ran ${n} commands`;
+    case "scaffold":
+      return "Scaffolded the project";
+    case "build":
+      return "Built the site";
+    case "netlify":
+      return "Wrote netlify.toml";
+    case "preview":
+      return "Published the preview";
+    case "other":
+      return count === 1 ? fallback : `${fallback} ×${n}`;
+  }
+}
+
+/** The words for the same group while it is still running. */
+function activePhraseOf(kind: ActivityKind, fallback: string): string {
+  switch (kind) {
+    case "read":
+      return "Reading your project";
+    case "write":
+      return "Writing files";
+    case "command":
+      return "Running a command";
+    case "scaffold":
+      return "Scaffolding the project";
+    case "build":
+      return "Building the site";
+    case "netlify":
+      return "Writing netlify.toml";
+    case "preview":
+      return "Publishing the preview";
+    case "other":
+      return fallback;
+  }
+}
+
+/** One tool entry as a (kind, state) pair, labelled with the loop's own words. */
+function asItem(entry: ChatToolEntry, kind: ActivityKind): ActivityItem {
+  const state = entry.status === "running" ? "active" : entry.status === "failed" ? "failed" : "done";
+  const phrase =
+    state === "active" ? activePhraseOf(kind, entry.label) : donePhrase(kind, 1, entry.label);
+  return { id: entry.id, kind, phrase, state, count: 1 };
+}
+
+/**
+ * Derive the timeline from a chat state.
+ *
+ * The walk is single pass: tool entries fold into a group when they continue the previous
+ * group's kind; any other entry (text, notice) closes the current group. A group's phrase
+ * is rewritten when it closes (count included), so a group being streamed shows its
+ * running words and then its finished ones.
+ */
+export function deriveAgentActivity(state: ChatState): AgentActivity {
+  const items: ActivityItem[] = [];
+  // A sentence or a notice between two tool calls is a new phase of the run (the PRD's
+  // own example reads as separate steps), so it closes the group in front of it.
+  let foldable = true;
+
+  const pushEntry = (entry: ChatToolEntry): void => {
+    const kind = kindOf(entry);
+    const last = items[items.length - 1];
+    if (foldable && last !== undefined && last.kind === kind) {
+      const failed = entry.status === "failed" || last.state === "failed";
+      const active = entry.status === "running" || last.state === "active";
+      const count = last.count + 1;
+      const next: ActivityItem = {
+        id: last.id,
+        kind,
+        count,
+        state: failed ? "failed" : active ? "active" : "done",
+        phrase:
+          failed || active
+            ? activePhraseOf(kind, entry.label)
+            : donePhrase(kind, count, entry.label),
+      };
+      items[items.length - 1] = next;
+      return;
+    }
+    items.push(asItem(entry, kind));
+    foldable = true;
+  };
+
+  for (const entry of state.entries) {
+    if (entry.kind === "tool") pushEntry(entry);
+    else foldable = false;
+  }
+
+  // The newest groups matter; the transcript keeps the full record either way.
+  const trimmed = items.length > MAX_ITEMS ? items.slice(items.length - MAX_ITEMS) : items;
+
+  const headline = state.running
+    ? "Working on your website"
+    : trimmed.some((item) => item.state === "failed")
+      ? "The last run finished with problems"
+      : trimmed.length > 0
+        ? "Finished working on your website"
+        : "";
+
+  const active = trimmed.find((item) => item.state === "active");
+  return {
+    headline,
+    items: trimmed,
+    activePhrase: state.running && active !== undefined ? active.phrase : null,
+  };
+}
+
+/** Whether the transcript carries any tool activity worth a timeline. */
+export function hasToolActivity(entries: readonly ChatEntry[]): boolean {
+  return entries.some((entry) => entry.kind === "tool");
+}

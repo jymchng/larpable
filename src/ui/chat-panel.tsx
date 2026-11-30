@@ -20,13 +20,15 @@
  *   sentence), because a silently shortened build log reads as a shorter build.
  */
 
-import { CircleAlert, CircleStop, Info, Loader2, Send } from "lucide-react";
+import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Send, SquareTerminal, Wrench, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
+import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/agent-activity";
 import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
+import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
 
 export interface ChatPanelProps {
@@ -58,6 +60,14 @@ export interface ChatPanelProps {
   className?: string;
   /** Placeholder for the empty transcript; the caller supplies the product's wording. */
   emptyHint?: string;
+  /**
+   * The draft, when the caller owns it. The landing page's composer and this prompt box are
+   * one flow — a prompt typed on the landing page is already here when the workspace opens —
+   * so App holds the draft and both composers read from it. Without these props the box
+   * keeps its own draft, exactly as it always has.
+   */
+  draft?: string;
+  onDraftChange?: (draft: string) => void;
 }
 
 export function ChatPanel({
@@ -69,16 +79,23 @@ export function ChatPanel({
   blockedReason = null,
   className,
   emptyHint = "Describe the site you want. The agent writes files in the guest, builds them and previews the result.",
+  draft,
+  onDraftChange,
 }: ChatPanelProps) {
-  const [draft, setDraft] = useState("");
+  // Controlled when the caller owns the draft, uncontrolled when it does not — the old
+  // behaviour, kept whole for a pane rendered on its own.
+  const controlled = draft !== undefined && onDraftChange !== undefined;
+  const [internalDraft, setInternalDraft] = useState("");
+  const value = controlled ? (draft ?? "") : internalDraft;
+  const setDraft = controlled ? onDraftChange : setInternalDraft;
   const blocked = blockedProp ?? unavailableReason !== null;
-  const canSend = !blocked && !state.running && draft.trim().length > 0;
+  const canSend = !blocked && !state.running && value.trim().length > 0;
   // Empty and idle is silent now: `describeChat` returns `""` for that state, so the status row
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
 
   const submit = () => {
-    const text = draft.trim();
+    const text = value.trim();
     if (text.length === 0 || blocked || state.running) return;
     setDraft("");
     onSend(text);
@@ -113,6 +130,11 @@ export function ChatPanel({
         </div>
       ) : null}
 
+      {/* The activity timeline (§7.3): what the agent is doing, in words, while it does it.
+          A live view only — the finished record stays in the transcript below, where every
+          tool call is still openable (§7.4). */}
+      {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} /> : null}
+
       <ol
         data-testid="chat-transcript"
         aria-label="Transcript"
@@ -145,7 +167,7 @@ export function ChatPanel({
           <textarea
             id="chat-prompt"
             data-testid="chat-input"
-            value={draft}
+            value={value}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               // Enter sends, Shift+Enter is a newline: the convention every chat box has, and
@@ -224,13 +246,16 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
       );
 
     case "assistant":
+      // The reply is markdown (§7.2): headings, lists, code. The parser produces data and
+      // the renderer produces elements — no HTML sink anywhere — and a streaming entry
+      // re-parses every frame, which is why an unclosed fence renders as code, not prose.
       return (
         <li
           data-testid="chat-assistant"
           data-streaming={entry.streaming ? "true" : "false"}
-          className="text-[13px] break-words whitespace-pre-wrap"
+          className="text-[13px] break-words"
         >
-          {entry.text}
+          <MarkdownView text={entry.text} />
           {entry.streaming ? (
             <span
               aria-hidden="true"
@@ -329,5 +354,77 @@ function ToolRow({ entry }: { entry: ChatToolEntry }): ReactNode {
         </details>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * The activity kinds' icons, in one place: recognition over recall, the same icon for the
+ * same kind of work everywhere the timeline is shown.
+ */
+const ACTIVITY_ICONS: Record<ActivityKind, ReactNode> = {
+  read: <FileSearch aria-hidden="true" />,
+  write: <FilePen aria-hidden="true" />,
+  command: <SquareTerminal aria-hidden="true" />,
+  scaffold: <Package aria-hidden="true" />,
+  build: <Hammer aria-hidden="true" />,
+  netlify: <Globe aria-hidden="true" />,
+  preview: <MonitorPlay aria-hidden="true" />,
+  other: <Wrench aria-hidden="true" />,
+};
+
+/**
+ * The live activity timeline (§7.3): "✓ Installed dependencies ● Building the homepage".
+ *
+ * Derived, not remembered: `deriveAgentActivity` folds the transcript's tool calls into
+ * human lines, and this component renders them with the state each call actually
+ * reported — done, active, failed. It is a polite live region, so a screen reader hears
+ * the newest line without the transcript's every tool output being announced; §21's
+ * "streaming output must not be disruptive" is why the region carries only the phrases,
+ * never the output text.
+ */
+function ActivityTimeline({ state }: { state: ChatState }): ReactNode {
+  const activity = deriveAgentActivity(state);
+  if (activity.items.length === 0) return null;
+  return (
+    <div
+      data-testid="chat-activity"
+      role="status"
+      aria-label="Agent activity"
+      className="bg-card/60 mx-1.5 mt-1 rounded-lg border px-2 py-1.5"
+    >
+      <p className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+        {activity.headline}
+      </p>
+      <ol className="mt-1 space-y-0.5" aria-live="polite">
+        {activity.items.map((item) => (
+          <li
+            key={item.id}
+            data-testid="chat-activity-item"
+            data-state={item.state}
+            className={cn(
+              "flex items-center gap-1.5 text-[12px]",
+              item.state === "failed" && "text-destructive",
+            )}
+          >
+            <span aria-hidden="true" className="text-muted-foreground shrink-0 [&_svg]:size-3.5">
+              {ACTIVITY_ICONS[item.kind]}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{item.phrase}</span>
+            {item.state === "done" ? (
+              <Check aria-hidden="true" className="text-success size-3.5 shrink-0" />
+            ) : item.state === "active" ? (
+              <Loader2 aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0 animate-spin" />
+            ) : (
+              <X aria-hidden="true" className="text-destructive size-3.5 shrink-0" />
+            )}
+          </li>
+        ))}
+      </ol>
+      {activity.activePhrase !== null ? (
+        <p className="sr-only" aria-live="polite">
+          {activity.activePhrase}
+        </p>
+      ) : null}
+    </div>
   );
 }

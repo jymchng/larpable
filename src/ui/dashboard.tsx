@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Cog, FolderTree, GripVertical, Terminal, TriangleAlert } from "lucide-react";
 
 import type { DistroSummary } from "@/env/distro";
@@ -57,8 +57,29 @@ export interface DashboardProps {
    * because they are about the pane's chrome rather than about a provider.
    */
   settings?: ReactNode;
-  /** The starting split, in percent. A prop so a test can render a non-default layout. */
+  /**
+   * The starting split, in percent. A prop so a test can render a non-default layout.
+   */
   initialSplit?: number;
+  /**
+   * A split to apply when it changes — the layout presets write the preset's chat basis
+   * here. While it stays undefined the dashboard owns the split alone, so dragging still
+   * works and a preset only moves the handle when the user asks for one.
+   */
+  splitOverride?: number;
+  /**
+   * The inspector column (files, changes, environment, diagnostics). Absent — and the
+   * layout unchanged — unless the caller renders one; its open/close state belongs to
+   * the shell's preferences, so this pane only *shows* what it is given.
+   */
+  inspector?: ReactNode;
+  /** A control that toggles the inspector, rendered beside the settings cog. */
+  inspectorButton?: ReactNode;
+  /**
+   * The workspace's bottom panel (build output, diagnostics), below the two panes.
+   * Hidden below `lg` by the stylesheet, like the inspector.
+   */
+  bottomPanel?: ReactNode;
   /**
    * Whether the provider popover is open on the first render. A prop for the same reason as
    * `initialSplit` and `initialStage`: the *closed* state is the one the markup tests would
@@ -112,6 +133,10 @@ export function Dashboard({
   settings,
   boot,
   initialSplit = 50,
+  splitOverride,
+  inspector,
+  inspectorButton,
+  bottomPanel,
   initialStage = DEFAULT_STAGE,
   initialSettingsOpen = false,
 }: DashboardProps) {
@@ -119,6 +144,11 @@ export function Dashboard({
   // lives behind the `d` glyph in the header instead of occupying a band above the footer.
   const [debugOpen, setDebugOpen] = useState(false);
   const [split, setSplit] = useState(() => clampSplit(initialSplit));
+  // A preset that arrives while the workspace is open moves the handle; the effect runs
+  // only when the override *changes*, so a drag afterwards is still the user's.
+  useEffect(() => {
+    if (splitOverride !== undefined) setSplit(clampSplit(splitOverride));
+  }, [splitOverride]);
   // Which pane a phone shows. Both panes stay mounted below, so a run keeps streaming while
   // the user looks at the preview; the media query in `globals.css` is what hides one of them.
   const [stage, setStage] = useState<PaneStage>(initialStage);
@@ -317,6 +347,7 @@ export function Dashboard({
             // the projects surface is gone.
             className="relative ml-auto flex items-center"
           >
+            {inspectorButton}
             <IconButton
               testId="settings-toggle"
               label="Settings"
@@ -427,7 +458,37 @@ export function Dashboard({
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">{preview}</div>
           ) : null}
         </section>
+
+        {inspector ? (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the preview and inspector panes"
+              className="hidden w-px shrink-0 bg-border/40 lg:block"
+            />
+            <section
+              id="inspector-pane"
+              data-pane="inspector"
+              aria-label="Inspector"
+              data-testid="inspector-pane"
+              className="hidden min-h-0 w-[19rem] shrink-0 flex-col lg:flex"
+            >
+              {inspector}
+            </section>
+          </>
+        ) : null}
       </main>
+
+      {bottomPanel ? (
+        <div
+          data-pane="bottom"
+          data-testid="bottom-panel-region"
+          className="hidden max-h-[15rem] min-h-[10rem] shrink-0 flex-col lg:flex"
+        >
+          {bottomPanel}
+        </div>
+      ) : null}
 
       {/*
        * The footer band is gone (user request: "put all these into the debug popover"), but its

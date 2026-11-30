@@ -269,3 +269,92 @@
     border-radius: inherit;
   }
 }
+
+/*
+ * The app's surfaces.
+ *
+ * Landing, workspace and settings are all mounted — the same trick the phone's stage
+ * switcher uses, for the same reason (UI PRD §3: navigate between surfaces without losing
+ * project state; §7.8: conversation history survives switching). The shell's
+ * `data-surface` attribute decides which pane is on screen, keyed on attributes so the
+ * rule applies before hydration and a render can never disagree with the CSS. The panes
+ * are matched as *descendants* — they sit inside the shell's content column, one level
+ * below the frame that carries `data-surface`.
+ */
+@media (min-width: 0px) {
+  [data-surface] [data-surface-pane] {
+    display: none;
+  }
+
+  [data-surface="landing"] [data-surface-pane="landing"],
+  [data-surface="workspace"] [data-surface-pane="workspace"],
+  [data-surface="settings"] [data-surface-pane="settings"] {
+    display: flex;
+  }
+}
+
+/*
+ * The inspector column is a desktop affordance: below `lg` the workspace keeps the two
+ * panes and their stage switcher, and the inspector (files, changes, diagnostics) waits
+ * for a wider window. Hidden with the same media-query mechanism as the stage switcher,
+ * so it is not a React conditional that can drift from the real window width.
+ */
+@media (max-width: 1023.98px) {
+  [data-pane="inspector"],
+  [data-pane="bottom"] {
+    display: none;
+  }
+
+  /*
+   * Toasts stay at the top (the user's standing request), but on a phone the surface
+   * switcher is the top chrome, and a toast parked over it is a message the user cannot
+   * dismiss covering the one control that navigates the app (UI PRD §15.3's touch-target
+   * rule). The stack drops just below the switcher strip, over the pane content —
+   * transient news, transiently covering news-adjacent space, never the navigation.
+   */
+  [data-testid="toast-host"] {
+    top: 3.5rem;
+  }
+}
+
+/*
+ * Reduced motion: the redesign adds panel transitions and activity animations, and
+ * `prefers-reduced-motion` turns all of it into instant state changes (UI PRD §14.7).
+ * The one-line kill switch is the standard recipe; nothing here needs choreography to
+ * be understood.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Quiet scrollbars for the panes that scroll (chat transcript, file tree, settings).
+ * Overlay-style, so a scrollbar never costs a layout column in a 340 px chat.
+ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
