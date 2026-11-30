@@ -1,0 +1,302 @@
+{
+  "target": "http://127.0.0.1:38461/",
+  "at": "2026-11-30T12:14:16.864Z",
+  "stops": [
+    0,
+    10,
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100
+  ],
+  "views": {
+    "desktop": {
+      "viewport": "1440x900",
+      "motion": "no-preference",
+      "shots": [
+        {
+          "stop": "0%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-000.png",
+          "scrollTop": 0,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "10%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-010.png",
+          "scrollTop": 781,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "20%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-020.png",
+          "scrollTop": 1563,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "30%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-030.png",
+          "scrollTop": 2344,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "40%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-040.png",
+          "scrollTop": 3125,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "50%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-050.png",
+          "scrollTop": 3907,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "60%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-060.png",
+          "scrollTop": 4688,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "70%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-070.png",
+          "scrollTop": 5469,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "80%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-080.png",
+          "scrollTop": 6250,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "90%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-090.png",
+          "scrollTop": 7032,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "100%",
+          "file": "/home/z/my-project/work/shots-final3/desktop-100.png",
+          "scrollTop": 7813,
+          "reached": true,
+          "sameAsPrevious": false
+        }
+      ],
+      "containerFound": true,
+      "containerVisible": true,
+      "scrollHeight": 8713,
+      "clientHeight": 900,
+      "scrollTop": 7813,
+      "loadedFonts": [
+        "Fraunces",
+        "Inter",
+        "JetBrains Mono"
+      ],
+      "h1": {
+        "text": "What would you like to build today?",
+        "font": "Fraunces",
+        "fontDeclared": true,
+        "fontLoaded": true
+      },
+      "sideways": {
+        "sideways": false,
+        "culprits": []
+      },
+      "brokenImages": [],
+      "ground": {
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "oklch(0.148 0.014 262)"
+      },
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "httpErrors": [],
+      "abortedRequests": 1
+    },
+    "mobile": {
+      "viewport": "390x844",
+      "motion": "no-preference",
+      "shots": [
+        {
+          "stop": "0%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-000.png",
+          "scrollTop": 0,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "10%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-010.png",
+          "scrollTop": 808,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "20%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-020.png",
+          "scrollTop": 1616,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "30%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-030.png",
+          "scrollTop": 2424,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "40%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-040.png",
+          "scrollTop": 3232,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "50%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-050.png",
+          "scrollTop": 4040,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "60%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-060.png",
+          "scrollTop": 4847,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "70%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-070.png",
+          "scrollTop": 5655,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "80%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-080.png",
+          "scrollTop": 6463,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "90%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-090.png",
+          "scrollTop": 7271,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "100%",
+          "file": "/home/z/my-project/work/shots-final3/mobile-100.png",
+          "scrollTop": 8079,
+          "reached": true,
+          "sameAsPrevious": false
+        }
+      ],
+      "containerFound": true,
+      "containerVisible": true,
+      "scrollHeight": 8882,
+      "clientHeight": 803,
+      "scrollTop": 8079,
+      "loadedFonts": [
+        "Fraunces",
+        "Inter",
+        "JetBrains Mono"
+      ],
+      "h1": {
+        "text": "What would you like to build today?",
+        "font": "Fraunces",
+        "fontDeclared": true,
+        "fontLoaded": true
+      },
+      "sideways": {
+        "sideways": false,
+        "culprits": []
+      },
+      "brokenImages": [],
+      "ground": {
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "oklch(0.148 0.014 262)"
+      },
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "httpErrors": [],
+      "abortedRequests": 1
+    },
+    "reduced": {
+      "viewport": "1440x900",
+      "motion": "reduce",
+      "shots": [
+        {
+          "stop": "0%",
+          "file": "/home/z/my-project/work/shots-final3/reduced-000.png",
+          "scrollTop": 0,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "50%",
+          "file": "/home/z/my-project/work/shots-final3/reduced-050.png",
+          "scrollTop": 7634,
+          "reached": true,
+          "sameAsPrevious": false
+        },
+        {
+          "stop": "100%",
+          "file": "/home/z/my-project/work/shots-final3/reduced-100.png",
+          "scrollTop": 7692,
+          "reached": true,
+          "sameAsPrevious": false
+        }
+      ],
+      "containerFound": true,
+      "containerVisible": true,
+      "scrollHeight": 9022,
+      "clientHeight": 900,
+      "scrollTop": 7692,
+      "loadedFonts": [
+        "Fraunces",
+        "Inter",
+        "JetBrains Mono"
+      ],
+      "h1": {
+        "text": "What would you like to build today?",
+        "font": "Fraunces",
+        "fontDeclared": true,
+        "fontLoaded": true
+      },
+      "sideways": {
+        "sideways": false,
+        "culprits": []
+      },
+      "brokenImages": [],
+      "ground": {
+        "html": "rgba(0, 0, 0, 0)",
+        "body": "oklch(0.148 0.014 262)"
+      },
+      "consoleErrors": [],
+      "pageErrors": [],
+      "failedRequests": [],
+      "httpErrors": [],
+      "abortedRequests": 1
+    }
+  }
+}

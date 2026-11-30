@@ -1,27 +1,40 @@
 /**
- * The landing page: the Lovable-style creation experience (UI PRD §4).
+ * The landing page — the product's discovery experience (UI PRD §4, redesigned
+ * in the v0.3 Scrolltide overhaul; see docs/design-language.md).
  *
- * One column, no panes: a welcome heading, the composer, the suggestions, the templates
- * and the recent projects, in that order — the order a first-time visitor needs. The
- * page is deliberately free of machine chrome: the boot state lives in the shell's header
- * indicator, the toasts carry build events, and the composer's disabled states explain
- * only what the *composer* needs.
+ * One scroll, one story: the hero asks the question and holds the real composer;
+ * the pinned assembly stage performs the page's one scroll moment (the studio
+ * assembling itself); a quiet section names what the product gives you; the
+ * drawn pipeline walks the four steps from prompt to served build; then the
+ * functional sections — templates and recent projects — and the closing band,
+ * whose CTA walks the visitor back to the composer.
  *
- * The empty state (§5.4) matters as much as the populated one: with no projects the grid
- * does not render at all, and its place is taken by a short sentence pointing at the
- * composer and the templates, so "you have no projects" is never the only thing on screen.
+ * The functional contract is unchanged: the same PromptComposer, the same
+ * TemplateGallery, the same recent-projects cards (same store, same order),
+ * every testid the tests and App wire against. The stage layers are decorative
+ * DOM (`aria-hidden`) — the content that matters stays plain.
+ *
+ * Scrolling happens in THIS element (the shell keeps every surface mounted, so
+ * `body` never scrolls); the discovery engine (`src/ui/discovery/`) reads this
+ * container from one rAF loop. No scroll library is involved.
  */
 
-import { Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { ProjectCard } from "@/ui/project-card";
-import { PromptComposer } from "@/ui/prompt-composer";
-import { SUGGESTED_PROMPTS } from "@/ui/suggestions";
 import { TemplateGallery } from "@/ui/template-gallery";
 import type { TemplateDef } from "@/ui/templates";
 import type { ProjectMetadata } from "@/projects/store";
-import { cn } from "@/lib/utils";
+import {
+  AssemblyStage,
+  ClosingBand,
+  DiscoveryHero,
+  FeatureSection,
+  PipelineStage,
+} from "@/ui/discovery/stages";
+import { useReveals } from "@/ui/discovery/hooks";
+import { scrollToWithin, startDiscoveryScroll } from "@/ui/discovery/scroll-engine";
+import "./discovery/discovery.css";
 
 export interface LandingProps {
   /** The composer's draft, owned by the caller so the workspace's composer can inherit it. */
@@ -72,135 +85,139 @@ export function Landing({
   composerBusy = false,
 }: LandingProps): ReactNode {
   const recent = [...projects].sort(byRecentlyUpdated).slice(0, 6);
+  const scroll = useRef<HTMLDivElement | null>(null);
+  const composerArea = useRef<HTMLTextAreaElement | null>(null);
+  const revealsRef = useReveals<HTMLDivElement>();
+
+  // The page's one rAF loop; every stage subscribes through `drive` and stops
+  // with the landing. All surfaces stay mounted in the shell, so the guards in
+  // `drive` (skip a zero-height container, skip unchanged progress) are what
+  // keep this loop cheap while another surface is on screen.
+  useEffect(() => startDiscoveryScroll(), []);
+
+  const backToComposer = (): void => {
+    const c = scroll.current;
+    const reduced =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
+    if (c !== null) scrollToWithin(c, 0, reduced);
+    composerArea.current?.focus();
+  };
 
   return (
     <div
+      ref={(el) => {
+        scroll.current = el;
+        revealsRef.current = el;
+      }}
       data-testid="landing-surface"
-      className="min-h-0 flex-1 overflow-y-auto"
+      className="discovery min-h-0 flex-1 overflow-y-auto"
       aria-label="Create a website"
     >
-      <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-8 sm:pt-14">
-        {/* Welcome (§4.2): one heading, one sentence, no marketing paragraphs. */}
-        <div className="mb-6 text-center">
-          <span
-            aria-hidden="true"
-            className="mx-auto mb-4 flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-primary via-chart-5 to-primary shadow-[0_0_24px_-4px] shadow-primary/50"
-          >
-            <Sparkles className="size-5 text-primary-foreground" />
-          </span>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-            What would you like to build today?
-          </h1>
-          <p className="text-muted-foreground mx-auto mt-2 max-w-[52ch] text-[13.5px] leading-relaxed">
-            Describe a website and an autonomous agent builds it for you — real files, real
-            commands, a live preview, all inside your browser.
+      <DiscoveryHero
+        draft={draft}
+        onDraftChange={onDraftChange}
+        onSubmitPrompt={onSubmitPrompt}
+        projectsUnavailable={projectsUnavailable}
+        composerBusy={composerBusy}
+        autoFocusComposer={autoFocusComposer}
+        environmentNote={environmentNote}
+        composerFocusRef={(el) => {
+          composerArea.current = el;
+        }}
+      />
+
+      <AssemblyStage container={scroll} />
+      <FeatureSection />
+      <PipelineStage container={scroll} />
+
+      {/*
+       * The functional sections. The gallery keeps `id="templates"` — the
+       * sidebar's and the command palette's "Browse templates" lands here.
+       */}
+      <section
+        id="templates"
+        aria-label="Start from a template"
+        className="mx-auto w-full max-w-5xl px-4 pb-4"
+        data-reveal
+      >
+        <div className="mb-6">
+          <h2 className="d-display text-foreground text-[clamp(1.6rem,3.2vw,2.4rem)]">
+            Or start from a <em className="d-serif">template</em>
+          </h2>
+          <p className="text-muted-foreground mt-2 max-w-[52ch] text-[13.5px]">
+            Each one scaffolds a real project on the machine, then hands its prompt to the
+            composer — a starting point to edit, never an instruction that runs itself.
           </p>
         </div>
-
-        <PromptComposer
-          testId="landing-composer"
-          size="hero"
-          value={draft}
-          onValueChange={onDraftChange}
-          onSubmit={onSubmitPrompt}
-          autoFocus={autoFocusComposer}
-          busy={composerBusy}
-        />
-
-        {environmentNote !== null ? (
-          <p
-            data-testid="landing-environment-note"
-            role="status"
-            className="text-muted-foreground mt-2 text-center text-[11.5px]"
-          >
-            {environmentNote}
-          </p>
-        ) : null}
-
-        {/* Suggested prompts (§4.4): chips that fill the composer. They never submit. */}
-        <section aria-label="Suggested ideas" className="mt-6" data-testid="suggested-prompts">
-          <h2 className="text-muted-foreground mb-2 text-[11px] font-semibold tracking-[0.1em] uppercase">
-            Suggested ideas
-          </h2>
-          <div className="flex flex-wrap gap-1.5">
-            {SUGGESTED_PROMPTS.map((suggestion) => (
-              <button
-                key={suggestion.id}
-                type="button"
-                data-testid={`suggestion-${suggestion.id}`}
-                disabled={projectsUnavailable}
-                onClick={() => onDraftChange(suggestion.prompt)}
-                className={cn(
-                  "bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
-                )}
-                title={suggestion.prompt}
-              >
-                {suggestion.label}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <div className="my-8" />
-
         <TemplateGallery onCreate={onCreateTemplate} disabled={projectsUnavailable} />
+      </section>
 
-        {/* Recent projects (§5.1): the store's metadata, newest first — a curated section
-            of the same cards the Projects page renders, with a hand-off to the directory
-            rather than a second project manager. */}
-        <section aria-label="Recent projects" className="mt-8" data-testid="recent-projects">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase">
-              Recent projects
-            </h2>
-            {projectsUnavailable ? (
-              <span className="text-muted-foreground text-[11px]">Available when Linux is ready</span>
-            ) : onViewAllProjects !== undefined ? (
-              <button
-                type="button"
-                data-testid="landing-view-all-projects"
-                onClick={onViewAllProjects}
-                className="text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center rounded-md px-1.5 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              >
-                View all projects
-              </button>
-            ) : null}
-          </div>
-          {recent.length === 0 ? (
-            <div
-              data-testid="projects-empty"
-              className="bg-card/60 rounded-xl border border-dashed px-4 py-8 text-center"
+      {/*
+       * Recent projects (§5.1): the store's metadata, newest first — a curated
+       * section of the same cards the Projects page renders, with a hand-off to
+       * the directory rather than a second project manager.
+       */}
+      <section
+        aria-label="Recent projects"
+        className="mx-auto w-full max-w-5xl px-4 pb-10 pt-8"
+        data-testid="recent-projects"
+        data-reveal
+      >
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <h2 className="d-display text-foreground text-[clamp(1.4rem,2.6vw,1.9rem)]">
+            Recent projects
+          </h2>
+          {projectsUnavailable ? (
+            <span className="text-muted-foreground text-[11px]">Available when Linux is ready</span>
+          ) : onViewAllProjects !== undefined ? (
+            <button
+              type="button"
+              data-testid="landing-view-all-projects"
+              onClick={onViewAllProjects}
+              className="text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center rounded-full px-2.5 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              <p className="text-[13px] font-medium">No projects yet</p>
-              <p className="text-muted-foreground mx-auto mt-1 max-w-[46ch] text-[12px]">
-                Describe a website above, or pick a template — your project appears here, and
-                everything in it is saved in this browser.
+              View all projects
+            </button>
+          ) : null}
+        </div>
+        {recent.length === 0 ? (
+          <div
+            data-testid="projects-empty"
+            className="bg-card/60 rounded-[var(--radius-card)] border border-dashed px-4 py-8 text-center"
+          >
+            <p className="text-[13px] font-medium">No projects yet</p>
+            <p className="text-muted-foreground mx-auto mt-1 max-w-[46ch] text-[12px]">
+              Describe a website above, or pick a template — your project appears here, and
+              everything in it is saved in this browser.
+            </p>
+          </div>
+        ) : (
+          <>
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {recent.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  busy={projectsBusy}
+                  disabled={projectsUnavailable}
+                  onOpen={onOpenProject}
+                  onRename={onRenameProject}
+                  onRemove={onRemoveProject}
+                />
+              ))}
+            </ul>
+            {projectsError !== null ? (
+              <p role="alert" data-testid="projects-error" className="text-destructive mt-2 text-[12px]">
+                {projectsError}
               </p>
-            </div>
-          ) : (
-            <>
-              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {recent.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    busy={projectsBusy}
-                    disabled={projectsUnavailable}
-                    onOpen={onOpenProject}
-                    onRename={onRenameProject}
-                    onRemove={onRemoveProject}
-                  />
-                ))}
-              </ul>
-              {projectsError !== null ? (
-                <p role="alert" data-testid="projects-error" className="text-destructive mt-2 text-[12px]">
-                  {projectsError}
-                </p>
-              ) : null}
-            </>
-          )}
-        </section>
-      </div>
+            ) : null}
+          </>
+        )}
+      </section>
+
+      <ClosingBand onCallToAction={backToComposer} />
     </div>
   );
 }

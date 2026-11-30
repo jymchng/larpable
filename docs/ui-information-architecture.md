@@ -16,7 +16,7 @@ derives from the same controller the canonical page reads.
 
 | Surface | What it is | File |
 | --- | --- | --- |
-| Home | Welcome heading, hero composer, suggested prompts, template gallery, a curated recent-projects section with a hand-off to Projects | `src/ui/landing.tsx` |
+| Home | The product's discovery experience: hero with the real composer, a pinned assembly stage, a features section, a drawn-pipeline stage, the template gallery, a curated recent-projects section with a hand-off to Projects, and a closing band (v0.3 overhaul — `docs/design-language.md`) | `src/ui/landing.tsx`, `src/ui/discovery/` |
 | Projects | The canonical project directory: search, grid/list views, the manager's own open/rename/delete actions, empty and unavailable states | `src/ui/projects-page.tsx` |
 | Workspace | The development experience: agent + preview + inspector + build panel, mobile stage switcher with a Tools stage | `src/ui/dashboard.tsx` |
 | Settings | The canonical settings experience: General, AI, Preview, Advanced, plus a link to System Status | `src/ui/settings-page.tsx` |
@@ -89,6 +89,20 @@ parents would tear the session down — which is a stated deviation, not an over
 4. **Templates is not a standalone surface.** It is the gallery on Home with its own
    sidebar entry and command; a second surface would have meant a second template
    renderer, which is the duplication this remediation deletes.
+
+## v0.3 additions to this map
+
+The Scrolltide overhaul (`docs/design-language.md`, `prds/03-scrolltide-overhaul-prd.md`)
+keeps every destination and owner above and changes the skin and the Home surface:
+
+- Home's narrative sections (the pinned stages, the features, the closing band) are
+  decorative around the same functional contract: the same composer, gallery, cards
+  and testids; nothing gained a second manager or a second renderer.
+- The stage layers are `aria-hidden` DOM drawn from the design tokens — no screenshots,
+  no placeholder media, no duplicated facts.
+- The "Browse templates" sidebar entry and command target `id="templates"` on Home
+  (the pre-overhaul code targeted an id no element carried, so the scroll was a
+  silent no-op — fixed as part of the overhaul).
 
 ## Acceptance criteria coverage (evidence index)
 

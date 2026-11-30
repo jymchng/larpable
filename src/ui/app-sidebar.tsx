@@ -124,14 +124,18 @@ export function AppSidebar({
         collapsed ? "w-12" : "w-[13.5rem]",
       )}
     >
-      {/* Wordmark: the shell's brand. Collapsed, the mark alone. */}
+      {/* Wordmark: the shell's brand. Collapsed, the mark alone. The mark is one
+          accent — solid, no gradient — and the word is set in the display face. */}
       <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0")}>
         <span
           aria-hidden="true"
-          className="size-4 shrink-0 rounded-md bg-gradient-to-br from-primary via-chart-5 to-primary"
+          className="size-4 shrink-0 rounded-md"
+          style={{ background: "var(--primary)" }}
         />
         {collapsed ? null : (
-          <span className="text-[13px] font-semibold tracking-[0.12em] uppercase">Larpable</span>
+          <span className="d-display text-[15px]" style={{ letterSpacing: "0.01em" }}>
+            Larpable
+          </span>
         )}
       </div>
 

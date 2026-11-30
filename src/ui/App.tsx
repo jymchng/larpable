@@ -254,13 +254,14 @@ export function App() {
   }, []);
 
   // Templates navigation: the landing page, scrolled to the gallery. The scroll respects
-  // reduced motion by asking the media query first (§14.7).
+  // reduced motion by asking the media query first (§14.7). The gallery's section carries
+  // `id="templates"` (landing.tsx) — the id the old code guessed at, which matched nothing.
   const navigateToTemplates = useCallback(() => {
     setSurface("landing");
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.requestAnimationFrame(() => {
       document
-        .getElementById("template-gallery")
+        .getElementById("templates")
         ?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     });
   }, []);

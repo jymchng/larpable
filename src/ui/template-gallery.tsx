@@ -79,7 +79,7 @@ export function TemplateGallery({
             key={template.id}
             data-testid="template-card"
             data-template={template.id}
-            className="bg-card flex flex-col gap-1 rounded-xl border p-3 shadow-xs transition-shadow hover:shadow-md"
+            className="bg-card flex flex-col gap-1 rounded-[var(--radius-card)] border p-3 shadow-xs transition-shadow hover:shadow-md"
           >
             <div className="flex items-center justify-between gap-1">
               <h3 className="text-[13px] font-semibold">{template.name}</h3>

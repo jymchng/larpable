@@ -81,7 +81,7 @@ export function ProjectsPage({
       <div className="mx-auto w-full max-w-4xl px-4 pb-16 pt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
+            <h1 className="d-display text-foreground text-[1.55rem]">Projects</h1>
             <p className="text-muted-foreground mt-0.5 text-[12.5px]">
               Everything you have built, saved in this browser.
             </p>

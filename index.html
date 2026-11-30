@@ -13,15 +13,20 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <title>Larpable</title>
+    <title>Larpable — build real software in a browser tab</title>
     <!--
       The theme, applied before React mounts so a light-theme user never sees a dark flash.
       This inline script and `applyTheme` in `src/ui/preferences.ts` share one storage key
       (`larpable.preferences.v1`) and one rule: dark unless the stored theme says "light".
       The script must stay in sync with that module — `tests/theme.test.ts` reads this file
       and asserts the key is here.
+
+      The same script adds the `js` class the discovery page's reveal CSS is keyed on:
+      reveal targets are hidden only once script has demonstrably run, so a browser
+      without JavaScript still renders every section (the Scrolltide house rule).
     -->
     <script>
+      document.documentElement.classList.add("js");
       try {
         var p = JSON.parse(localStorage.getItem("larpable.preferences.v1") || "{}");
         document.documentElement.classList.toggle("dark", p.theme !== "light");
@@ -29,12 +34,25 @@
         document.documentElement.classList.add("dark");
       }
     </script>
+    <!--
+      The three families the whole product is set in (the Scrolltide house rule of one
+      display face, one text face, one mono for readouts): Fraunces for display and the
+      italic serif word, Inter for text and UI, JetBrains Mono for readouts and labels.
+      Fallbacks below keep a font-less visit readable; the preconnects are the hosts'
+      documented pattern.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,340..680;1,9..144,340..680&family=Inter:wght@300..700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
     <!-- The two theme colours a phone paints its own chrome with; both are the app's background. -->
-    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#101218" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6f1e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0f15" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
-      content="Larpable — describe a website, and an autonomous agent builds it inside a Linux environment running in your browser."
+      content="Larpable — describe a website and an autonomous agent builds it inside a real Linux environment running in your browser: real files, real commands, a live preview of the production build."
     />
   </head>
   <body>

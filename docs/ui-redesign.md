@@ -119,3 +119,28 @@ Element selection in the preview (§8.5), mobile file browsing, attachment suppo
 reserved toast space on phones are the four items this build does not ship. Everything
 else the UI PRD's §23 acceptance list names is either implemented and evidenced above or
 was already evidenced before the transformation and is unchanged.
+
+## The v0.3 overhaul (Scrolltide) — what changed on top
+
+The complete product overhaul (`prds/03-scrolltide-overhaul-prd.md`, reference
+**docs/design-language.md**) re-skins every surface and rebuilds Home as a
+scroll-driven discovery experience, with the IA of this document and of the remediation
+left structurally intact:
+
+- **Home is the product's discovery page.** A hero with the real composer, a pinned
+  assembly stage (the workspace composing itself, drawn from the design tokens), a
+  quiet features section, a pinned drawn-pipeline stage, the functional templates and
+  recent-projects sections, and a closing band with the fitted wordmark. The scroll
+  engine, its rules and its checkpoint verification are documented in
+  **docs/design-language.md**; the implementation is `src/ui/discovery/` plus
+  `scripts/discovery-scrollshot.mjs` (the skill's checkpoint script adapted to the
+  app's inner scroll container).
+- **Design tokens replaced.** Tinted ink (dark) and warm paper (light) grounds, one
+  signal-cyan accent, the Fraunces / Inter / JetBrains Mono trio, house curves, pill
+  actions, `--radius-card`. Page titles on Projects, Settings and System Status are set
+  in the display face; the sidebar wordmark lost its gradient mark.
+- **Nothing structural moved.** Surfaces, state ownership, the notification matrix,
+  the mobile Tools stage, the touch-target system and the toast rules are exactly as
+  the sections above describe them. Acceptance for the overhaul is the checkpoint
+  report plus the unchanged 1,480-test suite; the evidence numbers in the section
+  above describe the v0.2 tree and are retained as its record.

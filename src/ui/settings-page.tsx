@@ -80,7 +80,7 @@ export function SettingsPage({
       aria-label="Settings"
     >
       <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
-        <h1 className="mb-1 text-xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="d-display text-foreground mb-1 text-[1.55rem]">Settings</h1>
         <p className="text-muted-foreground mb-6 text-[12.5px]">
           Preferences are kept in this browser. Nothing here is sent anywhere except where a
           section says so in its own words.

@@ -4,6 +4,57 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — Complete product UI/UX overhaul (Scrolltide design language)
+
+The full product overhaul documented in `prds/03-scrolltide-overhaul-prd.md` and
+`docs/design-language.md`, built on the Scrolltide AI Studio skill's measured house
+style. The IA remediation's destinations, state ownership and notification rules are
+unchanged; the skin, the type and the discovery experience are new.
+
+### Added
+- **The discovery experience** (`src/ui/discovery/`, `src/ui/landing.tsx`): Home is
+  now a scroll-driven product page — hero with the real composer, a pinned assembly
+  stage where the studio assembles itself (terminal, agent, files, preview, drawn
+  from the design tokens), a quiet features section, a pinned drawn pipeline
+  (prompt → agent → build → preview, inked as you scroll with a rider and a step
+  counter), the functional templates and recent projects, and a closing band with a
+  fitted `LARPABLE` wordmark whose CTA walks back to the composer.
+- **The scroll engine** (`src/ui/discovery/scroll-engine.ts`, `scroll-math.ts`): one
+  rAF loop for the whole page, beats as windows of progress, `pinProgress` measured
+  against the app's inner scroll container, drive-guards for hidden surfaces. No
+  scroll library added — the deliberate, documented deviation from the skill default.
+- **Design tokens** (`src/ui/globals.css`): tinted-ink dark ground / warm-paper light
+  ground, one signal-cyan accent, `--radius-card/--radius-stage`, the four house
+  easing curves, and the product-wide type roles `.d-display`, `.d-serif`,
+  `.d-eyebrow`, `.d-readout`.
+- **Three type families** (`index.html`): Fraunces (display + the italic serif word),
+  Inter (text and UI), JetBrains Mono (readouts), with metric-neighbour fallbacks.
+- **Reveal system** (`src/ui/discovery/hooks.ts`): once-only `[data-reveal]`
+  entrances keyed on the `js` class `index.html` sets, so content is visible without
+  JavaScript; jsdom-safe observers; the Newton-step wordmark fit.
+- **Checkpoint verification** (`scripts/discovery-scrollshot.mjs`): the Scrolltide
+  skill's scrollshot discipline adapted to the inner scroll container — desktop,
+  mobile and reduced-motion passes, sideways/font/ground/error probes, hash-compared
+  checkpoints.
+- **The overhaul PRD** (`prds/03-scrolltide-overhaul-prd.md`) and the design-language
+  reference (`docs/design-language.md`).
+
+### Changed
+- **Every surface wears the new language**: page titles in the display face, pill
+  buttons (`src/ui/components/button.tsx`, the composer's submit), house-radius cards
+  (`project-card.tsx`, `template-gallery.tsx`), the sidebar wordmark set in Fraunces
+  over one solid accent mark (the gradient mark is gone).
+- **The hero composer, suggestions and environment note** live in the discovery hero;
+  their testids and behaviour are the ones the tests and App have always wired.
+- **"Browse templates" actually scrolls now**: the sidebar entry and command target
+  `id="templates"`, which exists on Home (the previous id matched no element).
+
+### Unchanged, on purpose
+- The five surfaces and their one-destination-each rules; the notification matrix;
+  the mobile Tools stage; the touch-target system; the workspace's native pane
+  scrolling (no scroll theatre in the tool); every state hook and the execution
+  architecture behind them.
+
 ## [0.2.0] — UI/UX information-architecture remediation
 
 The duplication-elimination pass (documented in `docs/ui-information-architecture.md`):

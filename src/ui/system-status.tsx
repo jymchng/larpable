@@ -107,7 +107,7 @@ export function SystemStatusPage({
       className={cn("min-h-0 flex-1 overflow-y-auto", className)}
     >
       <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
-        <h1 className="mb-1 text-xl font-semibold tracking-tight">System Status</h1>
+        <h1 className="d-display text-foreground mb-1 text-[1.55rem]">System Status</h1>
         <p className="text-muted-foreground mb-6 text-[12.5px]">
           One page for the machine, the build, the preview and the browser they run in.
         </p>

@@ -9,87 +9,101 @@
  * by changing one block. Larpable is dark-first (it is a developer tool that sits
  * next to a black terminal), so the dark palette is the default and the light
  * palette stays complete for embedded/light contexts.
+ *
+ * The v0.3 design language (docs/design-language.md) sets the ground colours the
+ * Scrolltide house style measures out of 317 builds: the dark ground is tinted ink
+ * — cool, never pure #000 — and the light ground is warm paper, never pure #fff.
+ * ONE accent hue ("signal cyan", a terminal-phosphor cyan) does the working parts:
+ * the primary action, the focus ring, the one highlighted word, progress. Status
+ * hues (success/warning/info/destructive) are states, not decoration, and stay out
+ * of cards and headers.
  */
 :root {
   --radius: 0.65rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --success: oklch(0.65 0.15 156);
-  --warning: oklch(0.79 0.15 82);
-  /* The notification blue. It is not `--primary`: primary is the app's *action* colour and is
-     near-black in this palette, while a toast has to read as blue in both themes. */
-  --info: oklch(0.55 0.18 258);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
+  /* Warm paper, not white: the light ground the house style measured (47 of 57 light
+     builds sit on warm stone). The cast is quiet — it reads as paper, not beige. */
+  --background: oklch(0.964 0.009 85);
+  --foreground: oklch(0.21 0.018 260);
+  --card: oklch(0.993 0.004 85);
+  --card-foreground: oklch(0.21 0.018 260);
+  --popover: oklch(0.993 0.004 85);
+  --popover-foreground: oklch(0.21 0.018 260);
+  /* The one accent, darkened for contrast on paper. Actions, links and focus take it. */
+  --primary: oklch(0.55 0.105 220);
+  --primary-foreground: oklch(0.985 0.003 85);
+  --secondary: oklch(0.938 0.009 85);
+  --secondary-foreground: oklch(0.26 0.018 260);
+  --muted: oklch(0.938 0.009 85);
+  --muted-foreground: oklch(0.5 0.02 258);
+  --accent: oklch(0.93 0.011 85);
+  --accent-foreground: oklch(0.26 0.018 260);
+  --destructive: oklch(0.545 0.21 27);
+  --destructive-foreground: oklch(0.985 0.003 85);
+  --success: oklch(0.58 0.13 156);
+  --warning: oklch(0.68 0.13 70);
+  /* The notification blue. It is not `--primary`: primary is the app's *action* colour,
+     while a toast has to read as blue in both themes. */
+  --info: oklch(0.53 0.16 250);
+  --border: oklch(0.88 0.012 80);
+  --input: oklch(0.88 0.012 80);
+  --ring: oklch(0.55 0.105 220);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
+  --sidebar: oklch(0.978 0.007 85);
+  --sidebar-foreground: oklch(0.21 0.018 260);
+  --sidebar-primary: oklch(0.55 0.105 220);
+  --sidebar-primary-foreground: oklch(0.985 0.003 85);
+  --sidebar-accent: oklch(0.93 0.011 85);
+  --sidebar-accent-foreground: oklch(0.26 0.018 260);
+  --sidebar-border: oklch(0.88 0.012 80);
+  --sidebar-ring: oklch(0.55 0.105 220);
 }
 
 .dark {
-  --background: oklch(0.155 0.008 265);
-  --foreground: oklch(0.971 0.004 248);
-  --card: oklch(0.196 0.012 265);
-  --card-foreground: oklch(0.971 0.004 248);
-  --popover: oklch(0.208 0.014 265);
-  --popover-foreground: oklch(0.971 0.004 248);
-  --primary: oklch(0.671 0.155 254);
-  --primary-foreground: oklch(0.155 0.008 265);
-  --secondary: oklch(0.263 0.018 265);
-  --secondary-foreground: oklch(0.971 0.004 248);
-  --muted: oklch(0.263 0.018 265);
-  --muted-foreground: oklch(0.702 0.03 257);
-  --accent: oklch(0.286 0.024 265);
-  --accent-foreground: oklch(0.971 0.004 248);
-  --destructive: oklch(0.664 0.196 24.5);
-  --destructive-foreground: oklch(0.155 0.008 265);
-  --success: oklch(0.723 0.16 158);
-  --warning: oklch(0.806 0.15 82);
+  /* Ink, not black: a cool-tinted near-black, the dark ground 38 of 61 dark builds
+     use. The tint is what keeps panels from reading as dead terminal black. */
+  --background: oklch(0.148 0.014 262);
+  --foreground: oklch(0.955 0.004 250);
+  --card: oklch(0.183 0.015 262);
+  --card-foreground: oklch(0.955 0.004 250);
+  --popover: oklch(0.2 0.016 262);
+  --popover-foreground: oklch(0.955 0.004 250);
+  /* The one accent, lifted for the dark tint behind it. */
+  --primary: oklch(0.74 0.115 205);
+  --primary-foreground: oklch(0.148 0.014 262);
+  --secondary: oklch(0.245 0.017 262);
+  --secondary-foreground: oklch(0.955 0.004 250);
+  --muted: oklch(0.245 0.017 262);
+  --muted-foreground: oklch(0.68 0.02 255);
+  --accent: oklch(0.262 0.02 262);
+  --accent-foreground: oklch(0.955 0.004 250);
+  --destructive: oklch(0.66 0.19 25);
+  --destructive-foreground: oklch(0.148 0.014 262);
+  --success: oklch(0.72 0.15 158);
+  --warning: oklch(0.8 0.14 75);
   /* Lighter than the light palette's blue, because the tint behind it is dark: the toast is
      `bg-info/20 text-info`, so the *text* is what carries the colour. */
   --info: oklch(0.7 0.15 252);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.551 0.027 264.364);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
+  --ring: oklch(0.74 0.115 205 / 60%);
   --chart-1: oklch(0.671 0.155 254);
   --chart-2: oklch(0.723 0.16 158);
   --chart-3: oklch(0.806 0.15 82);
   --chart-4: oklch(0.664 0.196 24.5);
   --chart-5: oklch(0.71 0.14 305);
-  --sidebar: oklch(0.19 0.012 265);
-  --sidebar-foreground: oklch(0.971 0.004 248);
-  --sidebar-primary: oklch(0.671 0.155 254);
-  --sidebar-primary-foreground: oklch(0.155 0.008 265);
-  --sidebar-accent: oklch(0.286 0.024 265);
-  --sidebar-accent-foreground: oklch(0.971 0.004 248);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --sidebar: oklch(0.172 0.015 262);
+  --sidebar-foreground: oklch(0.955 0.004 250);
+  --sidebar-primary: oklch(0.74 0.115 205);
+  --sidebar-primary-foreground: oklch(0.148 0.014 262);
+  --sidebar-accent: oklch(0.262 0.02 262);
+  --sidebar-accent-foreground: oklch(0.955 0.004 250);
+  --sidebar-border: oklch(1 0 0 / 9%);
+  --sidebar-ring: oklch(0.74 0.115 205 / 60%);
 }
 
 @theme inline {
@@ -134,8 +148,72 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* The discovery page's larger curves: the house card sits at 28px, its inner
+     shapes at the outer radius minus the gap. The workspace keeps the crisp
+     tool radii above — technical parts are not softened. */
+  --radius-card: 1.25rem;
+  --radius-stage: 1.75rem;
+
+  --color-radius-card: var(--radius-card);
+
+  /*
+   * The three families (see index.html): Fraunces is the display voice and the
+   * italic serif word; Inter is text and UI; JetBrains Mono is readouts, labels
+   * and anything that counts. Each falls back to a metric-neighbor system stack,
+   * so a font-less visit is readable, only quieter.
+   */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, "Times New Roman", serif;
+
+  /*
+   * The house curves (measured across the Scrolltide library) and the durations
+   * that go with them. Components reference these instead of re-inventing an
+   * easing per animation, so every entrance in the product settles the same way.
+   */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-settle: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+/* -------------------------------------------------------------------- type */
+
+/* The product-wide type roles (docs/design-language.md). The discovery page's
+   scene styles live in `discovery.css`; these four are for every surface. */
+
+.d-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.d-readout {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.d-display {
+  font-family: var(--font-display);
+  font-weight: 480;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+/* The one italic serif word in a headline (`patterns/type.md`). */
+.d-serif {
+  font-style: italic;
+  font-weight: 420;
+  letter-spacing: -0.01em;
+  color: var(--primary);
 }
 
 @layer base {

@@ -155,7 +155,7 @@ export function PromptComposer({
             aria-label={busy ? "Working…" : "Create"}
             title={disabled && disabledReason !== null ? disabledReason : "Create (Enter)"}
             className={cn(
-              "bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
+              "bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
             )}
           >
             {busy ? (

@@ -83,7 +83,7 @@ export function ProjectCard({
       data-project={project.id}
       data-active={active ? "true" : "false"}
       className={cn(
-        "bg-card group flex flex-col overflow-hidden rounded-xl border shadow-xs transition-shadow hover:shadow-md",
+        "bg-card group flex flex-col overflow-hidden rounded-[var(--radius-card)] border shadow-xs transition-shadow hover:shadow-md",
         active && "border-primary/60",
       )}
     >

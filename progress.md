@@ -3,6 +3,11 @@
 _Status snapshot after implementing goal 8 of 26, on the Debian guest image. Every number
 below was copied from a command run in this repo; nothing is estimated._
 
+> **v0.3.0 (30 Nov 2026):** the Scrolltide UI/UX overhaul shipped on top of this
+> state — discovery page, design tokens, type system, checkpoint verification. See
+> `prds/03-scrolltide-overhaul-prd.md` and `docs/design-language.md`; the gates ran
+> green afterwards (typecheck, 1,480 tests, build, checkpoint report).
+
 ---
 
 ## 1. Where the project stands
