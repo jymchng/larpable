@@ -1,0 +1,124 @@
+/**
+ * The application shell: sidebar on the left, one surface on the right (UI PRD §3).
+ *
+ * The shell owns *layout*, not facts. All three surfaces arrive as already-rendered
+ * nodes, because their state belongs to App and its hooks; what the shell adds is the
+ * frame around them — which surface is on screen, how the sidebar is sized, and the
+ * phone's surface switcher.
+ *
+ * Surfaces stay mounted and the CSS picks the visible one (`globals.css`, keyed on
+ * `data-surface`), which is what makes §7.8's "do not destroy conversation state when
+ * switching" true by construction: the workspace's chat, terminal and build are the same
+ * mounted elements before and after a visit to Settings.
+ *
+ * On a phone the sidebar waits for a wider window; the surface switcher is a strip above
+ * the surface instead — a segmented control, §15.3's "persistent bottom navigation or
+ * segmented panel switcher", placed at the top because the app's own mobile evidence put
+ * the pane switcher there and thumbs already know where it is.
+ */
+
+import { Home, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { AppSidebar } from "@/ui/app-sidebar";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
+import { cn } from "@/lib/utils";
+
+export interface AppShellProps {
+  /** The surface on screen. All three stay mounted regardless. */
+  surface: SurfaceKind;
+  /** Navigate to a surface — the sidebar's and the phone switcher's shared verb. */
+  onNavigate: (surface: SurfaceKind) => void;
+  /** The sidebar's inputs, passed through to `AppSidebar`. */
+  sidebar: ReactNode;
+  landing: ReactNode;
+  workspace: ReactNode;
+  settings: ReactNode;
+}
+
+export function AppShell({ surface, onNavigate, sidebar, landing, workspace, settings }: AppShellProps): ReactNode {
+  return (
+    <div
+      data-surface={surface}
+      data-testid="app-frame"
+      className="flex min-h-0 w-full"
+      style={{ height: "100%" }}
+    >
+      {/* The sidebar is a desktop affordance; a phone uses the switcher strip below. */}
+      <div className="hidden lg:flex">{sidebar}</div>
+
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip"
+      >
+        <SurfaceSwitcher surface={surface} onNavigate={onNavigate} />
+        {/*
+         * The three panes. `data-surface-pane` names each one; the stylesheet shows the
+         * pane the shell's `data-surface` names and hides the others.
+         */}
+        <div data-surface-pane="landing" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {landing}
+        </div>
+        <div data-surface-pane="workspace" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {workspace}
+        </div>
+        <div data-surface-pane="settings" className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {settings}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The phone's surface switcher: Home, Workspace, Settings.
+ *
+ * The same pressed-button pattern the stage switcher uses (`stage-switcher.tsx`) — a tab
+ * list would promise panels that exist only while selected, and here all three surfaces
+ * are always alive. Hidden from `lg` up, where the sidebar takes over.
+ */
+export function SurfaceSwitcher({
+  surface,
+  onNavigate,
+}: {
+  surface: SurfaceKind;
+  onNavigate: (surface: SurfaceKind) => void;
+}): ReactNode {
+  const items: { kind: SurfaceKind; label: string; icon: ReactNode }[] = [
+    { kind: "landing", label: SURFACE_LABEL.landing, icon: <Home aria-hidden="true" /> },
+    { kind: "workspace", label: SURFACE_LABEL.workspace, icon: <LayoutDashboard aria-hidden="true" /> },
+    { kind: "settings", label: SURFACE_LABEL.settings, icon: <SettingsIcon aria-hidden="true" /> },
+  ];
+  return (
+    <div
+      data-testid="surface-switcher"
+      role="group"
+      aria-label="Which surface to show"
+      className="bg-card/60 flex items-stretch gap-0.5 border-b p-0.5 lg:hidden"
+    >
+      {items.map((item) => {
+        const selected = item.kind === surface;
+        return (
+          <button
+            key={item.kind}
+            type="button"
+            data-testid={`surface-tab-${item.kind}`}
+            data-selected={selected ? "true" : "false"}
+            aria-pressed={selected}
+            onClick={() => onNavigate(item.kind)}
+            className={cn(
+              TOUCH_TARGET_BLOCK,
+              "flex min-h-9 flex-1 items-center justify-center gap-1 rounded-md px-1.5 text-[12.5px] font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:shrink-0",
+              selected
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+          >
+            {item.icon}
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

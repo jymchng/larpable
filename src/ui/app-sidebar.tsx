@@ -1,0 +1,299 @@
+/**
+ * The application sidebar (UI PRD §3.1).
+ *
+ * The shell's navigation: the wordmark, the new-project action, the three surfaces and
+ * the recent projects, plus the theme toggle and the help link at the foot. Its
+ * contracted behaviours are the PRD's own list, each with where it lives:
+ *
+ * - **Expanded and collapsed modes** — collapsed is a 48 px icon rail; the state is a
+ *   preference, so it is remembered (`preferences.ts`), and the collapse control sits at
+ *   the rail's bottom so the target does not move between modes.
+ * - **Tooltips when collapsed** — the existing `Tooltip` component, anchored per control;
+ *   the trigger drops its native `title` so a screen reader reads one description, not two.
+ * - **Keyboard navigation** — everything here is a real `<button>` in DOM order; no
+ *   roving tabindex, no custom focus arithmetic.
+ * - **Active navigation is unambiguous** — `aria-current="page"` on the current surface,
+ *   with colour as the second channel and never the only one.
+ *
+ * The recent-projects list is the landing page's same data (newest first, five here), and
+ * opening one from the sidebar does exactly what its card does: open the project, then
+ * show the workspace.
+ */
+
+import {
+  ExternalLink,
+  HelpCircle,
+  LayoutDashboard,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Settings as SettingsIcon,
+  Sparkles,
+  Sun,
+} from "lucide-react";
+import type { ReactNode } from "react";
+
+import type { ProjectMetadata } from "@/projects/store";
+import { Button } from "@/ui/components/button";
+import { IconButton } from "@/ui/components/icon-button";
+import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
+import type { ThemeKind } from "@/ui/preferences";
+import { SURFACE_HINT, SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
+import type { TemplateDef } from "@/ui/templates";
+import { relativeTime } from "@/ui/project-switcher";
+import { cn } from "@/lib/utils";
+
+export interface SidebarNavItem {
+  kind: SurfaceKind | "templates";
+  label: string;
+  hint: string;
+}
+
+/** The sidebar's fixed navigation, exported so tests and the shell agree on the order. */
+export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
+  { kind: "landing", label: SURFACE_LABEL.landing, hint: SURFACE_HINT.landing },
+  { kind: "workspace", label: SURFACE_LABEL.workspace, hint: SURFACE_HINT.workspace },
+  { kind: "templates", label: "Templates", hint: "Start from a template" },
+  { kind: "settings", label: SURFACE_LABEL.settings, hint: SURFACE_HINT.settings },
+];
+
+export interface AppSidebarProps {
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  surface: SurfaceKind;
+  /** Navigating to "templates" means: show the landing page scrolled to the gallery. */
+  onNavigate: (surface: SurfaceKind | "templates") => void;
+  onNewProject: () => void;
+  onOpenProject: (id: string) => void;
+  /** Newest first, the caller's sort. Five are shown. */
+  projects: readonly ProjectMetadata[];
+  activeProjectId?: string | null;
+  projectsUnavailable?: boolean;
+  theme: ThemeKind;
+  onToggleTheme: () => void;
+  version: string;
+  /** The docs URL the help control opens. Real, or the control is not rendered. */
+  helpUrl?: string | null;
+  /** Injectable clock so the projects' relative times are fixed sentences in tests. */
+  now?: () => number;
+  /** The gallery's create action, for the collapsed rail's quick-create menu. */
+  onOpenTemplates?: () => void;
+}
+
+const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
+  landing: <Sparkles aria-hidden="true" />,
+  workspace: <LayoutDashboard aria-hidden="true" />,
+  templates: <Plus aria-hidden="true" />,
+  settings: <SettingsIcon aria-hidden="true" />,
+};
+
+export function AppSidebar({
+  collapsed,
+  onToggleCollapsed,
+  surface,
+  onNavigate,
+  onNewProject,
+  onOpenProject,
+  projects,
+  activeProjectId = null,
+  projectsUnavailable = false,
+  theme,
+  onToggleTheme,
+  version,
+  helpUrl = null,
+  now = Date.now,
+}: AppSidebarProps): ReactNode {
+  const recent = projects.slice(0, 5);
+
+  return (
+    <nav
+      data-testid="app-sidebar"
+      data-collapsed={collapsed ? "true" : "false"}
+      aria-label="Application"
+      className={cn(
+        "bg-sidebar text-sidebar-foreground flex shrink-0 flex-col border-r transition-[width] duration-200 ease-out",
+        collapsed ? "w-12" : "w-[13.5rem]",
+      )}
+    >
+      {/* Wordmark: the shell's brand. Collapsed, the mark alone. */}
+      <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0")}>
+        <span
+          aria-hidden="true"
+          className="size-4 shrink-0 rounded-md bg-gradient-to-br from-primary via-chart-5 to-primary"
+        />
+        {collapsed ? null : (
+          <span className="text-[13px] font-semibold tracking-[0.12em] uppercase">Larpable</span>
+        )}
+      </div>
+
+      <div className={cn("px-2 pb-2", collapsed && "flex justify-center px-0")}>
+        {collapsed ? (
+          <span className={TOOLTIP_ANCHOR}>
+            <IconButton
+              testId="sidebar-new-project"
+              label="New project"
+              hint={null}
+              tone="run"
+              onClick={onNewProject}
+            >
+              <Plus aria-hidden="true" />
+            </IconButton>
+            <Tooltip id="sidebar-new-project-tip">New project</Tooltip>
+          </span>
+        ) : (
+          <Button className="w-full" data-testid="sidebar-new-project" onClick={onNewProject}>
+            <Plus aria-hidden="true" />
+            New project
+          </Button>
+        )}
+      </div>
+
+      <ul className={cn("space-y-0.5 px-2", collapsed && "flex flex-col items-center px-0")}>
+        {SIDEBAR_NAV.map((item) => {
+          // "Templates" is a view of the landing page, so only the landing itself is
+          // aria-current for it; the item still highlights when asked for.
+          const isCurrent = item.kind === surface;
+          const button = (
+            <button
+              key={item.kind}
+              type="button"
+              data-testid={`sidebar-nav-${item.kind}`}
+              aria-current={isCurrent ? "page" : undefined}
+              aria-label={collapsed ? item.label : undefined}
+              disabled={projectsUnavailable && item.kind !== "settings" && item.kind !== "landing"}
+              onClick={() => onNavigate(item.kind)}
+              className={cn(
+                "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+                collapsed ? "justify-center px-0" : "justify-start",
+                isCurrent
+                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+              )}
+            >
+              {NAV_ICONS[item.kind]}
+              {collapsed ? null : <span className="truncate">{item.label}</span>}
+            </button>
+          );
+          if (!collapsed) return <li key={item.kind}>{button}</li>;
+          return (
+            <li key={item.kind} className={TOOLTIP_ANCHOR}>
+              {button}
+              <Tooltip id={`sidebar-nav-${item.kind}-tip`}>{item.label}</Tooltip>
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Recent projects: the landing's own list, five deep. Collapsed, the section is a
+          single tooltip-less row of dots — the full list is one click away on the landing. */}
+      {collapsed ? null : (
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2" data-testid="sidebar-recent">
+          <h2 className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-[0.1em] uppercase">
+            Recent projects
+          </h2>
+          <ul className="space-y-0.5">
+            {recent.map((project) => (
+              <li key={project.id}>
+                <button
+                  type="button"
+                  data-testid={`sidebar-project-${project.id}`}
+                  aria-current={activeProjectId === project.id ? "true" : undefined}
+                  disabled={projectsUnavailable}
+                  onClick={() => onOpenProject(project.id)}
+                  className={cn(
+                    "flex w-full items-baseline justify-between gap-1 rounded-md px-2 py-1 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
+                    activeProjectId === project.id
+                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                  )}
+                  title={project.name}
+                >
+                  <span className="truncate">{project.name}</span>
+                  <span className="shrink-0 font-mono text-[10px]">
+                    {relativeTime(project.updatedAt, now())}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {recent.length === 0 ? (
+              <li className="text-muted-foreground px-2 py-1 text-[11.5px]">
+                Nothing yet — create one above.
+              </li>
+            ) : null}
+          </ul>
+        </div>
+      )}
+
+      <div className={cn("mt-auto border-t px-2 py-2", collapsed && "flex flex-col items-center gap-1 px-0")}>
+        <div className={cn("flex items-center gap-1", collapsed ? "flex-col" : "justify-between")}>
+          <span className={TOOLTIP_ANCHOR}>
+            <IconButton
+              testId="sidebar-theme-toggle"
+              label={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"}
+              hint={null}
+              tone="nav"
+              onClick={onToggleTheme}
+            >
+              {theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            </IconButton>
+            <Tooltip id="sidebar-theme-tip">
+              {theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"}
+            </Tooltip>
+          </span>
+          {helpUrl !== null ? (
+            <span className={TOOLTIP_ANCHOR}>
+              <IconButton
+                testId="sidebar-help"
+                label="Help and documentation"
+                hint={null}
+                tone="nav"
+                onClick={() => window.open(helpUrl, "_blank", "noreferrer")}
+              >
+                <HelpCircle aria-hidden="true" />
+              </IconButton>
+              <Tooltip id="sidebar-help-tip">Help and documentation</Tooltip>
+            </span>
+          ) : (
+            <span className={TOOLTIP_ANCHOR}>
+              <IconButton testId="sidebar-help" label="Help and documentation" hint={null} tone="nav" disabled>
+                <HelpCircle aria-hidden="true" />
+              </IconButton>
+              <Tooltip id="sidebar-help-tip">Help and documentation</Tooltip>
+            </span>
+          )}
+          <span className={TOOLTIP_ANCHOR}>
+            <IconButton
+              testId="sidebar-collapse-toggle"
+              label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+              hint="Ctrl+B"
+              tone="nav"
+              onClick={onToggleCollapsed}
+            >
+              {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            </IconButton>
+            <Tooltip id="sidebar-collapse-tip">
+              {collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+            </Tooltip>
+          </span>
+        </div>
+        {collapsed ? null : (
+          <div className="text-muted-foreground flex items-center gap-1 px-2 pt-1.5 font-mono text-[10px]">
+            <span data-testid="sidebar-version">v{version}</span>
+            {helpUrl !== null ? (
+              <a
+                href={helpUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-foreground ml-auto inline-flex items-center gap-0.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                aria-label="Open the project repository"
+              >
+                <ExternalLink aria-hidden="true" className="size-3" />
+              </a>
+            ) : null}
+          </div>
+        )}
+      </div>
+    </nav>
+  );
+}

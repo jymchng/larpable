@@ -353,13 +353,28 @@ async function main(): Promise<void> {
     });
     await page.goto(`${baseUrl}/`, { waitUntil: "load" });
 
+    // ---------------------------------------------------------------- surfaces
+    // The redesign opens on the landing surface (UI PRD §4); this run exercises the
+    // workspace, so it navigates there the way the desktop sidebar does before it looks
+    // for the machine's controls. The same EnvironmentPanel body also renders on the
+    // Settings surface, so the boot selectors are scoped to the app shell — the hidden
+    // duplicate stays out of the way.
+    await page.locator("[data-testid=landing-composer-input]").waitFor({ timeout: 15_000 });
+    await page.locator("[data-testid=sidebar-nav-workspace]").click();
+
     // ---------------------------------------------------------------- boot
+    // The shell boots itself on mount (src/ui/autoboot.ts), so the boot button is usually
+    // already mid-boot and disabled here. Press it only when it is pressable, then wait
+    // for Ready either way.
+    const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
     const bootStartedAt = Date.now();
-    await page.locator("[data-testid=boot-button]").click();
+    if (await bootButton.isEnabled()) await bootButton.click();
     await page
-      .locator("[data-testid=env-status]", { hasText: "Ready" })
+      .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
       .first()
-      .waitFor({ timeout: BOOT_TIMEOUT_MS });
+      // The badge lives in the debug popover, which is closed during this run — its text
+      // is still the machine's own report, so attachment (not visibility) is the signal.
+      .waitFor({ timeout: BOOT_TIMEOUT_MS, state: "attached" });
     measurements.boot = {
       status: (await text(page, "[data-testid=env-status]")) ?? "",
       // The sentence used to be the footer band's `footer > span`; the band is gone (its text

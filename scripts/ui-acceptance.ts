@@ -320,6 +320,25 @@ async function main(): Promise<void> {
     await page.goto(`${baseUrl}/`, { waitUntil: "load" });
     await page.bringToFront();
 
+    // ------------------------------------------------------------ the landing surface
+    // The redesign opens on the landing page (UI PRD §4): the composer, the suggestions and
+    // the template gallery are the first things a person sees. Assert that, then walk to
+    // the workspace the way the sidebar does — the rest of this run is the workspace's.
+    await page.locator("[data-testid=landing-composer-input]").waitFor({ timeout: 15_000 });
+    expect(
+      "the landing surface opens with the prompt composer and the suggestions",
+      (await page.locator("[data-testid=landing-composer-input]").count()) === 1 &&
+        (await page.locator('[data-testid=suggested-prompts] button').count()) >= 4 &&
+        (await page.locator("[data-testid=template-gallery]").count()) === 1,
+      `${String(await page.locator('[data-testid=suggested-prompts] button').count())} suggestions, gallery present`,
+    );
+    // At the desktop width the sidebar is the navigation (the phone's switcher strip is
+    // `lg:hidden`); this run is a desktop run, so navigate the way the sidebar does.
+    await page.locator("[data-testid=sidebar-nav-workspace]").click();
+    await page
+      .locator("[data-testid=app-shell]")
+      .waitFor({ state: "visible", timeout: 15_000 });
+
     // ------------------------------------------------------------ the §13 layout
     // The six facts live inside the debug popover now (goal #33), so open it the way a person
     // would before measuring them. A press anywhere outside closes it again, which is why the
@@ -344,19 +363,38 @@ async function main(): Promise<void> {
         .locator("[data-testid=agent-pane]")
         .getAttribute("data-basis")) ?? "?"} %`,
     );
+    // The workspace's settings popover is scoped to the app shell: the same provider panel
+    // also lives on the Settings surface (§13's unified page), which is display:none while
+    // the workspace is the active surface — out of the accessibility tree, but still in
+    // the DOM, so an unscoped locator would match two and Playwright's strict mode would
+    // refuse. The check's subject is the popover the cog opens; scoping says so.
     expect(
       "settings paint the seeded provider as the one in force, and the key field is a password",
-      (await page.locator("[data-testid=settings-provider-demo]").getAttribute("aria-pressed")) ===
+      (await page
+        .locator("[data-testid=app-shell] [data-testid=settings-provider-demo]")
+        .getAttribute("aria-pressed")) ===
         "true" &&
-        (await page.locator("[data-testid=settings-key]").getAttribute("type")) === "password",
+        (await page
+          .locator("[data-testid=app-shell] [data-testid=settings-key]")
+          .getAttribute("type")) === "password",
       "seeded demo pressed, key field type=password",
     );
 
     // ---------------------------------------------------------------- boot
+    // The machine's controls live in the debug popover inside the app shell; the same
+    // EnvironmentPanel body also renders on the Settings surface, which is display:none
+    // here, so the boot selectors are scoped to the shell the script actually exercises.
+    //
+    // The shell boots itself on mount (src/ui/autoboot.ts), so by the time the early
+    // checks have run the boot button is usually mid-boot and disabled — a click would
+    // wait on it forever. Press it only when it is pressable (autoboot could not start:
+    // an unsupported browser, or a machine that failed and waits for a human), and in
+    // every case wait for the guest to say Ready.
+    const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
     const bootStartedAt = Date.now();
-    await page.locator("[data-testid=boot-button]").click();
+    if (await bootButton.isEnabled()) await bootButton.click();
     await page
-      .locator("[data-testid=env-status]", { hasText: "Ready" })
+      .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
       .first()
       .waitFor({ timeout: BOOT_TIMEOUT_MS });
     const bootMs = Date.now() - bootStartedAt;

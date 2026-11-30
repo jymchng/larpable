@@ -71,6 +71,108 @@ export type PreviewFields = Pick<
   "settings" | "draft" | "setPort" | "setBuildDirectory" | "setProd" | "problem"
 >;
 
+/**
+ * The preview's own two fields and its one switch, as a fieldset.
+ *
+ * Extracted from the body below so the settings *page* (`settings-page.tsx`) can present
+ * the same fields in its Preview section without a second implementation drifting away
+ * from this one — same testids, same notes, same rules (`preview-settings.ts` owns both).
+ */
+export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): ReactNode {
+  return (
+    <fieldset className="space-y-1 border-t pt-1.5">
+      <legend className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+        Preview
+      </legend>
+      <div className="flex flex-wrap items-end gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+            Base URL
+          </span>
+          <div className="flex items-center gap-1">
+            {/* Painted, not typed. A guest server is reachable on the kernel's own loopback
+                and nowhere else, so a host field would be a field whose every other value
+                fails with a socket error — which teaches the user the product is broken. */}
+            <Input
+              data-testid="settings-host"
+              aria-label="Host"
+              aria-readonly="true"
+              readOnly
+              value={`http://${PREVIEW_HOST}`}
+              onChange={() => undefined}
+              className="text-muted-foreground w-[8.5rem] font-mono text-[12px]"
+            />
+            <span aria-hidden="true" className="text-muted-foreground font-mono text-[12px]">
+              :
+            </span>
+            <Input
+              data-testid="settings-port"
+              aria-label="Port"
+              inputMode="numeric"
+              value={preview.draft.port}
+              onChange={(event) => preview.setPort(event.target.value)}
+              placeholder={String(DEFAULT_PREVIEW_SETTINGS_PORT)}
+              spellCheck={false}
+              className="w-16 font-mono text-[12px]"
+            />
+          </div>
+        </div>
+
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+            Build directory
+          </span>
+          <Input
+            data-testid="settings-build-directory"
+            value={preview.draft.buildDirectory}
+            onChange={(event) => preview.setBuildDirectory(event.target.value)}
+            placeholder={DEFAULT_BUILD_DIRECTORY}
+            spellCheck={false}
+            className="font-mono text-[12px]"
+          />
+        </label>
+
+        {/* Prod, beside the two fields it modifies. A checkbox and not a two-button mode
+            selector: it is one bit, the label says what it turns on, and the note below says
+            what each state does. `TOUCH_TARGET_BLOCK` keeps the label a fingertip tall on a
+            phone without stretching the row on a desktop. */}
+        <label
+          className={cn(
+            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1",
+            TOUCH_TARGET_BLOCK,
+            preview.settings.prod ? "border-primary bg-primary/10" : "border-input",
+          )}
+        >
+          <input
+            data-testid="settings-prod"
+            type="checkbox"
+            checked={preview.settings.prod}
+            onChange={(event) => preview.setProd(event.target.checked)}
+            aria-label="Prod: build the project and serve its output statically"
+            className="accent-primary size-3.5"
+          />
+          <span className="text-[11px] font-semibold">Prod</span>
+        </label>
+      </div>
+
+      {/* The fields and the switch are one sentence: what the currently-useful settings
+          actually do. It quotes the *last valid* pair, not the draft, because that is what
+          the preview would do right now. */}
+      <p data-testid="settings-preview-note" className="text-muted-foreground text-[11px]">
+        {preview.settings.prod
+          ? `The preview reads ${preview.settings.buildDirectory}/ out of the guest and serves it statically on ${baseUrlFor(preview.settings)}.`
+          : `The preview runs the project's dev or start script in the guest and shows what it serves on ${baseUrlFor(preview.settings)} \u2014 no build of the preview's own, and nothing for you to start in the terminal.`}
+      </p>
+
+      {preview.problem !== null ? (
+        <p data-testid="settings-preview-problem" className="text-destructive text-[11.5px]">
+          {preview.problem}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
 export function SettingsPanel({
   settings,
   onChange,
@@ -185,98 +287,7 @@ export function SettingsPanel({
             : "The demo provider runs a scripted conversation over the real tools: no key, no account, no network."}
       </p>
 
-      {preview !== undefined ? (
-        <fieldset className="space-y-1 border-t pt-1.5">
-          <legend className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
-            Preview
-          </legend>
-          <div className="flex flex-wrap items-end gap-1.5">
-            <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
-                Base URL
-              </span>
-              <div className="flex items-center gap-1">
-                {/* Painted, not typed. A guest server is reachable on the kernel's own loopback
-                    and nowhere else, so a host field would be a field whose every other value
-                    fails with a socket error — which teaches the user the product is broken. */}
-                <Input
-                  data-testid="settings-host"
-                  aria-label="Host"
-                  aria-readonly="true"
-                  readOnly
-                  value={`http://${PREVIEW_HOST}`}
-                  onChange={() => undefined}
-                  className="text-muted-foreground w-[8.5rem] font-mono text-[12px]"
-                />
-                <span aria-hidden="true" className="text-muted-foreground font-mono text-[12px]">
-                  :
-                </span>
-                <Input
-                  data-testid="settings-port"
-                  aria-label="Port"
-                  inputMode="numeric"
-                  value={preview.draft.port}
-                  onChange={(event) => preview.setPort(event.target.value)}
-                  placeholder={String(DEFAULT_PREVIEW_SETTINGS_PORT)}
-                  spellCheck={false}
-                  className="w-16 font-mono text-[12px]"
-                />
-              </div>
-            </div>
-
-            <label className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
-                Build directory
-              </span>
-              <Input
-                data-testid="settings-build-directory"
-                value={preview.draft.buildDirectory}
-                onChange={(event) => preview.setBuildDirectory(event.target.value)}
-                placeholder={DEFAULT_BUILD_DIRECTORY}
-                spellCheck={false}
-                className="font-mono text-[12px]"
-              />
-            </label>
-
-            {/* Prod, beside the two fields it modifies. A checkbox and not a two-button mode
-                selector: it is one bit, the label says what it turns on, and the note below says
-                what each state does. `TOUCH_TARGET_BLOCK` keeps the label a fingertip tall on a
-                phone without stretching the row on a desktop. */}
-            <label
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1",
-                TOUCH_TARGET_BLOCK,
-                preview.settings.prod ? "border-primary bg-primary/10" : "border-input",
-              )}
-            >
-              <input
-                data-testid="settings-prod"
-                type="checkbox"
-                checked={preview.settings.prod}
-                onChange={(event) => preview.setProd(event.target.checked)}
-                aria-label="Prod: build the project and serve its output statically"
-                className="accent-primary size-3.5"
-              />
-              <span className="text-[11px] font-semibold">Prod</span>
-            </label>
-          </div>
-
-          {/* The fields and the switch are one sentence: what the currently-useful settings
-              actually do. It quotes the *last valid* pair, not the draft, because that is what
-              the preview would do right now. */}
-          <p data-testid="settings-preview-note" className="text-muted-foreground text-[11px]">
-            {preview.settings.prod
-              ? `The preview reads ${preview.settings.buildDirectory}/ out of the guest and serves it statically on ${baseUrlFor(preview.settings)}.`
-              : `The preview runs the project's dev or start script in the guest and shows what it serves on ${baseUrlFor(preview.settings)} \u2014 no build of the preview's own, and nothing for you to start in the terminal.`}
-          </p>
-
-          {preview.problem !== null ? (
-            <p data-testid="settings-preview-problem" className="text-destructive text-[11.5px]">
-              {preview.problem}
-            </p>
-          ) : null}
-        </fieldset>
-      ) : null}
+      {preview !== undefined ? <PreviewSettingsFields preview={preview} /> : null}
 
       {issue !== null ? (
         <p data-testid="settings-problem" className="text-destructive text-[11.5px]">

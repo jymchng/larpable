@@ -365,13 +365,30 @@ function checkLayout(audit: LayoutAudit, label: string): void {
   noteTargets(label, audit);
 }
 
+const INIT_DEMO_SETTINGS = () => {
+  try {
+    localStorage.setItem(
+      "larpable.llm",
+      JSON.stringify({ v: 1, provider: "demo", model: "demo-1", apiKey: "" }),
+    );
+  } catch {
+    // Storage disabled: the run falls back to Default and the tool-row check says so.
+  }
+};
+
 async function openApp(page: Page, orientation: Orientation): Promise<void> {
   await page.setViewportSize({ width: orientation.width, height: orientation.height });
   await page.goto(`${baseUrl}/`, { waitUntil: "load" });
+  // The redesign opens on the landing surface (UI PRD §4); this run tests the workspace's
+  // two-pane layout, so it switches surfaces with the phone's own switcher strip — the
+  // same control a person uses.
+  await page.waitForSelector("[data-testid=surface-tab-workspace]", { timeout: 60_000 });
+  await page.locator("[data-testid=surface-tab-workspace]").click();
   await page.waitForSelector("[data-testid=chat-send]", { timeout: 60_000 });
   // Fonts and the first paint of both panes.
   await page.waitForTimeout(600);
 }
+
 
 async function paneVisibility(page: Page): Promise<Record<string, boolean>> {
   return page.evaluate(() => {
@@ -421,6 +438,9 @@ try {
   // ------------------------------------------------------------- live pass, one boot
   const page = await browser.newPage();
   page.on("pageerror", (error) => lines.push(`pageerror: ${error.message}`));
+  // The tool-activity check needs a provider that answers offline; the demo provider is
+  // the run's scripted one, seeded the same way the §13 UI acceptance seeds it.
+  await page.addInitScript(INIT_DEMO_SETTINGS);
   await openApp(page, ORIENTATIONS[0]);
 
   const bootStartedAt = Date.now();
@@ -433,9 +453,12 @@ try {
     await diagnostics.click();
     await page.waitForTimeout(250);
   }
-  await page.locator("[data-testid=boot-button]").click();
+  // Autoboot has usually already started the machine by now (src/ui/autoboot.ts), which
+  // leaves the button disabled mid-boot; press it only when a press can do something.
+  const bootButton = page.locator("[data-testid=app-shell] [data-testid=boot-button]");
+  if (await bootButton.isEnabled()) await bootButton.click();
   await page
-    .locator("[data-testid=env-status]", { hasText: "Ready" })
+    .locator("[data-testid=app-shell] [data-testid=env-status]", { hasText: "Ready" })
     .first()
     .waitFor({ timeout: BOOT_TIMEOUT_MS });
   const bootMs = Date.now() - bootStartedAt;

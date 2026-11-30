@@ -397,7 +397,7 @@ export function TerminalPanel({
                 aria-label={`Close ${tab.label}`}
                 title={`Close ${tab.label}`}
                 onClick={() => closeShell(tab.id)}
-                className="flex size-5 shrink-0 items-center justify-center rounded text-slate-500 outline-none hover:bg-slate-700 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70"
+                className="flex size-6 shrink-0 items-center justify-center rounded text-slate-500 outline-none hover:bg-slate-700 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70"
               >
                 <X aria-hidden="true" className="size-2.5" />
               </button>
