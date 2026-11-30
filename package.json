@@ -1,6 +1,6 @@
 {
   "name": "larpable",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Browser-native AI website development environment: Linux in WebAssembly, an autonomous coding agent, and a live preview of the real production build.",

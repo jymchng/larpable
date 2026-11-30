@@ -4,6 +4,63 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] — UI/UX information-architecture remediation
+
+The duplication-elimination pass (documented in `docs/ui-information-architecture.md`):
+one canonical destination for projects, settings and diagnostics; one status verdict; one
+toast per event; a mobile Tools stage. No execution architecture changed.
+
+### Added
+- **Projects surface** (`src/ui/projects-page.tsx`): the canonical project directory —
+  search, grid/list views, the manager's own open/rename/delete, empty and unavailable
+  states. The landing page keeps a curated recent section with a *View all projects*
+  hand-off; the sidebar's recent rows gain an *All projects* link.
+- **System Status surface** (`src/ui/system-status.tsx`): the status facts render exactly
+  once, with the overall verdict, browser requirements, the Linux image line and the
+  machine's boot / self-test / shutdown controls in one place.
+- **Overall health verdict** (`src/ui/status-summary.ts`): a pure derivation consumed by
+  the workspace's compact chip (`src/ui/workspace-status.tsx`, which also subsumes the old
+  boot indicator, keeping its testids) and by System Status's summary.
+- **Settings sections and deep links** (`src/ui/surface.ts`): `?surface=settings` accepts
+  `&section=general|ai|preview|advanced`; sections carry DOM ids and an arrival highlight.
+- **Mobile Tools stage** (`src/ui/stage.ts`, `globals.css`): a third switcher stage that
+  shows the inspector (Files / Changes) and the build panel on a phone, without remounting
+  them.
+- **Build history in the build panel** (`src/ui/bottom-panel.tsx`): the manager's session
+  history, oldest first, beside the live status and record.
+- **Overflow menu on project cards** (`src/ui/project-card.tsx`): rename and delete move
+  out of permanent per-card icon buttons; the two-press delete confirmation stays.
+- `src/ui/project-time.ts` — the shared project-time and save-state wording, extracted
+  from the retired switcher component.
+
+### Changed
+- **The workspace cog navigates** to Settings (AI section highlighted) instead of
+  rendering a second copy of the provider and preview forms.
+- **The debug popover is a summary**: environment sentence, support verdict, requirements
+  and an *Open System Status* link; the status-facts list and the machine controls moved
+  to System Status.
+- **The inspector has two tabs** (Files, Changes); the Environment and Diagnostics tabs
+  are gone. Stored preferences with the retired tab values read as `files`.
+- **The bottom panel is build-only** (label, record, history, collapse); its Diagnostics
+  tab is gone.
+- **The Settings page lost its Environment section** — machine health is a fact with its
+  own destination, linked from the page.
+- **The command palette** gained Projects, System Status, AI/Preview settings, Changes and
+  Build-output commands; the environment command now opens System Status.
+- **Deletion announces itself**: removing a project raises one green toast; every list
+  reflects the result from the same store.
+- Acceptance scripts updated to the new destinations: the boot helper reaches the machine
+  controls via System Status (`scripts/lib/boot.ts`), and the UI acceptance reads the
+  status facts and settings on their canonical surfaces.
+
+### Removed
+- `src/ui/boot-indicator.tsx` (subsumed by the workspace status chip).
+- `src/ui/project-switcher.tsx` and its test (a project list no surface mounted; its
+  helpers live in `src/ui/project-time.ts`).
+- The inspector's Environment/Diagnostics tabs, the bottom panel's Diagnostics tab, the
+  workspace cog's settings popover, and the Settings page's Environment section — each a
+  second rendering of something one surface now owns.
+
 ## [Unreleased]
 
 ### Added — UI transformation (`prds/02-ui-transformation-prd.md`)

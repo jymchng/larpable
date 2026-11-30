@@ -1,32 +1,37 @@
 /**
- * One project as the landing page shows it (UI PRD §5.1, §5.2).
+ * One project as the landing page and the Projects page show it.
  *
  * The card uses *actual project metadata* — the name, the template it was created from,
  * the file count the store keeps, the last-modified time — and paints a purposeful
- * placeholder where a preview would go (§5.1: "If no preview exists, display a purposeful
- * placeholder rather than an empty image"). A real thumbnail would need a screenshot
- * service this app does not have; a letter block names the template instead of pretending.
+ * placeholder where a preview would go. A real thumbnail would need a screenshot service
+ * this app does not have; a letter block names the template instead of pretending, which
+ * is the IA remediation's "honest fallback" rule.
  *
- * The actions are the manager's own four: open, rename, delete — and delete needs the
- * same two presses the workspace's project list has always used, because it deletes
- * files, and there is no undo.
+ * The secondary actions live in one overflow menu rather than permanently on every card:
+ * with six cards on screen, two icon buttons per card was six actions nobody was about to
+ * take competing with the one action they were (open). Rename and delete keep their
+ * testids — only their address changed. Delete needs the same two presses it has always
+ * used, because it deletes files, and there is no undo.
  */
 
-import { Check, FileText, Pencil, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Check, FileText, MoreVertical, Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Input } from "@/ui/components/input";
-import { relativeTime } from "@/ui/project-switcher";
+import { relativeTime } from "@/ui/project-time";
 import { frameworkLabelForTemplate } from "@/ui/templates";
+import { cn } from "@/lib/utils";
 
 export interface ProjectCardProps {
   project: ProjectMetadata;
   /** True while a manager action is running; the card's controls wait rather than double-fire. */
   busy?: boolean;
   disabled?: boolean;
+  /** The open project, marked so the directory reads "which one am I in". */
+  active?: boolean;
   onOpen: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onRemove: (id: string) => void;
@@ -38,6 +43,7 @@ export function ProjectCard({
   project,
   busy = false,
   disabled = false,
+  active = false,
   onOpen,
   onRename,
   onRemove,
@@ -46,6 +52,20 @@ export function ProjectCard({
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
   const [confirming, setConfirming] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuAnchor = useRef<HTMLDivElement | null>(null);
+
+  // Click outside closes the overflow menu; the anchor div is the "not outside" boundary.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: PointerEvent) => {
+      if (menuAnchor.current !== null && !menuAnchor.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [menuOpen]);
 
   const submitRename = (): void => {
     const name = editName.trim();
@@ -61,7 +81,11 @@ export function ProjectCard({
     <li
       data-testid="project-card"
       data-project={project.id}
-      className="bg-card group flex flex-col overflow-hidden rounded-xl border shadow-xs transition-shadow hover:shadow-md"
+      data-active={active ? "true" : "false"}
+      className={cn(
+        "bg-card group flex flex-col overflow-hidden rounded-xl border shadow-xs transition-shadow hover:shadow-md",
+        active && "border-primary/60",
+      )}
     >
       {/* The placeholder art: the template's initial on the app's gradient. Decorative, so
           it is `aria-hidden`; the name below is the card's accessible identity. */}
@@ -122,31 +146,56 @@ export function ProjectCard({
             >
               {project.name}
             </button>
-            <span className="flex shrink-0 items-center">
+            <div ref={menuAnchor} className="relative shrink-0">
               <IconButton
-                testId={`project-card-rename-${project.id}`}
-                label={`Rename ${project.name}`}
-                hint="Rename this project"
+                testId={`project-card-menu-${project.id}`}
+                label={`More actions for ${project.name}`}
+                hint="Rename or delete this project"
                 tone="muted"
                 disabled={disabled || busy}
-                onClick={() => {
-                  setEditName(project.name);
-                  setEditing(true);
-                }}
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                onClick={() => setMenuOpen((open) => !open)}
               >
-                <Pencil aria-hidden="true" />
+                <MoreVertical aria-hidden="true" />
               </IconButton>
-              <IconButton
-                testId={`project-card-delete-${project.id}`}
-                label={`Delete ${project.name}`}
-                hint="Delete this project and its files"
-                tone="stop"
-                disabled={disabled || busy}
-                onClick={() => setConfirming((value) => !value)}
-              >
-                <Trash2 aria-hidden="true" />
-              </IconButton>
-            </span>
+              {menuOpen ? (
+                <div
+                  role="menu"
+                  aria-label={`Actions for ${project.name}`}
+                  data-testid={`project-card-menu-list-${project.id}`}
+                  className="bg-popover text-popover-foreground absolute top-full right-0 z-30 mt-1 w-40 overflow-hidden rounded-lg border shadow-lg"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`project-card-rename-${project.id}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setEditName(project.name);
+                      setEditing(true);
+                    }}
+                    className="flex min-h-9 w-full items-center gap-2 px-2 text-[12.5px] outline-none transition-colors hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [&_svg]:size-3.5 [&_svg]:shrink-0"
+                  >
+                    <Pencil aria-hidden="true" />
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`project-card-delete-${project.id}`}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirming(true);
+                    }}
+                    className="text-destructive flex min-h-9 w-full items-center gap-2 px-2 text-[12.5px] outline-none transition-colors hover:bg-accent/60 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [&_svg]:size-3.5 [&_svg]:shrink-0"
+                  >
+                    <Trash2 aria-hidden="true" />
+                    Delete
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
         )}
 

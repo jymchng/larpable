@@ -24,7 +24,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Page } from "playwright-core";
 
-import { ensureBooted, openDiagnostics, readStatusText } from "./lib/boot.ts";
+import { ensureBooted, openSystemStatus, readStatusText } from "./lib/boot.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const outDir = join(root, "docs", "evidence");
@@ -161,7 +161,7 @@ async function main(): Promise<void> {
     console.log(`[probe] baseline mirror contains PING-one: ${String((await page.locator("[data-testid=terminal-output]").textContent())?.includes("PING-one"))}`);
 
     // ---- create a project through the panel, exactly as the acceptance run does
-    await openDiagnostics(page).catch(() => undefined);
+    await openSystemStatus(page).catch(() => undefined);
     await page.keyboard.press("Escape");
     await page.locator("[data-testid=projects-toggle]").click();
     const name = `stall-${Date.now().toString(36)}`;

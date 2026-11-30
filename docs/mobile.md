@@ -55,6 +55,25 @@ That is why the acceptance run asserts **both** directions: `scrollWidth <= clie
 `min-w` that loses) *and* `scrollHeight <= clientHeight` (a pane that grows the document where
 nothing can scroll). The second check is what would have caught the 574 px document.
 
+## The Tools stage
+
+The two-stage switcher (Agent, Preview) left a phone unable to open the workspace's
+files, its change list or its build output — desktop-only columns. The IA remediation
+adds a third stage, **Tools** (`src/ui/stage.ts`), to the same switcher:
+
+- **What it shows.** The inspector column (Files / Changes, the same tabs the desktop
+  inspector carries) above the build panel (live status, the manager's record, the
+  session's build history). The panes were mounted all along; the stage is a CSS rule
+  (`[data-stage="tools"]` in `globals.css`), so nothing re-walks the filesystem and no
+  state rebuilds on a switch.
+- **What it deliberately does not duplicate.** The terminal stays in the Agent pane —
+  moving a live pty between DOM parents would tear the session down — and System Status
+  is reached from the workspace's status chip, the same entry the desktop uses, rather
+  than embedded a second time.
+- **The stage tab is a real target.** The switcher's three buttons each carry the same
+  44 px hit-area block as before (`tests/mobile-layout.test.tsx` counts the constant
+  three times now), and `aria-controls` names the pane the stage shows.
+
 ## The thumb, not the pointer
 
 A 32 px button is comfortable under a mouse and an error under a thumb; WCAG 2.5.5 asks for

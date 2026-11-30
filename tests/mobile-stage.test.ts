@@ -61,15 +61,16 @@ function facts(overrides: Partial<HandsetFacts> = {}): HandsetFacts {
 }
 
 describe("the pane stages", () => {
-  it("names exactly two panes, agent first", () => {
-    expect(PANE_STAGES).toEqual(["agent", "preview"]);
+  it("names three panes — agent, preview and the tools stage — agent first", () => {
+    expect(PANE_STAGES).toEqual(["agent", "preview", "tools"]);
     expect(DEFAULT_STAGE).toBe("agent");
-    expect(STAGE_LABEL).toEqual({ agent: "Agent", preview: "Preview" });
+    expect(STAGE_LABEL).toEqual({ agent: "Agent", preview: "Preview", tools: "Tools" });
   });
 
   it("only accepts its own names", () => {
     expect(isPaneStage("preview")).toBe(true);
     expect(isPaneStage("agent")).toBe(true);
+    expect(isPaneStage("tools")).toBe(true);
     for (const value of ["Preview", "pane", "", null, undefined, 1]) {
       expect(isPaneStage(value)).toBe(false);
     }
@@ -79,6 +80,7 @@ describe("the pane stages", () => {
     expect(stageFromSearch("?pane=preview")).toBe("preview");
     expect(stageFromSearch("pane=preview&x=1")).toBe("preview");
     expect(stageFromSearch("?pane=agent")).toBe("agent");
+    expect(stageFromSearch("?pane=tools")).toBe("tools");
     // A URL is user input: a typo shows the app, not a blank pane.
     expect(stageFromSearch("?pane=termnial")).toBe("agent");
     expect(stageFromSearch("")).toBe("agent");
@@ -90,6 +92,9 @@ describe("the pane stages", () => {
     expect(stageShows("agent", "preview")).toBe(false);
     expect(stageShows("preview", "preview")).toBe(true);
     expect(stageShows("preview", "agent")).toBe(false);
+    // The tools stage is a third view of the same mounted panes.
+    expect(stageShows("tools", "agent")).toBe(false);
+    expect(stageShows("tools", "tools")).toBe(true);
   });
 
   it("needs the switcher below Tailwind's lg breakpoint, and only there", () => {

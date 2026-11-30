@@ -1,6 +1,7 @@
 /**
- * The debug popover, measured at 390 x 844: the facts the status bar used to paint are inside
- * it, it fits the viewport, and its dismissal and focus behaviour are real.
+ * The debug popover, measured at 390 x 844: the summary the status bar used to paint is inside
+ * it, the status facts it once copied are *not* (their one home is System Status, and the
+ * popover links there), it fits the viewport, and its dismissal and focus behaviour are real.
  *
  * User request, the session after the machine learned to boot itself: "Put all the above in the
  * debug popover, change the debug information into a popover, make it more concise" — where
@@ -159,6 +160,8 @@ interface OpenState {
   versionCopies: number;
   /** Whether the requirements `StatusDot` (the green dot beside the `d`) is inside the surface. */
   requirementsDotInside: boolean;
+  /** Whether the popover's link to the full System Status page is inside the surface. */
+  linkInside: boolean;
   /** How many `requirements-status` dots the whole page holds, for the same reason as `versionCopies`. */
   dotCopies: number;
   /** Whether *any* `<footer>` element is on the page: the band this goal removed. */
@@ -221,6 +224,9 @@ async function observeOpen(page: Page): Promise<OpenState> {
         surface !== null &&
         surface.querySelector("[data-testid=requirements-status]") !== null,
       dotCopies: document.querySelectorAll("[data-testid=requirements-status]").length,
+      linkInside:
+        surface !== null &&
+        surface.querySelector("[data-testid=debug-open-system-status]") !== null,
       footerElements: document.querySelectorAll("footer").length,
       // The one copy that stays always-visible to assistive tech: same sentence, polite, hidden
       // from the layout rather than removed from the DOM.
@@ -271,8 +277,8 @@ async function main(): Promise<void> {
     const closed = await observeOpen(page);
     check(
       "the popover is closed on arrival, and hidden rather than unpainted",
-      !closed.open && closed.hidden && closed.facts.length === EXPECTED_FACTS.length,
-      `data-state=${closed.open ? "open" : "closed"}, display:none=${String(closed.hidden)}, facts in DOM=${String(closed.facts.length)}`,
+      !closed.open && closed.hidden,
+      `data-state=${closed.open ? "open" : "closed"}, display:none=${String(closed.hidden)}`,
     );
     const trigger = await page.evaluate(() => {
       const button = document.querySelector<HTMLElement>("[data-testid=diagnostics-toggle]");
@@ -332,29 +338,22 @@ async function main(): Promise<void> {
       `document.activeElement is the surface: ${String(open.activeIsSurface)}`,
     );
 
-    // The acceptance's own sentence: every fact, with values, *inside* it — in render order, so a
-    // missing row, an extra row or a reordered list all fail here.
+    // The acceptance's own sentence: the summary is a summary — no facts rows in the
+    // popover, and the way through to the full report is one press away inside it.
     check(
-      "every status fact is visible inside the popover",
-      open.factsInside &&
-        open.facts.length === EXPECTED_FACTS.length &&
-        EXPECTED_FACTS.every((prefix, index) => open.facts[index]?.startsWith(prefix)),
-      open.facts.join(" | ") || "(no facts found)",
-    );
-    check(
-      "the facts live only in the popover: no status band is left in the layout",
-      open.duplicateFactsLists === 1 && open.factsInside,
+      "the status facts render nowhere in the workspace: their one home is System Status",
+      open.duplicateFactsLists === 0,
       `status-facts lists on the page: ${String(open.duplicateFactsLists)}`,
     );
     check(
-      "the Linux fact says what the user saw",
-      open.facts.some((fact) => /^Linux=Ready$/.test(fact)),
-      open.facts.find((fact) => fact.startsWith("Linux=")) ?? "(no Linux fact)",
+      "the machine's operations are not in the popover either",
+      !open.controls.boot && !open.controls.selfTest && !open.controls.shutdown,
+      `boot=${String(open.controls.boot)}, self-test=${String(open.controls.selfTest)}, shutdown=${String(open.controls.shutdown)}`,
     );
     check(
-      "the Boot, self-test and Shut down controls are inside it",
-      open.controls.boot && open.controls.selfTest && open.controls.shutdown,
-      `boot=${String(open.controls.boot)}, self-test=${String(open.controls.selfTest)}, shutdown=${String(open.controls.shutdown)}`,
+      "the way through to the full report is inside it",
+      open.linkInside,
+      `Open System Status inside the surface: ${String(open.linkInside)}`,
     );
 
     // ------------------------------------------------- the chrome this goal folded in
@@ -448,9 +447,9 @@ async function main(): Promise<void> {
     const wide = await observeOpen(desktop);
     await desktop.screenshot({ path: join(evidenceDir, "debug-popover-desktop.png") });
     check(
-      "at 1440 px the same surface opens with the same facts and no overflow",
-      wide.open && wide.facts.length === EXPECTED_FACTS.length && wide.pageOverflowPx === 0,
-      `facts=${String(wide.facts.length)}, page overflow=${String(wide.pageOverflowPx)} px, rect ${String(wide.rect.left)}..${String(wide.rect.right)}`,
+      "at 1440 px the same surface opens with the same summary and no overflow",
+      wide.open && wide.pageOverflowPx === 0,
+      `page overflow=${String(wide.pageOverflowPx)} px, rect ${String(wide.rect.left)}..${String(wide.rect.right)}`,
     );
 
     lines.push(

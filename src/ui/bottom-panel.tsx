@@ -1,16 +1,18 @@
 /**
- * The workspace bottom panel: Build output and Diagnostics (UI PRD §10).
+ * The workspace bottom panel: the build's own record (UI PRD §10).
  *
- * The PRD's bottom panel is the workspace's technical view. The terminal is deliberately
- * *not* relocated into it: the terminal already lives attached to the chat pane, tested
- * and working, and moving a live pty session between DOM parents would tear it down on
- * every layout change. So this panel carries the two views that had no dedicated home —
- * the build's own record (§10.3) and the environment's facts (§10.4) — while the terminal
- * keeps its existing integration (the deviation is documented in `docs/ui-redesign.md`).
+ * The remediation gives the bottom panel one responsibility — development output — and
+ * the diagnostics tab it used to carry is gone: the status facts have one canonical
+ * destination (System Status), and a second copy of them under the panes was the
+ * duplication the IA audit flagged. The terminal deliberately keeps its home in the chat
+ * pane: moving a live pty session between DOM parents would tear it down on every layout
+ * change (the deviation is documented in `docs/ui-redesign.md`).
  *
- * The build view shows only what the build manager's own record carries: command, output
- * directory, duration, id, and the failure sentence when there is one. Nothing is inferred
- * from logs, and no state is displayed that the manager did not report.
+ * The build view shows what the build manager's own records carry: command, output
+ * directory, duration, id, the failure sentence when there is one, and — new in the
+ * remediation — the history of attempts in this session, which is Level 2 of the build
+ * information split (compact status in the workspace, history here, output here). Nothing
+ * is inferred from logs, and no state is displayed that the manager did not report.
  */
 
 import { ChevronDown } from "lucide-react";
@@ -21,57 +23,26 @@ import { IconButton } from "@/ui/components/icon-button";
 import type { BuildStatus } from "@/ui/build-state";
 import { cn } from "@/lib/utils";
 
-export type BottomPanelTab = "build" | "diagnostics";
-
-export const BOTTOM_PANEL_TABS: readonly { kind: BottomPanelTab; label: string }[] = [
-  { kind: "build", label: "Build" },
-  { kind: "diagnostics", label: "Diagnostics" },
-];
-
 export interface BottomPanelProps {
-  tab: BottomPanelTab;
-  onTabChange: (tab: BottomPanelTab) => void;
   build: ReactNode;
-  diagnostics: ReactNode;
   onCollapse?: () => void;
   className?: string;
 }
 
-export function BottomPanel({ tab, onTabChange, build, diagnostics, onCollapse, className }: BottomPanelProps): ReactNode {
-  const active = BOTTOM_PANEL_TABS.find((entry) => entry.kind === tab) ?? BOTTOM_PANEL_TABS[0]!;
-
+export function BottomPanel({ build, onCollapse, className }: BottomPanelProps): ReactNode {
   return (
     <section
       data-testid="bottom-panel"
-      aria-label="Build output and diagnostics"
+      aria-label="Build output"
       className={cn("border-t", className)}
     >
       <div className="flex items-center gap-0.5 border-b px-1 py-1">
-        <div role="tablist" aria-label="Bottom panel views" className="flex min-w-0 flex-1 items-center gap-0.5">
-          {BOTTOM_PANEL_TABS.map((entry) => {
-            const selected = entry.kind === tab;
-            return (
-              <button
-                key={entry.kind}
-                type="button"
-                role="tab"
-                id={`bottom-tab-${entry.kind}`}
-                aria-selected={selected}
-                aria-controls={`bottom-panel-body-${entry.kind}`}
-                data-testid={`bottom-tab-${entry.kind}`}
-                onClick={() => onTabChange(entry.kind)}
-                className={cn(
-                  "min-h-7 rounded-md px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  selected
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                )}
-              >
-                {entry.label}
-              </button>
-            );
-          })}
-        </div>
+        <h2
+          data-testid="bottom-panel-title"
+          className="text-muted-foreground min-w-0 flex-1 px-2 text-[11px] font-semibold tracking-[0.1em] uppercase"
+        >
+          Build output
+        </h2>
         {onCollapse !== undefined ? (
           <IconButton
             testId="bottom-panel-collapse"
@@ -85,14 +56,11 @@ export function BottomPanel({ tab, onTabChange, build, diagnostics, onCollapse, 
         ) : null}
       </div>
       <div
-        role="tabpanel"
-        id={`bottom-panel-body-${active.kind}`}
-        aria-labelledby={`bottom-tab-${active.kind}`}
-        data-testid={`bottom-body-${active.kind}`}
+        data-testid="bottom-body-build"
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto p-1.5"
       >
-        {active.kind === "build" ? build : diagnostics}
+        {build}
       </div>
     </section>
   );
@@ -115,9 +83,20 @@ export interface BuildOutputViewProps {
   lastSuccessful: BuildResult | null;
   /** The package manager the machine installs with, named rather than implied. */
   packageManager?: string | null;
+  /**
+   * The session's build attempts, oldest first — the manager's own history, not a
+   * reconstruction, rendered in the order it happened so the newest attempt reads last,
+   * nearest the live status row above it.
+   */
+  history?: readonly BuildResult[];
 }
 
-export function BuildOutputView({ status, lastSuccessful, packageManager }: BuildOutputViewProps): ReactNode {
+export function BuildOutputView({
+  status,
+  lastSuccessful,
+  packageManager,
+  history,
+}: BuildOutputViewProps): ReactNode {
   if (status.kind === "none" && lastSuccessful === null) {
     return (
       <div data-testid="build-output-empty" className="px-1">
@@ -132,48 +111,105 @@ export function BuildOutputView({ status, lastSuccessful, packageManager }: Buil
   }
 
   return (
-    <dl data-testid="build-output" className="space-y-1 px-1">
-      <BuildRow label="Status">
-        <span
-          data-testid="build-output-status"
-          data-state={status.kind}
-          className={cn(
-            status.kind === "ok" && "text-success",
-            status.kind === "failed" && "text-destructive",
-            status.kind === "running" && "text-warning",
-          )}
-        >
-          {status.kind === "none"
-            ? "idle"
-            : status.kind === "running"
-              ? status.stage === "installing"
-                ? "installing dependencies"
-                : "building"
-              : status.kind === "ok"
-                ? "success"
-                : "failed"}
-        </span>
-        {status.kind === "failed" && status.summary.length > 0 ? (
-          <span className="text-muted-foreground"> — {status.summary}</span>
+    <div className="space-y-2 px-1">
+      <dl data-testid="build-output" className="space-y-1">
+        <BuildRow label="Status">
+          <span
+            data-testid="build-output-status"
+            data-state={status.kind}
+            className={cn(
+              status.kind === "ok" && "text-success",
+              status.kind === "failed" && "text-destructive",
+              status.kind === "running" && "text-warning",
+            )}
+          >
+            {status.kind === "none"
+              ? "idle"
+              : status.kind === "running"
+                ? status.stage === "installing"
+                  ? "installing dependencies"
+                  : "building"
+                : status.kind === "ok"
+                  ? "success"
+                  : "failed"}
+          </span>
+          {status.kind === "failed" && status.summary.length > 0 ? (
+            <span className="text-muted-foreground"> — {status.summary}</span>
+          ) : null}
+        </BuildRow>
+        {lastSuccessful !== null ? (
+          <>
+            <BuildRow label="Command">{lastSuccessful.command}</BuildRow>
+            <BuildRow label="Output dir">{lastSuccessful.outputDir}</BuildRow>
+            <BuildRow label="Duration">{formatDuration(lastSuccessful.durationMs)}</BuildRow>
+            <BuildRow label="Build id">
+              <span title="The id the preview published, so the frame shows exactly these bytes">
+                {lastSuccessful.id}
+              </span>
+            </BuildRow>
+          </>
         ) : null}
-      </BuildRow>
-      {lastSuccessful !== null ? (
-        <>
-          <BuildRow label="Command">{lastSuccessful.command}</BuildRow>
-          <BuildRow label="Output dir">{lastSuccessful.outputDir}</BuildRow>
-          <BuildRow label="Duration">{formatDuration(lastSuccessful.durationMs)}</BuildRow>
-          <BuildRow label="Build id">
-            <span title="The id the preview published, so the frame shows exactly these bytes">
-              {lastSuccessful.id}
-            </span>
-          </BuildRow>
-        </>
+        {packageManager !== null && packageManager !== undefined ? (
+          <BuildRow label="Packages">{packageManager}</BuildRow>
+        ) : null}
+      </dl>
+
+      {history !== undefined && history.length > 0 ? (
+        <div data-testid="build-history">
+          <h3 className="text-muted-foreground mb-1 text-[10px] font-semibold tracking-[0.1em] uppercase">
+            This session
+          </h3>
+          <ul className="space-y-1">
+            {history.map((attempt, index) => (
+              <li
+                key={`${attempt.id}-${index}`}
+                data-testid="build-history-row"
+                data-ok={attempt.ok ? "true" : "false"}
+                className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0 font-mono text-[11px]"
+              >
+                <span
+                  className={cn(
+                    "inline-block size-1.5 shrink-0 rounded-full",
+                    attempt.ok ? "bg-success" : "bg-destructive",
+                  )}
+                  aria-hidden="true"
+                />
+                <span
+                  className={cn(
+                    "min-w-0 truncate",
+                    attempt.ok ? "text-foreground" : "text-destructive",
+                  )}
+                  title={
+                    attempt.ok
+                      ? `${attempt.id} succeeded in ${String(attempt.durationMs)} ms`
+                      : summarizeAttemptFailure(attempt)
+                  }
+                >
+                  {attempt.id}
+                </span>
+                <span>{formatDuration(attempt.durationMs)}</span>
+                <span aria-hidden="true">·</span>
+                <span className="min-w-0 truncate">{attempt.command}</span>
+                {!attempt.ok ? (
+                  <span className="text-destructive min-w-0 truncate">
+                    {summarizeAttemptFailure(attempt)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
-      {packageManager !== null && packageManager !== undefined ? (
-        <BuildRow label="Packages">{packageManager}</BuildRow>
-      ) : null}
-    </dl>
+    </div>
   );
+}
+
+/** The failure sentence a history row carries, without inventing one when there is none. */
+function summarizeAttemptFailure(result: BuildResult): string {
+  const failure = result.failure;
+  if (failure === null) return "failed without a recorded reason";
+  const detail = failure.detail.trim();
+  return detail.length > 0 ? detail : failure.kind;
 }
 
 /** "42 s" / "3.1 min" — the transcript's own convention, one owner of the wording. */

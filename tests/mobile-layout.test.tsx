@@ -109,7 +109,7 @@ describe("the phone opens on one pane, with a switcher above it", () => {
     expect(dashboard({ stage: "agent" })).toContain('data-stage="agent"');
   });
 
-  it("offers two pressed buttons that control the two panes", () => {
+  it("offers three pressed buttons that control the panes, tools included", () => {
     const html = dashboard();
 
     expect(html).toContain('data-testid="stage-switcher"');
@@ -117,9 +117,11 @@ describe("the phone opens on one pane, with a switcher above it", () => {
     expect(html).toContain('aria-label="Which pane to show"');
     expect(html).toContain('data-testid="stage-tab-agent"');
     expect(html).toContain('data-testid="stage-tab-preview"');
-    // Pressed and unpressed, both announced, both pointing at a real element.
+    expect(html).toContain('data-testid="stage-tab-tools"');
+    // Pressed and unpressed, announced, pointing at a real element.
     expect(html).toMatch(/data-testid="stage-tab-agent"[^>]*aria-pressed="true"/);
     expect(html).toMatch(/data-testid="stage-tab-preview"[^>]*aria-pressed="false"/);
+    expect(html).toMatch(/data-testid="stage-tab-tools"[^>]*aria-pressed="false"/);
     expect(html).toContain('aria-controls="agent-pane"');
     expect(html).toContain('aria-controls="preview-pane"');
     // The stage is visible in the markup, not only in the stylesheet.
@@ -139,8 +141,9 @@ describe("the phone opens on one pane, with a switcher above it", () => {
     );
 
     expect(html).toContain("lg:hidden");
-    // `max-lg:min-h-11` on both buttons: the block target constant, not a copy of it.
-    expect(html.split(TOUCH_TARGET_BLOCK).length - 1).toBe(2);
+    // `max-lg:min-h-11` on every button — agent, preview and tools: the block target
+    // constant, not a copy of it.
+    expect(html.split(TOUCH_TARGET_BLOCK).length - 1).toBe(3);
     expect(TOUCH_TARGET_BLOCK).toBe("max-lg:min-h-9 tap-target");
   });
 

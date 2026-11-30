@@ -1,33 +1,36 @@
 /**
- * The settings page (UI PRD §13).
+ * The settings page: the one canonical settings experience (IA remediation §Settings).
  *
  * The provider and preview settings already existed as a popover body
  * (`settings-panel.tsx`); the redesign's job is a *unified experience*, so this page
  * keeps those exact bodies — the same components, the same testids, the same notes — and
- * adds the categories the popover had no room for:
+ * organises the page into the four sections the remediation names:
  *
- * - **General**: theme, the default workspace layout, the sidebar.
- * - **AI providers / Preview**: the existing panels, unchanged.
- * - **Environment**: the machine's boot card and its facts, moved from the debug popover
- *   into the one place a person configuring the app expects them.
+ * - **General**: theme, the default workspace layout.
+ * - **AI**: the provider panel, unchanged.
+ * - **Preview**: the preview fields, unchanged.
  * - **Advanced**: version, the honest list of what is *not* configurable, and the
- *   security note §13.3 requires — the preview's localStorage/origin limitation is stated
- *   as still open, because this UI did not change the architecture behind it.
+ *   security note — the preview's localStorage/origin limitation is stated as still open,
+ *   because this UI did not change the architecture behind it.
  *
- * Sections are native `<section>`s with headings, navigable as landmarks; nothing here is
- * a dialog, so a screen reader's heading list works as the page's own table of contents.
+ * What moved out: the machine's boot card and its facts. Machine health is not a
+ * preference — it is a fact with its own destination (System Status, linked below), and a
+ * copy of the environment card in Settings was one more place the answer lived.
+ *
+ * Sections are addressable: the workspace cog and the command palette link to
+ * `?surface=settings&section=ai` and friends, and each section carries the matching DOM id
+ * so a deep link can name its target. Nothing here is a dialog, so a screen reader's
+ * heading list works as the page's own table of contents.
  */
 
-import { Cpu, Layers, MonitorPlay, Server, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { Activity, Cpu, Layers, MonitorPlay, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { SupportReport } from "@/env/support";
-import type { EnvironmentSnapshot } from "@/env/status";
-import { describeEnvironment } from "@/env/status";
-import type { DistroSummary } from "@/env/distro";
+import { Button } from "@/ui/components/button";
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
 import type { LlmSettings } from "@/llm/settings";
 import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
+import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { cn } from "@/lib/utils";
 
@@ -40,15 +43,22 @@ export interface SettingsPageProps {
   onThemeChange: (theme: ThemeKind) => void;
   preset: WorkspacePresetKind;
   onPresetChange: (preset: WorkspacePresetKind) => void;
-  /** The environment body (the boot card, compact) and its one-line summary. */
-  environmentBody?: ReactNode;
-  environmentSummary?: string | null;
-  support?: SupportReport | null;
-  distro?: DistroSummary | null;
-  bootDurationMs?: number | null;
+  /** The section a deep link asked for; it gets the visible focus ring as an arrival cue.
+   *  Null (the default) means the user navigated here normally, so nothing is highlighted. */
+  section?: SettingsSection | null;
+  /** Open the canonical System Status surface (the machine-facts destination). */
+  onOpenSystemStatus?: () => void;
   version: string;
   className?: string;
 }
+
+/** The DOM id each section carries, so `#section=…` deep links have a target to name. */
+export const SETTINGS_SECTION_ID: Record<SettingsSection, string> = {
+  general: "settings-section-general",
+  ai: "settings-section-ai",
+  preview: "settings-section-preview",
+  advanced: "settings-section-advanced",
+};
 
 export function SettingsPage({
   settings,
@@ -58,11 +68,8 @@ export function SettingsPage({
   onThemeChange,
   preset,
   onPresetChange,
-  environmentBody,
-  environmentSummary = null,
-  support = null,
-  distro = null,
-  bootDurationMs = null,
+  section = null,
+  onOpenSystemStatus,
   version,
   className,
 }: SettingsPageProps): ReactNode {
@@ -83,6 +90,8 @@ export function SettingsPage({
           title="General"
           icon={<SlidersHorizontal aria-hidden="true" />}
           testId="settings-section-general"
+          sectionId={SETTINGS_SECTION_ID.general}
+          highlighted={section === "general"}
         >
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -135,9 +144,11 @@ export function SettingsPage({
         </SettingsSection>
 
         <SettingsSection
-          title="AI provider"
+          title="AI"
           icon={<Cpu aria-hidden="true" />}
           testId="settings-section-provider"
+          sectionId={SETTINGS_SECTION_ID.ai}
+          highlighted={section === "ai"}
         >
           <SettingsPanel settings={settings} onChange={onSettingsChange} problem={null} />
         </SettingsSection>
@@ -147,6 +158,8 @@ export function SettingsPage({
             title="Preview"
             icon={<MonitorPlay aria-hidden="true" />}
             testId="settings-section-preview"
+            sectionId={SETTINGS_SECTION_ID.preview}
+            highlighted={section === "preview"}
           >
             <div className="border-t-0 pt-0">
               <PreviewSettingsFields preview={preview} />
@@ -155,43 +168,11 @@ export function SettingsPage({
         ) : null}
 
         <SettingsSection
-          title="Environment"
-          icon={<Server aria-hidden="true" />}
-          testId="settings-section-environment"
-        >
-          {environmentSummary !== null ? (
-            <p data-testid="settings-environment-summary" className="mb-2 font-mono text-[11.5px]">
-              {environmentSummary}
-            </p>
-          ) : null}
-          {support !== null ? (
-            <p data-testid="settings-support-line" className="text-muted-foreground mb-2 text-[11.5px]">
-              {support.ok
-                ? "This browser can boot the kernel: all three requirements are met."
-                : "This browser is missing at least one requirement — the details are on the workspace's diagnostics view."}
-            </p>
-          ) : null}
-          {distro !== null ? (
-            <p className="text-muted-foreground mb-2 text-[11.5px]">
-              Linux image: <span className="font-mono">{distro.head}</span> — {distro.detail}
-            </p>
-          ) : null}
-          {bootDurationMs !== null ? (
-            <p className="text-muted-foreground mb-2 text-[11.5px]">
-              Last boot took <span className="font-mono">{(bootDurationMs / 1000).toFixed(1)} s</span>.
-            </p>
-          ) : null}
-          {environmentBody !== undefined ? environmentBody : (
-            <p className="text-muted-foreground text-[11.5px]">
-              The machine is not running, so there is nothing to configure or show here yet.
-            </p>
-          )}
-        </SettingsSection>
-
-        <SettingsSection
           title="Advanced"
           icon={<Layers aria-hidden="true" />}
           testId="settings-section-advanced"
+          sectionId={SETTINGS_SECTION_ID.advanced}
+          highlighted={section === "advanced"}
         >
           <p className="text-muted-foreground text-[11.5px]">
             Version <span className="font-mono">v{version}</span>. Everything else the app does —
@@ -210,6 +191,32 @@ export function SettingsPage({
             </span>
           </p>
         </SettingsSection>
+
+        {/* Machine health is a fact, not a preference: the boot card and the status facts
+            live on System Status, and this link is the bridge between the two destinations. */}
+        {onOpenSystemStatus !== undefined ? (
+          <section data-testid="settings-section-status" className="mb-6">
+            <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase">
+              <Activity aria-hidden="true" />
+              System status
+            </h2>
+            <div className="bg-card rounded-xl border p-3">
+              <p className="text-muted-foreground text-[11.5px]">
+                The machine's health, its boot controls and the full status facts live on the
+                System Status page — a diagnostic destination, not a setting.
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-2"
+                data-testid="settings-open-system-status"
+                onClick={onOpenSystemStatus}
+              >
+                Open System Status
+              </Button>
+            </div>
+          </section>
+        ) : null}
       </div>
     </div>
   );
@@ -219,20 +226,31 @@ function SettingsSection({
   title,
   icon,
   testId,
+  sectionId,
+  highlighted,
   children,
 }: {
   title: string;
   icon?: ReactNode;
   testId: string;
+  sectionId: string;
+  highlighted: boolean;
   children: ReactNode;
 }): ReactNode {
   return (
-    <section data-testid={testId} className="mb-6">
+    <section id={sectionId} data-testid={testId} className="mb-6 scroll-mt-4">
       <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase">
         {icon}
         {title}
       </h2>
-      <div className="bg-card rounded-xl border p-3">{children}</div>
+      <div
+        className={cn(
+          "bg-card rounded-xl border p-3",
+          highlighted && "border-primary/60 ring-primary/30 ring-2",
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }

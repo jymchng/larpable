@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, FolderTree, GripVertical, Terminal, TriangleAlert } from "lucide-react";
+import { Cog, GripVertical, LayoutDashboard, Terminal, TriangleAlert } from "lucide-react";
 
-import type { DistroSummary } from "@/env/distro";
 import type { EnvironmentSnapshot } from "@/env/status";
 import { describeEnvironment } from "@/env/status";
 import type { SupportReport } from "@/env/support";
-import { Badge } from "@/ui/components/badge";
-import { BootIndicator } from "@/ui/boot-indicator";
+import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
+import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Popover } from "@/ui/components/popover";
-import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
 import { MIN_SPLIT, clampSplit, splitAfterKey, splitFromPointer } from "@/ui/split";
 import { DEFAULT_STAGE, type PaneStage } from "@/ui/stage";
 import { StageSwitcher } from "@/ui/stage-switcher";
@@ -20,13 +18,25 @@ export interface DashboardProps {
   version: string;
   support: SupportReport;
   environment: EnvironmentSnapshot;
-  distro: DistroSummary;
   /**
-   * The live boot card. Injected so the dashboard stays a pure function of its props. It lives
-   * inside the debug popover, compact: the Boot / self-test / Shut down controls it owns stay
-   * reachable there, and the card's introductory copy (a paragraph about Debian) does not.
+   * The workspace's compact status chip: machine state while the machine is in motion,
+   * the overall verdict once it has settled, a press away from System Status either way.
+   * Injected, like every other body, so the dashboard renders state without owning it —
+   * and so there is exactly one status indicator in the header, not one for the machine
+   * plus a second for everything else.
    */
-  environmentPanel?: ReactNode;
+  statusIndicator?: ReactNode;
+  /**
+   * Open the canonical System Status surface. The debug popover keeps a summary and this
+   * link, and nothing more: the full status list is rendered once, on its own page.
+   */
+  onOpenStatus?: () => void;
+  /**
+   * Open Settings (the cog's whole job now). The cog no longer renders its own copy of
+   * the provider and preview forms — that was a second settings experience, and settings
+   * have one canonical destination.
+   */
+  onOpenSettings?: () => void;
   /**
    * The agent conversation. Injected for the same reason as the boot card: the dashboard
    * renders a transcript without owning a provider, a session or a guest.
@@ -44,20 +54,6 @@ export interface DashboardProps {
    */
   preview?: ReactNode;
   /**
-   * The seven machine facts (§13): Linux, runtime, project, build, Netlify, preview, terminal —
-   * already derived by `StatusFacts`. They are the body of the debug popover, not a band under the
-   * header (user request: "Put all the above in the debug popover … make it more concise"):
-   * a row of six cells spent a line of height on facts a person reads when something is wrong.
-   * Nothing else in the layout repeats them.
-   */
-  statusFacts?: ReactNode;
-  /**
-   * Provider/model/key settings. They are the *body* of the popover the cog opens — the
-   * surface, its position, its dismissal and its focus behaviour belong to `Popover` here,
-   * because they are about the pane's chrome rather than about a provider.
-   */
-  settings?: ReactNode;
-  /**
    * The starting split, in percent. A prop so a test can render a non-default layout.
    */
   initialSplit?: number;
@@ -68,40 +64,25 @@ export interface DashboardProps {
    */
   splitOverride?: number;
   /**
-   * The inspector column (files, changes, environment, diagnostics). Absent — and the
-   * layout unchanged — unless the caller renders one; its open/close state belongs to
-   * the shell's preferences, so this pane only *shows* what it is given.
+   * The inspector column (files, changes). Injected whenever the caller can render one —
+   * it stays mounted on a phone too, where the Tools stage shows it — and its desktop
+   * visibility is `inspectorVisible`, from the shell's preferences. Keeping it mounted
+   * while hidden is the same rule the surfaces follow: a hidden pane must not lose its
+   * state, only its pixels.
    */
   inspector?: ReactNode;
+  /** Whether the inspector column is open on the desktop layout. */
+  inspectorVisible?: boolean;
   /** A control that toggles the inspector, rendered beside the settings cog. */
   inspectorButton?: ReactNode;
   /**
-   * The workspace's bottom panel (build output, diagnostics), below the two panes.
-   * Hidden below `lg` by the stylesheet, like the inspector.
+   * The workspace's bottom panel (build output), below the two panes. Same mounting rule
+   * as the inspector: present whenever the caller has one, visible per `bottomPanelVisible`
+   * on the desktop and on the phone's Tools stage.
    */
   bottomPanel?: ReactNode;
-  /**
-   * Whether the provider popover is open on the first render. A prop for the same reason as
-   * `initialSplit` and `initialStage`: the *closed* state is the one the markup tests would
-   * otherwise only ever see, and the open surface (a labelled dialog with the fields inside it)
-   * has to be assertable without a DOM. It is the initial value only — the cog owns it after.
-   */
-  initialSettingsOpen?: boolean;
-  /**
-   * The automatic boot: whether one is in flight, the stage it last reported, its failure text
-   * and how to retry it. Only those three values are passed, because the *status* is already
-   * here — `environment.status` — and the debug popover's Status section prints it, so a second
-   * copy could disagree.
-   *
-   * Present in the app, absent in tests that render the shell without one: the indicator is
-   * chrome for a machine that is starting, and a dashboard with no boot action shows none.
-   */
-  boot?: {
-    busy: boolean;
-    stage?: string | null;
-    error?: string | null;
-    onRetry: () => void;
-  };
+  /** Whether the bottom panel is open on the desktop layout. */
+  bottomPanelVisible?: boolean;
   /**
    * The pane a phone opens on. A prop (and a `?pane=` link) so the layout is a pure function of
    * its inputs: the switcher's state lives here, but every branch of it can be rendered in a
@@ -124,21 +105,20 @@ export function Dashboard({
   version,
   support,
   environment,
-  distro,
-  environmentPanel,
+  statusIndicator,
+  onOpenStatus,
+  onOpenSettings,
   chat,
   terminal,
   preview,
-  statusFacts,
-  settings,
-  boot,
   initialSplit = 50,
   splitOverride,
   inspector,
+  inspectorVisible = false,
   inspectorButton,
   bottomPanel,
+  bottomPanelVisible = false,
   initialStage = DEFAULT_STAGE,
-  initialSettingsOpen = false,
 }: DashboardProps) {
   // The browser report is debugging, not product: it starts closed at every width now that it
   // lives behind the `d` glyph in the header instead of occupying a band above the footer.
@@ -152,15 +132,7 @@ export function Dashboard({
   // Which pane a phone shows. Both panes stay mounted below, so a run keeps streaming while
   // the user looks at the preview; the media query in `globals.css` is what hides one of them.
   const [stage, setStage] = useState<PaneStage>(initialStage);
-  // The provider is chosen once and then read by every turn, so it does not deserve a permanent
-  // band across the conversation: it is a popover hanging off the cog in the pane's heading row,
-  // closed until asked for. Closed by default is the phone's answer too, where four provider
-  // buttons and two fields were the most expensive vertical space in the app.
-  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const splitContainer = useRef<HTMLDivElement | null>(null);
-  // The wrapper around the cog and its popover: it is both the "not outside" test for a press
-  // and the place focus returns to when the popover closes.
-  const settingsAnchor = useRef<HTMLDivElement | null>(null);
   // The `d` and its popover: the trigger is the anchor for dismissal and for focus returning,
   // while the *surface* hangs off the header (which is `relative`) so it can align to the
   // window's edge instead of to a button that sits 120 px from it.
@@ -210,21 +182,13 @@ export function Dashboard({
             className="size-3.5 rounded-[4px] bg-gradient-to-br from-primary via-chart-5 to-primary shadow-[0_0_18px_-2px] shadow-primary/60"
           />
           <span className="text-xs font-semibold tracking-[0.14em] uppercase">Larpable</span>
-          {/* The machine starts itself, so the one thing a person needs to know in the first
-              second is whether it is still starting. The spinner sits against the wordmark
-              because that is where the eye already is; it disappears the moment there is
-              nothing true to say (ready, stopped) and becomes an error + retry when the boot
-              failed, rather than turning forever. */}
-          {boot ? (
-            <BootIndicator
-              status={environment.status}
-              supported={support.ok}
-              busy={boot.busy}
-              stage={boot.stage ?? null}
-              error={boot.error ?? null}
-              onRetry={boot.onRetry}
-            />
-          ) : null}
+          {/*
+            The one status indicator. While the machine is in motion it says so (and offers a
+            retry on failure); once it has settled it shows the app's overall verdict, and a
+            press opens System Status — the page that owns the full report. Nothing else in
+            the header repeats a status fact.
+          */}
+          {statusIndicator}
           {/*
             The machine report is a debugging aid, not a feature of the product: a person who
             wants to write a website should never have to scroll past requirement rows and a
@@ -232,7 +196,10 @@ export function Dashboard({
             wordmark — the one glyph that means "diagnostics" without spending a word — and
             since the user asked for it to *be* a popover it is a real one: Escape, a press
             outside, focus in on open and focus back to this button are `Popover`'s job, and a
-            hand-rolled sheet could only reimplement them.
+            hand-rolled sheet could only reimplement them. What it shows is a *summary* — the
+            environment sentence, the requirements verdict, and the way to the full report —
+            because the full report's home is System Status, and a second copy here would be
+            the duplication the IA remediation exists to delete.
           */}
           <div ref={debugAnchor} className="ml-1 flex items-center">
             <IconButton
@@ -240,7 +207,7 @@ export function Dashboard({
               // One name in both states: `aria-expanded` says whether it is open, and a name
               // that changes under a screen reader cannot be asked for twice.
               label="Debug: this browser"
-              hint="Status, requirements, the Linux image and the boot controls"
+              hint="Status summary, requirements, and the full System Status page"
               tone="nav"
               aria-expanded={debugOpen}
               aria-controls={DEBUG_POPOVER_ID}
@@ -274,26 +241,15 @@ export function Dashboard({
           <div className="space-y-1.5">
             <DebugSection label="Status">
               {/*
-               * Two statements, then the facts list.
-               *
                * The sentence (`Linux: Ready | Distro: debian | …`) is the shape the user
                * quoted when they asked for it here — "Linux: Ready | Distro: debian | Runtime:
                * node (guest shim) | CPUs: 2 | Memory: 1024 MiB … put all these into the debug
                * popover" — so it is rendered for real rather than only living in the shell's
-               * `sr-only` live region. It overlaps the facts list below on purpose: the list
-               * adds the four facts the sentence has never carried (project, build, Netlify,
-               * preview) and a dot per fact, and a reader who wants the whole status in one
-               * glance gets it from one line instead of assembling five rows.
-               *
-               * The verdict is the other half: "Kernel can boot" used to be a `Badge` in the
-               * footer band, and the requirement count alone cannot say it (3/3 met *implies*
-               * it, which is not the same as saying it).
+               * `sr-only` live region. The seven-row facts list it used to be followed by is
+               * *not* here anymore: the list is rendered once, on System Status, which this
+               * popover links to.
                */}
-              <EnvironmentVerdict
-                sentence={describeEnvironment(environment)}
-                support={support}
-              />
-              {statusFacts}
+              <EnvironmentVerdict sentence={describeEnvironment(environment)} support={support} />
             </DebugSection>
             <DebugSection label="Requirements">
               <RequirementsLine support={support} passed={passed} />
@@ -314,18 +270,26 @@ export function Dashboard({
                 </ul>
               )}
             </DebugSection>
-            <DebugSection label="Linux image">
-              <ImageLine distro={distro} />
-            </DebugSection>
-            {environmentPanel ? (
-              <DebugSection label="Machine">{environmentPanel}</DebugSection>
+            {onOpenStatus !== undefined ? (
+              <div className="border-t pt-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  data-testid="debug-open-system-status"
+                  onClick={() => {
+                    setDebugOpen(false);
+                    onOpenStatus();
+                  }}
+                >
+                  <LayoutDashboard aria-hidden="true" className="size-3.5" />
+                  Open System Status
+                </Button>
+              </div>
             ) : null}
             {/*
-             * Which build this is — the one thing the header used to carry that nothing else on
-             * the surface says. The support verdict used to sit beside it, in words ("Kernel can
-             * boot"), and that was the same statement as the requirements count two sections
-             * above with a green dot beside it: one fact, two places. The verdict is now the
-             * count's own title and its failure wording, where the probe's problems are listed.
+             * Which build this app is — the one thing the header used to carry that nothing else on
+             * the surface says.
              */}
             <div
               data-testid="debug-footer"
@@ -336,40 +300,21 @@ export function Dashboard({
           </div>
         </Popover>
         {/* The cog, at the header's right edge. `ml-auto` is what pins it there: the header is
-            `flex flex-wrap`, so the trigger takes the remaining space on the first row and the
-            popover hangs off it (`top-full right-0`) with its right edge on the window's. The
-            wrapper is the anchor — a press on the cog is not a dismissal, so it toggles instead
-            of closing then reopening, and focus returns to it when the surface closes. */}
-        {settings ? (
-          <div
-            ref={settingsAnchor}
-            // `ml-auto` pins the cog to the right edge: it is the last header control now that
-            // the projects surface is gone.
-            className="relative ml-auto flex items-center"
+            `flex flex-wrap`, so the trigger takes the remaining space on the first row. It is
+            *navigation* now — settings have one canonical destination, and the cog no longer
+            renders a second copy of the provider and preview forms beside it. */}
+        <div className="relative ml-auto flex items-center">
+          {inspectorButton}
+          <IconButton
+            testId="settings-toggle"
+            label="Open settings"
+            hint="Providers, preview and appearance — the settings page"
+            tone="nav"
+            onClick={onOpenSettings}
           >
-            {inspectorButton}
-            <IconButton
-              testId="settings-toggle"
-              label="Settings"
-              hint="Provider, model and key; preview port and build directory"
-              tone="nav"
-              aria-expanded={settingsOpen}
-              aria-controls="settings-region"
-              onClick={() => setSettingsOpen((open) => !open)}
-            >
-              <Cog aria-hidden="true" />
-            </IconButton>
-            <Popover
-              id="settings-region"
-              title="Settings"
-              open={settingsOpen}
-              onClose={() => setSettingsOpen(false)}
-              anchorRef={settingsAnchor}
-            >
-              {settings}
-            </Popover>
-          </div>
-        ) : null}
+            <Cog aria-hidden="true" />
+          </IconButton>
+        </div>
       </header>
 
       <StageSwitcher stage={stage} onChange={setStage} previewReady={preview !== undefined} />
@@ -391,10 +336,7 @@ export function Dashboard({
         >
           {/*
             The heading row is a strip of chrome, not a banner: `Agent` names the pane at `lg`,
-            where both panes are visible and need naming. The cog that used to sit here moved to
-            the header (user request: "Put the Provider Settings under Header at the most Right"):
-            a setting is about the whole app rather than about this pane, and the header has a
-            right edge that a per-pane heading row does not.
+            where both panes are visible and need naming.
           */}
           <div className="hidden items-center justify-between gap-1.5 border-b px-1.5 py-0.5 sm:px-2 sm:py-0.5 lg:flex">
             <h2
@@ -459,20 +401,32 @@ export function Dashboard({
           ) : null}
         </section>
 
+        {/*
+         * The inspector stays mounted whenever it is given — a phone's Tools stage shows it,
+         * and the desktop shows it when the preferences say so. Visibility is classes, not a
+         * React conditional, so switching stages or toggling the column never remounts the
+         * file tree and never loses the scroll the user had.
+         */}
         {inspector ? (
           <>
             <div
               role="separator"
               aria-orientation="vertical"
               aria-label="Resize the preview and inspector panes"
-              className="hidden w-px shrink-0 bg-border/40 lg:block"
+              className={cn(
+                "hidden w-px shrink-0 bg-border/40",
+                inspectorVisible ? "lg:block" : "lg:hidden",
+              )}
             />
             <section
               id="inspector-pane"
               data-pane="inspector"
               aria-label="Inspector"
               data-testid="inspector-pane"
-              className="hidden min-h-0 w-[19rem] shrink-0 flex-col lg:flex"
+              className={cn(
+                "hidden min-h-0 w-full shrink-0 flex-col lg:w-[19rem]",
+                inspectorVisible ? "lg:flex" : "lg:hidden",
+              )}
             >
               {inspector}
             </section>
@@ -480,11 +434,18 @@ export function Dashboard({
         ) : null}
       </main>
 
+      {/*
+       * The bottom panel follows the inspector's rule: mounted whenever given, visible per
+       * the preferences on the desktop and on the phone's Tools stage.
+       */}
       {bottomPanel ? (
         <div
           data-pane="bottom"
           data-testid="bottom-panel-region"
-          className="hidden max-h-[15rem] min-h-[10rem] shrink-0 flex-col lg:flex"
+          className={cn(
+            "hidden max-h-[15rem] min-h-[10rem] shrink-0 flex-col",
+            bottomPanelVisible ? "lg:flex" : "lg:hidden",
+          )}
         >
           {bottomPanel}
         </div>
@@ -510,9 +471,9 @@ export function Dashboard({
  *
  * Drawn rather than borrowed, because no icon set ships a letter-in-a-circle for an arbitrary
  * letter and the letter is the whole point: `d` has meant "debugger" since `dbx`, while a cog
- * would say "settings" — which is what the agent pane's cog already says, two hundred pixels
- * away. Hand-drawn SVG for the same reason the app uses `lucide` everywhere else: it inherits
- * `currentColor` and the button's size class, so a theme or a density change moves it too.
+ * would say "settings" — which is what the header's cog says, a few pixels away. Hand-drawn SVG
+ * for the same reason the app uses `lucide` everywhere else: it inherits `currentColor` and the
+ * button's size class, so a theme or a density change moves it too.
  */
 function DebugGlyph(): ReactNode {
   return (
@@ -556,9 +517,9 @@ export const DEBUG_POPOVER_ID = "diagnostics-popover";
  * How many of the three requirements are met, as a dot colour.
  *
  * Exported so the rule is testable on its own: 3 → green, 1-2 → amber (partly there, which
- * is a warning and not a success). The dot is not the only place the answer lives: opening
- * the diagnostics panel lists each of the three requirements by name with
- * `available`/`missing`, and the dot's label and tooltip spell out the count.
+ * is a warning and not a success). The dot is not the only place the answer lives: System
+ * Status lists each of the three requirements by name with `available`/`missing`, and the
+ * dot's label and tooltip spell out the count.
  */
 export function requirementsTone(passed: number): StatusTone {
   if (passed >= 3) return "green";
@@ -597,7 +558,8 @@ export function requirementsSummary(support: SupportReport): string {
  * common case where all three pass. The line still says the count, and `requirementsSummary`
  * carries every check's name and result into the row's `title` and the dot's accessible label —
  * so the facts are one hover away rather than one row taller. When something *is* missing the
- * boot card below spells each problem out in full, which is where a person acts on it.
+ * probe's problems are listed below the line, and System Status carries the same verdict with
+ * the machine's own state beside it.
  */
 function RequirementsLine({ support, passed }: { support: SupportReport; passed: number }) {
   const detail = requirementsSummary(support);
@@ -633,24 +595,14 @@ function RequirementsLine({ support, passed }: { support: SupportReport; passed:
  * The environment sentence and the support verdict, as the two labelled rows that replaced the
  * footer band and the header's `Kernel can boot` badge.
  *
- * Both were always-visible chrome: the footer printed the sentence under the panes and the badge
- * sat beside the wordmark. Neither is product chrome — a person writing a website does not need
- * to know the CPU count — so both live here now, in the same `<dl>` shape as the facts list
- * below them (user request: "Linux: Ready | Distro: debian | Runtime: node (guest shim) |
- * CPUs: 2 | Memory: 1024 MiB / Kernel can boot -> put all these into the debug popover").
- *
  * The sentence is *also* the shell's `sr-only` live region (`environment-summary`), and that is
  * not a duplicate to be tidied away: the row is what an eye reads once the popover is open, the
  * live region is what a screen reader hears while it is closed, and a boot failure has to be
  * announced without anyone pressing anything. Two copies, in the two places that answer two
- * questions \u2014 and no third: the row carries no `title`, because the `dd` below wraps rather
+ * questions — and no third: the row carries no `title`, because the `dd` below wraps rather
  * than truncating, so a native tooltip could only repeat what is already on screen (and would
  * put a third copy of the sentence in the markup, which is the count
  * `tests/debug-popover.test.tsx` uses to prove nothing else is rendering it).
- *
- * The verdict's wording is the footer's own ("Kernel can boot" / "this browser cannot boot the
- * kernel"), kept verbatim so the same sentence a person learned in the old layout still answers
- * the same question.
  */
 function EnvironmentVerdict({ sentence, support }: { sentence: string; support: SupportReport }) {
   return (
@@ -677,27 +629,6 @@ function EnvironmentVerdict({ sentence, support }: { sentence: string; support: 
         </dd>
       </div>
     </dl>
-  );
-}
-
-/** The Linux image on one line: what it is called, and what the downloader knows about it. */
-function ImageLine({ distro }: { distro: DistroSummary }) {
-  return (
-    <div
-      data-testid="image-line"
-      title={distro.detail}
-      className="flex min-w-0 items-center gap-1.5 text-[11.5px]"
-    >
-      <Badge
-        className="shrink-0 font-mono text-[10px]"
-        variant={
-          distro.state === "ready" ? "success" : distro.state === "error" ? "destructive" : "warning"
-        }
-      >
-        {distro.head}
-      </Badge>
-      <span className="text-muted-foreground min-w-0 flex-1 truncate">{distro.detail}</span>
-    </div>
   );
 }
 

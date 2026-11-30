@@ -29,7 +29,7 @@ import { bootIndicator, createAutoBoot, planAutoBoot } from "../src/ui/autoboot"
 
 const root = resolve(import.meta.dirname, "..");
 const appSource = readFileSync(resolve(root, "src/ui/App.tsx"), "utf8");
-const indicatorSource = readFileSync(resolve(root, "src/ui/boot-indicator.tsx"), "utf8");
+const indicatorSource = readFileSync(resolve(root, "src/ui/workspace-status.tsx"), "utf8");
 const hookSource = readFileSync(resolve(root, "src/ui/use-autoboot.ts"), "utf8");
 
 describe("planAutoBoot", () => {
@@ -200,8 +200,8 @@ describe("the shell and the indicator use these rules", () => {
     expect(appSource).toContain("useAutoBoot({");
     expect(appSource).toContain("supported: support.ok");
     expect(appSource).toContain("boot: environment.boot");
-    // The indicator is fed the dashboard's snapshot status, not a second copy.
-    expect(appSource).toContain("onRetry: environment.boot");
+    // The indicator is fed the environment's own boot action, not a second copy.
+    expect(appSource).toContain("onRetry={environment.boot}");
   });
 
   it("attempts once per mount rather than once per status", () => {
@@ -209,6 +209,8 @@ describe("the shell and the indicator use these rules", () => {
   });
 
   it("draws the verdict instead of inventing one, and owns no timer", () => {
+    // The indicator lives in `workspace-status.tsx` since the IA remediation merged the
+    // machine chrome and the overall health chip into one component.
     expect(indicatorSource).toContain("bootIndicator(input)");
     expect(indicatorSource).not.toMatch(/\bsetInterval\b/);
     expect(indicatorSource).not.toMatch(/\bsetTimeout\b/);

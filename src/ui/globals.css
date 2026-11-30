@@ -203,6 +203,24 @@
   [data-stage="preview"] > [data-pane]:not([data-pane="preview"]) {
     display: none;
   }
+
+  /*
+   * The Tools stage: the phone's answer to "where are my files?".
+   *
+   * Files, changes and build output were desktop-only columns, which locked a phone out of
+   * half the workspace's real functionality. On the tools stage the inspector column and the
+   * build panel are shown, stacked; they were mounted all along, so no state is rebuilt and
+   * no file tree re-walks. The terminal keeps its home in the Agent pane (moving a live pty
+   * between DOM parents would tear the session down), and System Status is reached from the
+   * workspace's status chip — the same entries the desktop uses.
+   *
+   * These rules are unlayered, like the stage rules above, so they outrank the Tailwind
+   * `hidden`/`lg:` utilities on the panes without specificity arithmetic.
+   */
+  [data-stage="tools"] > [data-pane="inspector"],
+  [data-stage="tools"] > [data-pane="bottom"] {
+    display: flex;
+  }
 }
 
 
@@ -287,8 +305,10 @@
   }
 
   [data-surface="landing"] [data-surface-pane="landing"],
+  [data-surface="projects"] [data-surface-pane="projects"],
   [data-surface="workspace"] [data-surface-pane="workspace"],
-  [data-surface="settings"] [data-surface-pane="settings"] {
+  [data-surface="settings"] [data-surface-pane="settings"],
+  [data-surface="status"] [data-surface-pane="status"] {
     display: flex;
   }
 }

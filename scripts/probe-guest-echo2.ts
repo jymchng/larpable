@@ -19,7 +19,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Page } from "playwright-core";
 
-import { SELF_TEST_BUTTON, ensureBooted, openDiagnostics } from "./lib/boot.ts";
+import { SELF_TEST_BUTTON, ensureBooted, openSystemStatus } from "./lib/boot.ts";
 import { persistedFiles, persistToken } from "./lib/persist-check.ts";
 import { writeFileCommand } from "./lib/pty-channel.ts";
 import { typeLine } from "./lib/term-channel.ts";
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
     await page.locator("[data-testid=terminal-panel][data-connection=connected]").waitFor({ timeout: 120_000 });
 
     // ---- the self-test, exactly as `runsSelfTest` drives it (this leaves the popover open)
-    await openDiagnostics(page);
+    await openSystemStatus(page);
     await page.locator(SELF_TEST_BUTTON).click();
     await page.locator("[data-testid=self-test-report]").first().waitFor({ timeout: 120_000 });
     console.log(`[probe] self-test: ${(await page.locator("[data-testid=self-test-summary]").first().textContent())?.trim()}`);
