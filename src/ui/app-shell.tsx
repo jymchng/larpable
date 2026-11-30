@@ -14,7 +14,9 @@
  * The phone's switcher carries the four surfaces a thumb navigates between — Home,
  * Projects, Workspace, Settings. System Status is deliberately *not* a switcher tab: it is
  * a diagnostic destination reached from the workspace's status chip, the Settings link or
- * the command palette, exactly where the IA remediation places its entry points.
+ * the command palette, exactly where the IA remediation places its entry points. Inside
+ * the workspace surface, the phone navigates further with the workspace's own bottom
+ * navigation and drawer (`workspace-nav.tsx`, `workspace-drawer.tsx`).
  */
 
 import { FolderKanban, Home, LayoutDashboard, Settings as SettingsIcon } from "lucide-react";
@@ -112,7 +114,7 @@ export function SurfaceSwitcher({
       data-testid="surface-switcher"
       role="group"
       aria-label="Which surface to show"
-      className="bg-card/60 flex items-stretch gap-0.5 border-b p-0.5 lg:hidden"
+      className="bg-card/60 flex items-stretch gap-0.5 border-b p-0.5 pt-[max(0.35rem,var(--safe-top))] lg:hidden"
     >
       {items.map((item) => {
         const selected = item.kind === surface;

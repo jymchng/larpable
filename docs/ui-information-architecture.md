@@ -18,7 +18,7 @@ derives from the same controller the canonical page reads.
 | --- | --- | --- |
 | Home | The product's discovery experience: hero with the real composer, a pinned assembly stage, a features section, a drawn-pipeline stage, the template gallery, a curated recent-projects section with a hand-off to Projects, and a closing band (v0.3 overhaul — `docs/design-language.md`) | `src/ui/landing.tsx`, `src/ui/discovery/` |
 | Projects | The canonical project directory: search, grid/list views, the manager's own open/rename/delete actions, empty and unavailable states | `src/ui/projects-page.tsx` |
-| Workspace | The development experience: agent + preview + inspector + build panel, mobile stage switcher with a Tools stage | `src/ui/dashboard.tsx` |
+| Workspace | The development experience: agent + preview + inspector + build panel; on a phone, a bottom navigation (Agent · Preview · Files · Tools), a hamburger drawer, bottom sheets and a Tools launcher screen | `src/ui/dashboard.tsx`, `src/ui/workspace-nav.tsx`, `src/ui/workspace-drawer.tsx`, `src/ui/tools-menu.tsx`, `src/ui/components/sheet.tsx` |
 | Settings | The canonical settings experience: General, AI, Preview, Advanced, plus a link to System Status | `src/ui/settings-page.tsx` |
 | System Status | The canonical diagnostics destination: overall verdict, the status-facts list rendered once, browser requirements, the Linux environment with its boot / self-test / shutdown controls | `src/ui/system-status.tsx` |
 
@@ -89,6 +89,35 @@ parents would tear the session down — which is a stated deviation, not an over
 4. **Templates is not a standalone surface.** It is the gallery on Home with its own
    sidebar entry and command; a second surface would have meant a second template
    renderer, which is the duplication this remediation deletes.
+
+## v0.4 additions to this map (the workspace overhaul)
+
+The workspace's mobile experience was rebuilt around one primary surface at a time:
+
+- **Bottom navigation** (`src/ui/workspace-nav.tsx`): Agent · Preview · Files · Tools.
+  Files was promoted out of Tools (a two-tap destination for the most-visited reference
+  surface); the terminal became its own stage — reached from Tools and the drawer,
+  because a fifth bar slot would narrow every row for a burst destination.
+- **Hamburger drawer** (`src/ui/workspace-drawer.tsx`): the full destination map plus
+  project context (current project, new project, all projects) and app controls. One
+  vocabulary with the bar — same stage names, same icons, same verb.
+- **Project selector** (`src/ui/project-selector.tsx`): the header names the current
+  project and switches without leaving; a popover at tablet widths and up, a bottom
+  sheet below. CRUD stays on Projects (destructive actions in a quick-switcher are how
+  the wrong row loses a project).
+- **Bottom sheets** (`src/ui/components/sheet.tsx`): one primitive for the drawer, the
+  overflow sheet and the project sheet — modal dialog semantics, focus management,
+  safe areas, portal past the shell's clipping.
+- **Tools launcher** (`src/ui/tools-menu.tsx`): named, described rows with their facts
+  (change count, build verdict, health dot), opening the same mounted panes the desktop
+  uses.
+- **The split, measured honestly** (`globals.css`): with the inspector column open, the
+  agent pane's basis is the same share of the room the columns *leave* — at 1024 px the
+  old percentage-of-everything left the preview a ~150 px strip.
+
+The duplication rule is unchanged and extended: the Tools launcher's counts are
+derivations of the same facts the panes render, and the drawer's rows are the same
+destinations the bar carries — not copies with a second implementation.
 
 ## v0.3 additions to this map
 

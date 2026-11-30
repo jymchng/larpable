@@ -69,7 +69,7 @@ const label =
 const SURFACES: { name: string; selector: string; note: string; optional?: boolean }[] = [
   { name: "shell", selector: "[data-testid=app-shell]", note: "window edge → every pane" },
   { name: "header", selector: "header", note: "wordmark, debug `d`, settings cog" },
-  { name: "stage-switcher", selector: "[data-testid=stage-switcher]", note: "phone pane tabs" },
+  { name: "workspace-bottom-nav", selector: "[data-testid=workspace-bottom-nav]", note: "phone bottom navigation" },
   { name: "agent-pane", selector: "[data-testid=agent-pane]", note: "chat + terminal column" },
   { name: "chat-panel", selector: "[data-testid=chat-panel]", note: "whole chat surface" },
   { name: "chat-transcript", selector: "[data-testid=chat-transcript]", note: "message list" },

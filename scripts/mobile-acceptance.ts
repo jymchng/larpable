@@ -153,7 +153,7 @@ interface LayoutAudit {
   verticallyOverflowing: boolean;
   offenders: { tag: string; label: string; right: number; width: number }[];
   panes: { name: string; displayed: boolean; width: number; height: number }[];
-  switcher: { present: boolean; displayed: boolean; tabs: { name: string; pressed: string | null; width: number; height: number }[] };
+  bottomNav: { present: boolean; displayed: boolean; tabs: { name: string; pressed: string | null; width: number; height: number }[] };
   targets: { name: string; width: number; height: number; inline: boolean }[];
   undersized: string[];
 }
@@ -208,16 +208,16 @@ const AUDIT = (): LayoutAudit => {
     };
   });
 
-  const switcherElement = document.querySelector<HTMLElement>("[data-testid=stage-switcher]");
-  const switcher = {
-    present: switcherElement !== null,
+  const navElement = document.querySelector<HTMLElement>("[data-testid=workspace-bottom-nav]");
+  const bottomNav = {
+    present: navElement !== null,
     displayed:
-      switcherElement !== null && window.getComputedStyle(switcherElement).display !== "none",
-    tabs: Array.from(document.querySelectorAll<HTMLElement>("[data-testid^=stage-tab-]")).map(
+      navElement !== null && window.getComputedStyle(navElement).display !== "none",
+    tabs: Array.from(document.querySelectorAll<HTMLElement>("[data-testid^=nav-tab-]")).map(
       (element) => {
         const rect = element.getBoundingClientRect();
         return {
-          name: element.dataset["testid"]?.replace("stage-tab-", "") ?? "?",
+          name: element.dataset["testid"]?.replace("nav-tab-", "") ?? "?",
           pressed: element.getAttribute("aria-pressed"),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
@@ -262,9 +262,17 @@ const AUDIT = (): LayoutAudit => {
       );
       continue;
     }
-    const centre = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    if (centre === null || !element.contains(centre)) {
-      undersized.push(`${described(element)} is covered at its centre by ${centre?.tagName ?? "nothing"}`);
+    // A disabled control is not an interactive target yet — Chrome excludes disabled form
+    // controls from hit-testing entirely (the press passes through to the parent), so a
+    // centre probe against one measures the exclusion, not the layout. The send button is
+    // the standing example: it is disabled whenever there is nothing to send, which on a
+    // fresh load is always. The rectangle floor above still applies; the centre probe
+    // applies once the control is enabled, which the live pass exercises.
+    if (!element.hasAttribute("disabled")) {
+      const centre = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (centre === null || !element.contains(centre)) {
+        undersized.push(`${described(element)} is covered at its centre by ${centre?.tagName ?? "nothing"}`);
+      }
     }
   }
 
@@ -280,7 +288,7 @@ const AUDIT = (): LayoutAudit => {
     verticallyOverflowing: scrolling.scrollHeight > scrolling.clientHeight,
     offenders,
     panes,
-    switcher,
+    bottomNav,
     targets,
     undersized,
   };
@@ -352,9 +360,9 @@ function checkLayout(audit: LayoutAudit, label: string): void {
       : audit.undersized.join("; "),
   );
   expect(
-    `${label}: the pane switcher is on screen`,
-    audit.switcher.present && audit.switcher.displayed && audit.switcher.tabs.length === 2,
-    `${String(audit.switcher.tabs.length)} tabs, displayed=${String(audit.switcher.displayed)}`,
+    `${label}: the bottom navigation is on screen`,
+    audit.bottomNav.present && audit.bottomNav.displayed && audit.bottomNav.tabs.length === 4,
+    `${String(audit.bottomNav.tabs.length)} items, displayed=${String(audit.bottomNav.displayed)}`,
   );
   const shown = audit.panes.filter((pane) => pane.displayed);
   expect(
@@ -444,25 +452,25 @@ try {
   await openApp(page, ORIENTATIONS[0]);
 
   const bootStartedAt = Date.now();
-  // The boot control lives inside the debug popover, which starts closed on a phone: a person
-  // who wants to write a website did not come for the requirement rows. The run opens it the way
-  // a person would, then closes it again below, because the popover floats over the panes and one
-  // that stayed open would make the switcher underneath unclickable.
+  // The machine boots itself (src/ui/autoboot.ts starts one attempt per mount), and the
+  // workspace's one status indicator settles to the overall verdict when it is done.
+  // Boot *controls* live on System Status since the IA remediation moved them there (the
+  // one canonical diagnostics destination); the run boots the way a person on a phone
+  // actually does — it opens the workspace and waits — and measures the wait.
+  await page
+    .locator("[data-testid=workspace-status][data-state=ready]")
+    .waitFor({ timeout: BOOT_TIMEOUT_MS });
+  const bootMs = Date.now() - bootStartedAt;
+  expect("portrait: the guest booted to Ready", true, `${String(bootMs)} ms from open to Ready`);
+
+  // The debug popover open/close cycle is a layout check in its own right (below): the
+  // popover floats over the panes and one that stayed open would make the surface
+  // underneath unclickable. The run opens it the way a person would, then closes it.
   const diagnostics = page.locator("[data-testid=diagnostics-toggle]");
   if ((await diagnostics.count()) > 0 && (await diagnostics.getAttribute("aria-expanded")) !== "true") {
     await diagnostics.click();
     await page.waitForTimeout(250);
   }
-  // Autoboot has usually already started the machine by now (src/ui/autoboot.ts), which
-  // leaves the button disabled mid-boot; press it only when a press can do something.
-  const bootButton = page.locator("[data-testid=boot-button]");
-  if (await bootButton.isEnabled()) await bootButton.click();
-  await page
-    .locator("[data-testid=env-status]", { hasText: "Ready" })
-    .first()
-    .waitFor({ timeout: BOOT_TIMEOUT_MS });
-  const bootMs = Date.now() - bootStartedAt;
-  expect("portrait: the guest booted to Ready", true, `${String(bootMs)} ms from click to Ready`);
 
   // Closing it is a check in its own right: the sheet is absolutely positioned and must give the
   // panes back their height, not leave a collapsed column behind.
@@ -514,7 +522,7 @@ try {
   screenshots.push("docs/evidence/mobile-portrait.png (390 x 844, live portrait, preview stage selected)");
 
   // Chat -> preview switching, and back.
-  await page.locator("[data-testid=stage-tab-preview]").click();
+  await page.locator("[data-testid=nav-tab-preview]").click();
   await page.waitForTimeout(400);
   const switched = await paneVisibility(page);
   const stageAfterPreview = await page.locator("[data-stage]").first().getAttribute("data-stage");
@@ -524,7 +532,7 @@ try {
     `stage=${stageAfterPreview ?? "?"}, panes=${JSON.stringify(switched)}`,
   );
   const previewPressed = await page
-    .locator("[data-testid=stage-tab-preview]")
+    .locator("[data-testid=nav-tab-preview]")
     .getAttribute("aria-pressed");
   expect("portrait: the Preview tab reports itself pressed", previewPressed === "true");
   checkLayout(await audit(page), "portrait live, preview stage");
@@ -545,7 +553,7 @@ try {
   screenshots.push("docs/evidence/mobile-landscape.png (844 x 390, live landscape, preview stage selected)");
 
   // ... and back to the agent, still in landscape.
-  await page.locator("[data-testid=stage-tab-agent]").click();
+  await page.locator("[data-testid=nav-tab-agent]").click();
   await page.waitForTimeout(400);
   const backToAgent = await paneVisibility(page);
   expect(

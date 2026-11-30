@@ -264,40 +264,68 @@
 }
 
 /*
- * One pane at a time on a phone.
+ * One primary surface at a time on a phone.
  *
- * Below the laptop breakpoint (Tailwind's `lg`, 1024 px) the two panes stop being columns and
- * become stages: the switcher's `data-stage` decides which of them is on screen. Keyed on an
- * attribute rather than a React conditional for three reasons — both panes stay mounted (a reply
- * keeps streaming while the preview is being read), the rule applies before hydration, and a
- * browser that does not understand the query at all falls back to the stacked layout the markup
- * describes, which is usable rather than blank.
+ * Below the laptop breakpoint (Tailwind's `lg`, 1024 px) the workspace's panes stop being
+ * columns and become stages: the navigation's `data-stage` decides which of them is on
+ * screen. Keyed on an attribute rather than a React conditional for three reasons — all
+ * panes stay mounted (a reply keeps streaming while the preview is being read), the rule
+ * applies before hydration, and a browser that does not understand the query at all falls
+ * back to the stacked layout the markup describes, which is usable rather than blank.
  *
- * `>` from `[data-stage]` reaches only the panes, never a nested element that happens to carry a
- * `data-pane` in some future component.
+ * The v0.4 stage set: agent, preview, files, terminal, tools. Each stage names the pane
+ * it shows; every rule below is an allow-list entry, so adding a pane cannot silently
+ * leak into a stage that never asked for it.
+ *
+ * `>` from `[data-stage]` reaches only the panes, never a nested element that happens to
+ * carry a `data-pane` in some future component.
  */
 @media (max-width: 1023.98px) {
-  [data-stage="agent"] > [data-pane]:not([data-pane="agent"]),
-  [data-stage="preview"] > [data-pane]:not([data-pane="preview"]) {
+  [data-stage="agent"] > [data-pane="preview"],
+  [data-stage="agent"] > [data-pane="inspector"],
+  [data-stage="agent"] > [data-pane="bottom"],
+  [data-stage="agent"] > [data-pane="tools-menu"],
+  [data-stage="preview"] > [data-pane]:not([data-pane="preview"]),
+  [data-stage="files"] > [data-pane]:not([data-pane="inspector"]),
+  [data-stage="terminal"] > [data-pane]:not([data-pane="agent"]),
+  [data-stage="tools"][data-tools-view="menu"] > [data-pane]:not([data-pane="tools-menu"]),
+  [data-stage="tools"][data-tools-view="inspector"] > [data-pane]:not([data-pane="inspector"]),
+  [data-stage="tools"][data-tools-view="build"] > [data-pane]:not([data-pane="bottom"]) {
     display: none;
   }
 
   /*
-   * The Tools stage: the phone's answer to "where are my files?".
-   *
-   * Files, changes and build output were desktop-only columns, which locked a phone out of
-   * half the workspace's real functionality. On the tools stage the inspector column and the
-   * build panel are shown, stacked; they were mounted all along, so no state is rebuilt and
-   * no file tree re-walks. The terminal keeps its home in the Agent pane (moving a live pty
-   * between DOM parents would tear the session down), and System Status is reached from the
-   * workspace's status chip — the same entries the desktop uses.
-   *
-   * These rules are unlayered, like the stage rules above, so they outrank the Tailwind
-   * `hidden`/`lg:` utilities on the panes without specificity arithmetic.
+   * ...and the panes the files and tools stages promise are shown back *explicitly*.
+   * The base rule below hides the inspector and the build panel on a phone — they are
+   * desktop columns — so a stage that names one must re-show it, or the stage keeps its
+   * promise and the pane never appears (the empty Files screen this fix was written for).
+   * Unlayered, like every rule here, so it outranks the `hidden` utility on the section.
    */
-  [data-stage="tools"] > [data-pane="inspector"],
-  [data-stage="tools"] > [data-pane="bottom"] {
+  [data-stage="files"] > [data-pane="inspector"],
+  [data-stage="tools"][data-tools-view="inspector"] > [data-pane="inspector"],
+  [data-stage="tools"][data-tools-view="build"] > [data-pane="bottom"] {
     display: flex;
+  }
+
+  /*
+   * The agent pane's two regions. The terminal cannot move between DOM parents (a live
+   * pty tears down when it does), so the phone's focused stages are the stylesheet's
+   * work: the agent stage shows the conversation at full height, the terminal stage
+   * shows the terminal at full height, and a laptop sees both — stacked, as it always
+   * has — because these rules exist only below the breakpoint.
+   */
+  [data-stage="agent"] [data-region="terminal"],
+  [data-stage="terminal"] [data-region="chat"] {
+    display: none;
+  }
+
+  /*
+   * The terminal stage is a working surface, not a peek: the padding that made the
+   * terminal a polite half-height guest of the agent pane is spent on rows of output
+   * instead, and the pane's own chrome (tabs, key rows) keeps its inset.
+   */
+  [data-stage="terminal"] [data-region="terminal"] {
+    padding: 0.25rem;
   }
 }
 
@@ -404,14 +432,34 @@
   }
 
   /*
-   * Toasts stay at the top (the user's standing request), but on a phone the surface
-   * switcher is the top chrome, and a toast parked over it is a message the user cannot
-   * dismiss covering the one control that navigates the app (UI PRD §15.3's touch-target
-   * rule). The stack drops just below the switcher strip, over the pane content —
-   * transient news, transiently covering news-adjacent space, never the navigation.
+   * Toasts stay at the top (the user's standing request), but on a phone the top chrome
+   * is two bars deep — the app's surface switcher, then the workspace's own header with
+   * its menu, project and status controls — and a toast parked over either is a message
+   * the user cannot dismiss covering the controls that navigate the app. The stack drops
+   * below both, over the pane content: transient news, transiently covering news-adjacent
+   * space, never the navigation. The safe area is spent here rather than on a hardcoded
+   * notch, because the two bars move and the notch does not.
    */
   [data-testid="toast-host"] {
-    top: 3.5rem;
+    top: calc(var(--safe-top) + 5.75rem);
+  }
+}
+
+/*
+ * The desktop split, measured against the room the columns actually leave.
+ *
+ * The agent pane's basis is a percentage of `main` — correct when the workspace is two
+ * panes and a separator, wrong once the inspector column joins: at 1024 px a 50 % basis
+ * plus a 19rem column leaves the preview a strip roughly 150 px wide, which is how a
+ * "responsive" layout says it did not think about intermediate widths. So when the
+ * inspector is open the basis is recomputed as the same *share* of the room the
+ * inspector and separators leave — 50 % of the agent+preview region, not of everything.
+ * The drag arithmetic (`split.ts`) and the separator's `aria-valuenow` are unchanged:
+ * the handle still means "share of the two-pane region", which is what the user moves.
+ */
+@media (min-width: 1024px) {
+  [data-inspector-open="true"] > [data-pane="agent"] {
+    flex-basis: calc((100% - 19rem - 0.5rem) * var(--agent-share, 0.5));
   }
 }
 

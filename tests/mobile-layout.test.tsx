@@ -21,7 +21,6 @@ import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { summarizeDistro } from "../src/env/distro";
 import { INITIAL_ENVIRONMENT, statusLabel } from "../src/env/status";
 import { evaluateSupport } from "../src/env/support";
 import type { LlmSettings } from "../src/llm/settings";
@@ -29,7 +28,7 @@ import { ChatPanel } from "../src/ui/chat-panel";
 import { Dashboard } from "../src/ui/dashboard";
 import { EnvironmentPanel } from "../src/ui/environment-panel";
 import { initialChat } from "../src/ui/chat";
-import { StageSwitcher } from "../src/ui/stage-switcher";
+import { WorkspaceBottomNav } from "../src/ui/workspace-nav";
 import { StatusFacts } from "../src/ui/status-bar-view";
 import type { HandsetFacts } from "../src/ui/mobile";
 import { TOUCH_TARGET_BLOCK, TOUCH_TARGET_ICON, TOUCH_TARGET_MIN_PX } from "../src/ui/touch";
@@ -46,9 +45,8 @@ const supported = evaluateSupport({
 });
 const noJspi = evaluateSupport({ crossOriginIsolated: true, jspi: false, sharedArrayBuffer: true });
 
-const distro = summarizeDistro([], null);
-
 const settings: LlmSettings = { provider: "demo", model: "demo", apiKey: "" };
+void settings;
 
 /** A complete, valid status input: the bar derives six segments from it and one of them has to
  *  be able to fail, so the shape is the real one rather than a placeholder. */
@@ -61,15 +59,12 @@ const STATUS_INPUT = {
   terminal: NO_TERMINAL,
 } as const;
 
-function dashboard(overrides: { stage?: "agent" | "preview"; preview?: boolean } = {}): string {
+function dashboard(overrides: { stage?: "agent" | "preview"; preview?: boolean; previewReady?: boolean } = {}): string {
   return renderToStaticMarkup(
     <Dashboard
       version="9.9.9"
       support={supported}
       environment={INITIAL_ENVIRONMENT}
-      distro={distro}
-      statusFacts={<StatusFacts input={STATUS_INPUT} />}
-      settings={<div data-testid="settings-slot" />}
       chat={
         <ChatPanel
           state={initialChat()}
@@ -79,13 +74,14 @@ function dashboard(overrides: { stage?: "agent" | "preview"; preview?: boolean }
         />
       }
       {...(overrides.preview === true ? { preview: <div data-testid="preview-slot" /> } : {})}
+      {...(overrides.previewReady === undefined ? {} : { previewReady: overrides.previewReady })}
       {...(overrides.stage === undefined ? {} : { initialStage: overrides.stage })}
     />,
   );
 }
 
-describe("the phone opens on one pane, with a switcher above it", () => {
-  it("renders both panes and marks which stage is showing", () => {
+describe("the phone opens on one surface, with a bottom bar to switch it", () => {
+  it("renders the panes and marks which stage is showing", () => {
     const html = dashboard();
 
     expect(html).toContain('data-testid="main-panes"');
@@ -96,9 +92,9 @@ describe("the phone opens on one pane, with a switcher above it", () => {
     expect(html).toContain('id="preview-pane"');
   });
 
-  it("keeps the other pane mounted, so a run keeps streaming while the preview is read", () => {
-    // The CSS hides it; React does not unmount it. A conditional render would throw away the
-    // chat's scroll position, the terminal's shell and any reply still arriving.
+  it("keeps the other panes mounted, so a run keeps streaming while the preview is read", () => {
+    // The CSS hides them; React does not unmount them. A conditional render would throw
+    // away the chat's scroll position, the terminal's shell and any reply still arriving.
     expect(dashboard({ stage: "preview" })).toContain('data-testid="agent-pane"');
     expect(dashboard({ stage: "agent", preview: true })).toContain('data-testid="preview-slot"');
     expect(dashboard({ stage: "preview", preview: true })).toContain('data-testid="preview-slot"');
@@ -109,50 +105,50 @@ describe("the phone opens on one pane, with a switcher above it", () => {
     expect(dashboard({ stage: "agent" })).toContain('data-stage="agent"');
   });
 
-  it("offers three pressed buttons that control the panes, tools included", () => {
+  it("offers four pressed items in a bottom nav that control the panes", () => {
     const html = dashboard();
 
-    expect(html).toContain('data-testid="stage-switcher"');
-    expect(html).toContain('role="group"');
-    expect(html).toContain('aria-label="Which pane to show"');
-    expect(html).toContain('data-testid="stage-tab-agent"');
-    expect(html).toContain('data-testid="stage-tab-preview"');
-    expect(html).toContain('data-testid="stage-tab-tools"');
+    expect(html).toContain('data-testid="workspace-bottom-nav"');
+    expect(html).toContain('aria-label="Workspace sections"');
+    expect(html).toContain('data-testid="nav-tab-agent"');
+    expect(html).toContain('data-testid="nav-tab-preview"');
+    expect(html).toContain('data-testid="nav-tab-files"');
+    expect(html).toContain('data-testid="nav-tab-tools"');
     // Pressed and unpressed, announced, pointing at a real element.
-    expect(html).toMatch(/data-testid="stage-tab-agent"[^>]*aria-pressed="true"/);
-    expect(html).toMatch(/data-testid="stage-tab-preview"[^>]*aria-pressed="false"/);
-    expect(html).toMatch(/data-testid="stage-tab-tools"[^>]*aria-pressed="false"/);
+    expect(html).toMatch(/data-testid="nav-tab-agent"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-testid="nav-tab-preview"[^>]*aria-pressed="false"/);
     expect(html).toContain('aria-controls="agent-pane"');
     expect(html).toContain('aria-controls="preview-pane"');
+    expect(html).toContain('aria-controls="inspector-pane"');
     // The stage is visible in the markup, not only in the stylesheet.
     expect(html).toContain('data-selected="true"');
   });
 
-  it("swaps which button is pressed when the stage changes", () => {
+  it("swaps which item is pressed when the stage changes", () => {
     const html = dashboard({ stage: "preview" });
 
-    expect(html).toMatch(/data-testid="stage-tab-preview"[^>]*aria-pressed="true"/);
-    expect(html).toMatch(/data-testid="stage-tab-agent"[^>]*aria-pressed="false"/);
+    expect(html).toMatch(/data-testid="nav-tab-preview"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/data-testid="nav-tab-agent"[^>]*aria-pressed="false"/);
   });
 
-  it("hands the tabs a 44 px target and hides itself from the laptop layout", () => {
+  it("puts the bar at the bottom of the shell, out of the desktop layout", () => {
     const html = renderToStaticMarkup(
-      <StageSwitcher stage="agent" onChange={() => undefined} />,
+      <WorkspaceBottomNav stage="agent" onChange={() => undefined} />,
     );
 
     expect(html).toContain("lg:hidden");
-    // `max-lg:min-h-11` on every button — agent, preview and tools: the block target
-    // constant, not a copy of it.
-    expect(html.split(TOUCH_TARGET_BLOCK).length - 1).toBe(3);
-    expect(TOUCH_TARGET_BLOCK).toBe("max-lg:min-h-9 tap-target");
+    // Each item paints at 48 px (3rem): a thumb's row, taller than the 44 px floor.
+    expect(html.split("min-h-[3rem]").length - 1).toBe(4);
+    // The home indicator's inset is spent inside the bar, not under it.
+    expect(html).toContain("pb-[max(0.25rem,var(--safe-bottom))]");
   });
 
-  it("advertises a published build on the Preview tab without jumping panes", () => {
+  it("advertises a published build on the Preview item without jumping panes", () => {
     const quiet = dashboard();
-    expect(quiet).not.toContain('data-testid="stage-preview-ready"');
+    expect(quiet).not.toContain('data-testid="nav-preview-ready"');
 
-    const ready = dashboard({ preview: true });
-    expect(ready).toContain('data-testid="stage-preview-ready"');
+    const ready = dashboard({ previewReady: true });
+    expect(ready).toContain('data-testid="nav-preview-ready"');
     expect(ready).toContain('aria-label="A build is published and ready to look at"');
     // Still on the agent stage: the dot exists so the app does *not* move under the user.
     expect(ready).toContain('data-stage="agent"');
@@ -161,35 +157,82 @@ describe("the phone opens on one pane, with a switcher above it", () => {
   it("drops the duplicate pane headings on a phone, keeping them for a screen reader", () => {
     const html = dashboard();
 
-    // The switcher already names the visible pane; the `<h2>` returns at `lg`.
+    // The bottom bar already names the visible surface; the `<h2>` returns at `lg`.
     expect(html).toMatch(/id="agent-heading"[^>]*class="[^"]*hidden[^"]*lg:block/);
     expect(html).toMatch(/id="preview-heading"[^>]*class="[^"]*hidden[^"]*lg:block/);
     // `aria-labelledby` may point at hidden content, so the pane keeps its name.
     expect(html).toContain('aria-labelledby="agent-heading"');
     expect(html).toContain('aria-labelledby="preview-heading"');
   });
+
+  it("keeps the conversation and the terminal in one parent, named for the stylesheet", () => {
+    const html = renderToStaticMarkup(
+      <Dashboard
+        version="9.9.9"
+        support={supported}
+        environment={INITIAL_ENVIRONMENT}
+        chat={<div data-testid="chat-slot" />}
+        terminal={<div data-testid="terminal-slot" />}
+      />,
+    );
+
+    // The terminal cannot move between DOM parents (a live pty tears down); the phone's
+    // focused stages hide one region instead.
+    expect(html).toContain('data-region="chat"');
+    expect(html).toContain('data-region="terminal"');
+    expect(html).toContain('data-testid="terminal-slot"');
+  });
+
+  it("carries the mobile chrome: hamburger, project selector and overflow", () => {
+    const html = dashboard();
+
+    expect(html).toContain('data-testid="workspace-menu-toggle"');
+    expect(html).toContain('data-testid="project-selector"');
+    expect(html).toContain('data-testid="workspace-overflow-toggle"');
+  });
+
+  it("renders the Tools screen the fourth bar slot opens", () => {
+    const html = dashboard();
+
+    expect(html).toContain('data-testid="tools-menu-pane"');
+    expect(html).toContain('data-testid="tools-terminal"');
+    expect(html).toContain('data-testid="tools-changes"');
+    expect(html).toContain('data-testid="tools-build"');
+    expect(html).toContain('data-testid="tools-status"');
+  });
 });
 
 describe("the stylesheet that does the hiding", () => {
-  it("hides the pane the stage is not showing, below the laptop breakpoint only", () => {
+  it("hides the panes the stage is not showing, below the laptop breakpoint only", () => {
     expect(globals).toContain("@media (max-width: 1023.98px)");
-    expect(globals).toContain('[data-stage="agent"] > [data-pane]:not([data-pane="agent"])');
+    // Allow-list entries: each stage names the pane it shows, and the rest go away.
     expect(globals).toContain('[data-stage="preview"] > [data-pane]:not([data-pane="preview"])');
+    expect(globals).toContain('[data-stage="files"] > [data-pane]:not([data-pane="inspector"])');
+    expect(globals).toContain('[data-stage="terminal"] > [data-pane]:not([data-pane="agent"])');
+    expect(globals).toContain('[data-stage="tools"][data-tools-view="menu"]');
     expect(globals).toContain("display: none");
+  });
+
+  it("keeps the terminal in its parent and hides only the region the stage is not showing", () => {
+    // The pty rule: the element never moves between DOM parents.
+    expect(globals).toContain('[data-stage="agent"] [data-region="terminal"]');
+    expect(globals).toContain('[data-stage="terminal"] [data-region="chat"]');
   });
 
   it("publishes the safe-area insets as tokens, with a 0px fallback", () => {
     for (const edge of ["top", "bottom", "left", "right"]) {
       expect(globals).toContain(`--safe-${edge}: env(safe-area-inset-${edge}, 0px);`);
     }
-    // The shell actually spends them, at the two edges that matter: the header keeps the notch
-    // clear at the top, and the shell's own bottom padding keeps the last pane off the home
-    // indicator now that the footer band is gone (its sentence lives in the debug popover). Both
-    // were tightened from 0.5rem to 0.35rem — the padding was spending a status row's worth of
-    // height on nothing, which a 360 x 640 phone notices.
+    // The shell actually spends them at the three edges that matter: the workspace header
+    // keeps the notch clear at the top, the app's surface switcher spends the notch on its
+    // own strip, and the bottom navigation spends the home indicator's inset inside itself
+    // (so a bar row never sits under it).
     const shell = readFileSync(resolve(root, "src/ui/dashboard.tsx"), "utf8");
     expect(shell).toContain("pt-[max(0.35rem,var(--safe-top))]");
-    expect(shell).toContain("pb-[max(0.35rem,var(--safe-bottom))]");
+    const switcher = readFileSync(resolve(root, "src/ui/app-shell.tsx"), "utf8");
+    expect(switcher).toContain("pt-[max(0.35rem,var(--safe-top))]");
+    const nav = readFileSync(resolve(root, "src/ui/workspace-nav.tsx"), "utf8");
+    expect(nav).toContain("pb-[max(0.25rem,var(--safe-bottom))]");
   });
 
   it("stops iOS inflating text and stops the page rubber-banding under the VM", () => {

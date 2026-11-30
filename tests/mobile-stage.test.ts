@@ -23,6 +23,7 @@ import {
   DEFAULT_STAGE,
   PANE_STAGES,
   STAGE_LABEL,
+  WORKSPACE_NAV_STAGES,
   isPaneStage,
   needsStageSwitch,
   stageFromSearch,
@@ -61,15 +62,26 @@ function facts(overrides: Partial<HandsetFacts> = {}): HandsetFacts {
 }
 
 describe("the pane stages", () => {
-  it("names three panes — agent, preview and the tools stage — agent first", () => {
-    expect(PANE_STAGES).toEqual(["agent", "preview", "tools"]);
+  it("names five stages — the four primary destinations plus the terminal — and the bar's four, in thumb order", () => {
+    expect(PANE_STAGES).toEqual(["agent", "preview", "files", "terminal", "tools"]);
+    // The bottom bar carries the four a thumb switches between; the terminal is a full
+    // stage the Tools screen and the drawer open.
+    expect(WORKSPACE_NAV_STAGES).toEqual(["agent", "preview", "files", "tools"]);
     expect(DEFAULT_STAGE).toBe("agent");
-    expect(STAGE_LABEL).toEqual({ agent: "Agent", preview: "Preview", tools: "Tools" });
+    expect(STAGE_LABEL).toEqual({
+      agent: "Agent",
+      preview: "Preview",
+      files: "Files",
+      terminal: "Terminal",
+      tools: "Tools",
+    });
   });
 
   it("only accepts its own names", () => {
     expect(isPaneStage("preview")).toBe(true);
     expect(isPaneStage("agent")).toBe(true);
+    expect(isPaneStage("files")).toBe(true);
+    expect(isPaneStage("terminal")).toBe(true);
     expect(isPaneStage("tools")).toBe(true);
     for (const value of ["Preview", "pane", "", null, undefined, 1]) {
       expect(isPaneStage(value)).toBe(false);
@@ -81,6 +93,8 @@ describe("the pane stages", () => {
     expect(stageFromSearch("pane=preview&x=1")).toBe("preview");
     expect(stageFromSearch("?pane=agent")).toBe("agent");
     expect(stageFromSearch("?pane=tools")).toBe("tools");
+    expect(stageFromSearch("?pane=files")).toBe("files");
+    expect(stageFromSearch("?pane=terminal")).toBe("terminal");
     // A URL is user input: a typo shows the app, not a blank pane.
     expect(stageFromSearch("?pane=termnial")).toBe("agent");
     expect(stageFromSearch("")).toBe("agent");

@@ -368,8 +368,10 @@ async function main(): Promise<void> {
           .getAttribute("type")) === "password",
       "seeded demo pressed, key field type=password",
     );
-    // Back to the workspace for the rest of the run.
-    await page.locator("[data-testid=surface-tab-workspace]").click();
+    // Back to the workspace for the rest of the run. At this run's 1440 px the phone's
+    // surface switcher is `lg:hidden`; the desktop affordance for the same navigation is
+    // the sidebar's row.
+    await page.locator("[data-testid=sidebar-nav-workspace]").click();
     await page.locator("[data-testid=app-shell]").waitFor({ timeout: 10_000 });
     expect(
       "the split pane has a separator with bounds",
@@ -379,21 +381,17 @@ async function main(): Promise<void> {
         .getAttribute("data-basis")) ?? "?"} %`,
     );
     // ---------------------------------------------------------------- boot
-    // The machine's controls live on the System Status surface (their one home under the
-    // IA remediation). The shell boots itself on mount (src/ui/autoboot.ts), so by the
-    // time the early checks have run the boot button is usually mid-boot and disabled — a
-    // click would wait on it forever. The guest has already said Ready by now in the
-    // common path (the chat checks below need it); this block only presses the button
-    // when autoboot could not start and a human would have to.
-    const bootButton = page.locator("[data-testid=boot-button]");
+    // The machine boots itself on mount (src/ui/autoboot.ts), and the workspace's one
+    // status indicator settles to the overall verdict when it is done. The boot *badge*
+    // also exists on the System Status surface, but that pane is mounted-hidden on the
+    // workspace surface — a bare `[data-testid=env-status]` locator resolves to it first
+    // and waits on pixels that will never show. The chip is the visible fact.
     const bootStartedAt = Date.now();
-    if (await bootButton.isEnabled()) await bootButton.click();
     await page
-      .locator("[data-testid=env-status]", { hasText: "Ready" })
-      .first()
+      .locator("[data-testid=workspace-status][data-state=ready]")
       .waitFor({ timeout: BOOT_TIMEOUT_MS });
     const bootMs = Date.now() - bootStartedAt;
-    expect("the guest booted to Ready", true, `${String(bootMs)} ms from click to Ready`);
+    expect("the guest booted to Ready", true, `${String(bootMs)} ms from open to Ready`);
 
     // ------------------------------------------------- prompt -> tool activity
     const prompt = "Write the demo site into dist/ so the preview has something to publish.";
@@ -695,7 +693,7 @@ async function main(): Promise<void> {
       statusSegments.some((segment) => segment.startsWith("status-build=") && /build/i.test(segment)),
       statusSegments.find((segment) => segment.startsWith("status-build=")) ?? "(no build segment)",
     );
-    await page.locator("[data-testid=surface-tab-workspace]").click();
+    await page.locator("[data-testid=sidebar-nav-workspace]").click();
     await page.locator("[data-testid=app-shell]").waitFor({ timeout: 10_000 });
 
     await page.screenshot({ path: screenshotPath, fullPage: false });

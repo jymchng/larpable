@@ -4,6 +4,58 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — Workspace overhaul: mobile-first navigation and interaction model
+
+The workspace rebuilt as a place rather than two desktop panes that shrink. The
+design brief named jug.ag as the reference; the site could not be inspected from this
+environment (DNS, converter, archive all fail — see `docs/workspace-overhaul-notes.md`),
+so the design grounds itself in the brief's principles and the v0.3 design language.
+Full record: `docs/workspace-overhaul-report.md`.
+
+### Added
+- **Bottom navigation** (`src/ui/workspace-nav.tsx`): Agent · Preview · Files · Tools in
+  the thumb zone, 48 px rows, pressed-button semantics with `aria-controls`, the
+  preview-ready dot, the safe area spent inside the bar.
+- **Workspace drawer** (`src/ui/workspace-drawer.tsx`): the hamburger's full map —
+  workspace destinations, project context, app destinations, theme.
+- **Bottom-sheet primitive** (`src/ui/components/sheet.tsx`): modal dialog semantics,
+  focus management, Escape / backdrop / close-button dismissal, safe areas, portal past
+  the shell's clipping. One implementation for the drawer, the overflow sheet and the
+  project sheet.
+- **Tools launcher screen** (`src/ui/tools-menu.tsx`): named, described rows with their
+  facts — change count, build verdict word, health dot — opening the same mounted panes.
+- **Project selector** (`src/ui/project-selector.tsx`): the header names the current
+  project and switches without leaving the workspace; popover at tablet widths and up,
+  bottom sheet below; CRUD stays on Projects.
+- **Overflow sheet**: Settings · Reload preview · Switch appearance — the utilities a
+  compact mobile header cannot carry, and only when they can act.
+- **Terminal and Files stages**: `?pane=files` / `?pane=terminal`; the terminal stage
+  shows the shell full height without moving it in the DOM (the live pty survives).
+- **Visual QA harness** (`scripts/workspace-overhaul-visualqa.ts`, `bun run
+  evidence:workspace-overhaul`): the nine viewport classes the brief names, interaction
+  states included, screenshots + layout audit into `artifacts/workspace-overhaul/`.
+
+### Changed
+- The phone's stage switcher (top strip) is replaced by the bottom bar; the stage
+  vocabulary is now `agent | preview | files | terminal | tools` (`src/ui/stage.ts`).
+- The workspace header is a compact top app bar on a phone (hamburger · project · status
+  · diagnostics · ellipsis) and keeps the desktop composition at `lg` and up.
+- The agent pane carries named regions (`data-region="chat"` / `data-region="terminal"`):
+  on a phone each stage shows one at full height; on a laptop both show, as before.
+- The desktop split measures the agent pane against the room the columns leave when the
+  inspector is open (no more 150 px preview strip at 1024 px).
+- The settled status chip carries the touch floor (`max-lg:min-h-9 max-lg:px-3.5` +
+  `tap-target`); the app switcher strip spends the notch's inset; toasts drop below both
+  mobile bars.
+
+### Fixed
+- `acceptance:mobile` / `acceptance:ui` updated for the IA remediation's canonical
+  destinations (boot facts live on System Status; desktop navigation is the sidebar at
+  1440 px) and for the disabled-control centre probe — three latent failures the
+  remediation left behind.
+- The Tools/Files stages re-show their panes explicitly; the files stage no longer opens
+  to an empty pane.
+
 ## [0.3.0] — Complete product UI/UX overhaul (Scrolltide design language)
 
 The full product overhaul documented in `prds/03-scrolltide-overhaul-prd.md` and

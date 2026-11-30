@@ -1,0 +1,215 @@
+/**
+ * The workspace's navigation drawer — what the hamburger opens.
+ *
+ * The bottom bar carries the four destinations a thumb switches between; the drawer
+ * carries the *complete* map, because its job is orientation, not switching speed. It
+ * answers "where can I go from here?" in one surface: the workspace destinations (with
+ * the secondary ones the bar routes through Tools named directly), the project the
+ * workspace is working on, and the app-level places a session touches (a new project,
+ * the Projects directory, System Status, Settings, the theme).
+ *
+ * Deliberate boundaries:
+ *
+ * - **No duplication without a reason.** The bar's four appear here too — the drawer is
+ *   the map, and a map that omits the main roads is a trap — but each is *the same
+ *   destination doing the same thing* through the same `setStage` verb, not a second
+ *   navigation system. App destinations that already have a home (the surface switcher's
+ *   Home and Settings tabs) are not repeated; what the drawer adds is the project
+ *   context and the workspace's secondary tools, which no other mobile surface lists.
+ * - **Rows, not cards.** The drawer is a menu; hairline groups and spacing do the
+ *   structuring, and nothing inside it needs a border of its own.
+ * - **It closes on use.** Navigating from the drawer closes it — a drawer that stays
+ *   open after a tap makes the user dismiss it twice to see where they arrived.
+ * - **44 px rows.** Every row is a touch destination on the device class that opens
+ *   drawers; the row height is the floor, not the exception.
+ *
+ * Presentation is `Sheet` with `side="start"`: one focus, escape and backdrop
+ * implementation for both the drawer and the bottom sheets, so the two can never drift.
+ */
+
+import { Activity, Hammer, ListChecks, Plus, Sun, Moon, FolderKanban, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Sheet } from "@/ui/components/sheet";
+import { STAGE_ICON } from "@/ui/workspace-nav";
+import { STAGE_LABEL, WORKSPACE_NAV_STAGES, type PaneStage } from "@/ui/stage";
+import { cn } from "@/lib/utils";
+
+export interface WorkspaceDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  /** The hamburger's wrapper, so focus returns to it when the drawer closes. */
+  anchorRef?: React.RefObject<HTMLElement | null>;
+  stage: PaneStage;
+  /** What the Tools stage is showing, so Changes/Build rows can read as "where I am". */
+  toolsView: "menu" | "inspector" | "build";
+  onStage: (stage: PaneStage) => void;
+  /** Show the change explorer (Tools stage, inspector view, Changes tab). */
+  onOpenChanges: () => void;
+  /** Show the build output (Tools stage, build view). */
+  onOpenBuild: () => void;
+  onOpenStatus: () => void;
+  onOpenSettings: () => void;
+  onNewProject: () => void;
+  onOpenProjects: () => void;
+  /** The project the workspace is working on, or null before one is open. */
+  activeProjectName: string | null;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  version: string;
+}
+
+export function WorkspaceDrawer({
+  open,
+  onClose,
+  anchorRef,
+  stage,
+  toolsView,
+  onStage,
+  onOpenChanges,
+  onOpenBuild,
+  onOpenStatus,
+  onOpenSettings,
+  onNewProject,
+  onOpenProjects,
+  activeProjectName,
+  theme,
+  onToggleTheme,
+  version,
+}: WorkspaceDrawerProps): ReactNode {
+  return (
+    <Sheet title="Workspace menu" open={open} onClose={onClose} anchorRef={anchorRef} side="start">
+      <DrawerGroup label="Workspace">
+        {WORKSPACE_NAV_STAGES.map((item) => (
+          <DrawerRow
+            key={item}
+            icon={STAGE_ICON[item]}
+            label={STAGE_LABEL[item]}
+            active={stage === item}
+            onClick={() => {
+              onStage(item);
+              onClose();
+            }}
+            testId={`drawer-stage-${item}`}
+          />
+        ))}
+        <DrawerRow
+          icon={STAGE_ICON.terminal}
+          label={STAGE_LABEL.terminal}
+          active={stage === "terminal"}
+          onClick={() => {
+            onStage("terminal");
+            onClose();
+          }}
+          testId="drawer-stage-terminal"
+        />
+        <DrawerRow
+          icon={ListChecks}
+          label="Changes"
+          hint="Files the agent created, edited or deleted"
+          active={stage === "tools" && toolsView === "inspector"}
+          onClick={() => {
+            onOpenChanges();
+            onClose();
+          }}
+          testId="drawer-open-changes"
+        />
+        <DrawerRow
+          icon={Hammer}
+          label="Build output"
+          hint="Status, history and the log of the last build"
+          active={stage === "tools" && toolsView === "build"}
+          onClick={() => {
+            onOpenBuild();
+            onClose();
+          }}
+          testId="drawer-open-build"
+        />
+      </DrawerGroup>
+
+      <DrawerGroup label="Project">
+        <div data-testid="drawer-project" className="px-2 py-1">
+          <p className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+            Current
+          </p>
+          <p className="truncate font-mono text-[12.5px]" title={activeProjectName ?? undefined}>
+            {activeProjectName ?? "No project open"}
+          </p>
+        </div>
+        <DrawerRow icon={Plus} label="New project" onClick={compose(onClose, onNewProject)} testId="drawer-new-project" />
+        <DrawerRow
+          icon={FolderKanban}
+          label="All projects"
+          onClick={compose(onClose, onOpenProjects)}
+          testId="drawer-open-projects"
+        />
+      </DrawerGroup>
+
+      <DrawerGroup label="App">
+        <DrawerRow icon={Activity} label="System Status" onClick={compose(onClose, onOpenStatus)} testId="drawer-open-status" />
+        <DrawerRow icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onClick={onToggleTheme} testId="drawer-toggle-theme" />
+        <DrawerRow icon={STAGE_ICON.tools} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
+      </DrawerGroup>
+
+      <p className="text-muted-foreground mt-2 px-2 pb-1 text-right font-mono text-[10px]">v{version}</p>
+    </Sheet>
+  );
+}
+
+/** Two verbs in one handler, in the order a navigation row needs them: close, then go. */
+function compose(onClose: () => void, go: () => void): () => void {
+  return () => {
+    onClose();
+    go();
+  };
+}
+
+/** A hairline-separated group with a mono caption — the drawer's whole grammar. */
+function DrawerGroup({ label, children }: { label: string; children: ReactNode }): ReactNode {
+  return (
+    <section className="border-b py-1.5 last:border-b-0">
+      <p className="text-muted-foreground px-2 pb-0.5 text-[10px] font-semibold tracking-[0.1em] uppercase">
+        {label}
+      </p>
+      <ul>{children}</ul>
+    </section>
+  );
+}
+
+function DrawerRow({
+  icon: Icon,
+  label,
+  hint,
+  active = false,
+  onClick,
+  testId,
+}: {
+  icon: LucideIcon;
+  label: string;
+  hint?: string;
+  active?: boolean;
+  onClick: () => void;
+  testId: string;
+}): ReactNode {
+  return (
+    <li>
+      <button
+        type="button"
+        data-testid={testId}
+        data-selected={active ? "true" : "false"}
+        aria-pressed={active}
+        title={hint}
+        onClick={onClick}
+        className={cn(
+          "flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          active
+            ? "bg-accent text-foreground [&_svg]:text-primary"
+            : "text-foreground/85 hover:bg-accent/60 hover:text-foreground",
+        )}
+      >
+        <Icon aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 text-left">{label}</span>
+      </button>
+    </li>
+  );
+}

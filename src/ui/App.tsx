@@ -9,7 +9,7 @@ import { applySupportSimulation, detectSupport } from "@/env/support";
 import { AppShell } from "@/ui/app-shell";
 import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
-import { ChangeExplorer } from "@/ui/change-explorer";
+import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
 import { CommandPalette, type CommandDef } from "@/ui/command-palette";
 import { ToastHost } from "@/ui/components/toast";
@@ -40,7 +40,7 @@ import {
 import { PreviewPane } from "@/ui/preview-pane";
 import { SettingsPage } from "@/ui/settings-page";
 import { SystemStatusPage } from "@/ui/system-status";
-import { WorkspaceStatusIndicator } from "@/ui/workspace-status";
+import { WorkspaceStatusIndicator, healthDotTone } from "@/ui/workspace-status";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
 import type { TemplateDef } from "@/ui/templates";
@@ -598,6 +598,12 @@ export function App() {
   // visible — the phone's Tools stage shows them, and visibility never remounts them.
   // ---------------------------------------------------------------------------
   const preset = presetByKind(preferences.preset);
+  // The Tools screen's two readouts come from the same facts the panes render: the change
+  // count is the change explorer's own derivation, and the build word is the build status
+  // the status facts use. One derivation per fact, read by two surfaces — not a copy.
+  const workspaceChangesCount = deriveChanges(chat.state.entries).length;
+  const workspaceBuildLabel =
+    build.status.kind === "none" ? null : build.status.kind === "running" ? "building" : build.status.kind;
   const workspace = (
     <Dashboard
       version={__APP_VERSION__}
@@ -608,6 +614,28 @@ export function App() {
       onOpenStatus={navigateToStatus}
       onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
+      // The workspace as a place: project context, appearance, and the utilities the
+      // mobile header cannot carry. Every value is the same one the other surfaces read.
+      projects={sortedProjects}
+      activeProjectId={projects.state.active?.id ?? null}
+      activeProjectName={activeProjectName}
+      projectsBusy={projects.busy}
+      projectsUnavailable={!machineReady}
+      onOpenProject={openProjectFromList}
+      onNewProject={() => setSurface("landing")}
+      onOpenProjects={() => setSurface("projects")}
+      theme={preferences.theme}
+      onToggleTheme={() =>
+        updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
+      }
+      onReloadPreview={() => preview.refresh(lastSuccessful?.id)}
+      previewAvailable={preview.available}
+      previewReady={preview.phase.kind === "ready"}
+      onInspectorTab={(tab) => updatePreferences({ inspectorOpen: true, inspectorTab: tab })}
+      changesCount={workspaceChangesCount}
+      buildLabel={workspaceBuildLabel}
+      healthLabel={health.label}
+      healthTone={healthDotTone(health.kind)}
       inspectorButton={
         <IconButton
           testId="inspector-toggle"
