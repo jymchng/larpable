@@ -175,3 +175,12 @@ security boundary.
 ## License
 
 MIT.
+
+
+Composer browser geometry acceptance (portrait, short landscape, desktop):
+
+```sh
+bun run acceptance:composer
+```
+
+This layout-only Chromium check records screenshots and verifies that the prompt and Send action remain visible, non-overlapping, and within the agent pane. It overrides the safe-area custom property to a simulated 24 px bottom inset. Headless Chromium cannot prove native device `env(safe-area-inset-*)` behavior. The current composer has no overflow menu/actions; the report records that absence instead of asserting a non-existent control.

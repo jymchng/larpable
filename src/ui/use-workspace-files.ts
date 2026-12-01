@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExecutionEnvironment } from "@/env/execution";
 import { joinGuestPath, relativeToWorkspace } from "@/env/paths";
 import { buildFileTree, FILE_EXPLORER_IGNORED, FILE_TREE_MAX_NODES, type FlatEntry, type FileTreeNode } from "@/ui/files-tree";
+import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, renameWorkspacePath, uploadWorkspaceFiles, readWorkspaceDirectory, type WorkspaceFileSystem } from "@/ui/file-operations";
 
 /** One observed change between two listings, newest first in the control's list. */
 export interface FileChange {
@@ -59,6 +60,16 @@ export interface WorkspaceFilesControl {
   read: (path: string) => Promise<Uint8Array>;
   /** Guest-absolute workspace root, or null before boot. */
   workspaceRoot: string | null;
+  createFile(path: string, content?: string): Promise<void>;
+  createDirectory(path: string): Promise<void>;
+  renamePath(path: string, newName: string): Promise<string>;
+  deletePath(path: string): Promise<void>;
+  duplicatePath(path: string): Promise<string>;
+  copyPath(source: string, destination: string): Promise<void>;
+  movePath(source: string, destination: string): Promise<void>;
+  uploadFiles(directory: string, files: readonly { path: string; bytes: Uint8Array }[]): Promise<void>;
+  saveText(path: string, expectedText: string, content: string): Promise<void>;
+  readDirectory(path: string): Promise<{ path: string; bytes: Uint8Array }[]>;
 }
 
 /** How many observed changes the control keeps. The change explorer is a "what changed", not a log. */
@@ -201,6 +212,29 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
     [environment],
   );
 
+  const operationFs = useCallback((): WorkspaceFileSystem => {
+    if (environment === null) throw new Error(NO_WORKSPACE_REASON);
+    const guest = (path: string) => path === "" ? environment.workspacePath : joinGuestPath(environment.workspacePath, path);
+    return {
+      async listFiles(path) {
+        return (await environment.listFiles(guest(path))).map((entry) => {
+          const relative = relativeToWorkspace(environment.workspacePath, entry.path);
+          if (relative === entry.path && entry.path !== environment.workspacePath) throw new Error(`Environment returned a path outside the workspace: ${entry.path}`);
+          return { path: relative, kind: entry.kind === "symlink" ? "symlink" : entry.kind };
+        });
+      },
+      readFile: (path) => environment.readFile(guest(path)),
+      writeFile: (path, bytes) => environment.writeFile(guest(path), bytes),
+      createDirectory: (path) => environment.createDirectory(guest(path)),
+      removeFile: (path) => environment.removeFile(guest(path)),
+    };
+  }, [environment]);
+
+  const runOperation = useCallback(async (action: (fs: WorkspaceFileSystem) => Promise<void>) => {
+    try { await action(operationFs()); }
+    finally { refresh(); }
+  }, [operationFs, refresh]);
+
   return {
     entries,
     tree: buildFileTree(entries),
@@ -211,5 +245,19 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
     readText,
     read,
     workspaceRoot: environment?.workspacePath ?? null,
+    createFile: (path, content) => runOperation((fs) => createWorkspaceFile(fs, path, content)),
+    createDirectory: (path) => runOperation((fs) => createWorkspaceDirectory(fs, path)),
+    renamePath: async (path, newName) => { const fs = operationFs(); const renamed = await renameWorkspacePath(fs, path, newName); refresh(); return renamed; },
+    deletePath: (path) => runOperation((fs) => deleteWorkspacePath(fs, path)),
+    duplicatePath: async (path) => { const fs = operationFs(); const copy = await duplicateWorkspacePath(fs, path); refresh(); return copy; },
+    copyPath: (source, destination) => runOperation((fs) => copyWorkspacePath(fs, source, destination)),
+    movePath: (source, destination) => runOperation((fs) => moveWorkspacePath(fs, source, destination)),
+    uploadFiles: (directory, upload) => runOperation((fs) => uploadWorkspaceFiles(fs, directory, upload)),
+    saveText: (path, expectedText, content) => runOperation(async (fs) => {
+      const current = new TextDecoder("utf-8", { fatal: true }).decode(await fs.readFile(path));
+      if (current !== expectedText) throw new Error("This file changed outside the editor. Your draft is preserved; reload before saving.");
+      await fs.writeFile(path, new TextEncoder().encode(content));
+    }),
+    readDirectory: (path) => readWorkspaceDirectory(operationFs(), path),
   };
 }

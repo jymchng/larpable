@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { filterSlashCommands, matchSlashCommand, SLASH_COMMANDS } from "../src/ui/slash-commands";
+import { dispatchSlashCommand, filterSlashCommands, matchSlashCommand, SLASH_COMMANDS, type SlashCommandActions } from "../src/ui/slash-commands";
 
 describe("slash command registry", () => {
   it("includes the 20 requested command definitions with unique IDs", () => {
@@ -34,5 +34,24 @@ describe("slash command registry", () => {
     expect(matchSlashCommand("new-proj")).toBeUndefined();
     expect(matchSlashCommand("/new conversation")).toBeUndefined();
     expect(matchSlashCommand("/")).toBeUndefined();
+  });
+
+  it.each([
+    ["clear", "clear"], ["stop", "stop"], ["help", "help"], ["new", "new"],
+    ["model", "model"], ["tools", "tools"], ["status", "status"], ["settings", "settings"],
+    ["preview", "preview"], ["agent", "agent"], ["files", "files"], ["changes", "changes"],
+    ["build", "build"], ["terminal", "terminal"], ["theme", "theme"], ["export", "export"],
+    ["retry", "retry"], ["undo", "undo"], ["compact", "compact"], ["explain", "explain"],
+  ] as const)("dispatches /%s to the %s action only", (commandId, actionName) => {
+    const actions = Object.fromEntries(SLASH_COMMANDS.map(({ id }) => [id, vi.fn()])) as unknown as SlashCommandActions;
+    const command = SLASH_COMMANDS.find(({ id }) => id === commandId);
+    expect(command).toBeDefined();
+
+    dispatchSlashCommand(command!, actions);
+
+    expect(actions[actionName]).toHaveBeenCalledOnce();
+    for (const [id, action] of Object.entries(actions)) {
+      if (id !== actionName) expect(action).not.toHaveBeenCalled();
+    }
   });
 });

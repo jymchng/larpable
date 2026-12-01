@@ -12,12 +12,38 @@
  * A real click and a real Escape are measured in Chromium by `bun run acceptance:popover`.
  */
 
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PROVIDER_OPTIONS, defaultSettings, type LlmSettings } from "../src/llm/settings";
 import { defaultPreviewSettings } from "../src/ui/preview-settings";
 import { SettingsPanel, type PreviewFields } from "../src/ui/settings-panel";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null; container = null;
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+});
+function mountPanel(): void {
+  container = document.createElement("div"); document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => root!.render(<SettingsPanel settings={defaultSettings()} onChange={() => undefined} />));
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 
 function render(settings: LlmSettings, problem: string | null = null): string {
   return renderToStaticMarkup(
@@ -45,6 +71,42 @@ function renderWithPreview(preview: PreviewFields, settings: LlmSettings = defau
 }
 
 describe("SettingsPanel", () => {
+  it("shows loading, then discovered model IDs and the available count", async () => {
+    const response = deferred<Response>();
+    globalThis.fetch = vi.fn(() => response.promise) as typeof fetch;
+    mountPanel();
+    expect(container!.querySelector('[data-testid="settings-model-status"]')?.textContent).toBe("Loading available models…");
+    await act(async () => {
+      response.resolve(new Response(JSON.stringify({ data: [{ id: "vendor/model-a" }, { id: "vendor/model-b" }] }), { status: 200 }));
+      await response.promise;
+    });
+    expect([...container!.querySelectorAll("#settings-model-options option")].map((option) => option.value))
+      .toEqual(["vendor/model-a", "vendor/model-b", "openrouter/free"]);
+    expect(container!.querySelector('[data-testid="settings-model-status"]')?.textContent).toBe("2 models available.");
+  });
+
+  it("shows the default suggestion and unavailable status when model discovery fails", async () => {
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error("offline")) as typeof fetch;
+    mountPanel();
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect([...container!.querySelectorAll("#settings-model-options option")].map((option) => option.value)).toEqual(["openrouter/free"]);
+    expect(container!.querySelector('[data-testid="settings-model-status"]')?.textContent)
+      .toBe("Model list unavailable; showing the default model suggestion.");
+  });
+
+
+  it("does not mistake a successful catalogue containing only the fallback ID for discovery failure", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: [{ id: "openrouter/free" }] }), { status: 200 }),
+    ) as typeof fetch;
+    mountPanel();
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(container!.querySelector('[data-testid="settings-model-status"]')?.textContent)
+      .toBe("1 model available.");
+    expect(container!.querySelector('#settings-model-options option')?.getAttribute("value"))
+      .toBe("openrouter/free");
+  });
+
   it("offers one provider — Default — and it is the one selected", () => {
     const html = render(defaultSettings());
     expect(html).toContain('data-testid="settings-provider-default" data-selected="true"');
@@ -97,6 +159,7 @@ describe("SettingsPanel", () => {
     const html = render({ provider: "default", model: "custom/model-id", apiKey: "" });
     expect(html).toContain('list="settings-model-options"');
     expect(html).toContain('<datalist id="settings-model-options"><option value="custom/model-id"');
+    // Static rendering has not run the discovery effect yet; the model field remains useful.
   });
 
   it("disables the model field only for the demo, whose model id is not a choice", () => {

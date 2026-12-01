@@ -41,7 +41,7 @@ import {
   defaultSettings,
   redactKey,
   settingsProblem,
-  discoverModelIds,
+  discoverModelCatalog,
   type LlmSettings,
   type ProviderKind,
 } from "@/llm/settings";
@@ -182,10 +182,15 @@ export function SettingsPanel({
   className,
 }: SettingsPanelProps): ReactNode {
   const [discoveredModels, setDiscoveredModels] = useState<readonly string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelsFailed, setModelsFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    void discoverModelIds().then((models) => {
-      if (active) setDiscoveredModels(models);
+    void discoverModelCatalog().then((catalog) => {
+      if (!active) return;
+      setDiscoveredModels(catalog.ids);
+      setModelsLoading(false);
+      setModelsFailed(catalog.fallback);
     });
     return () => { active = false; };
   }, []);
@@ -266,6 +271,9 @@ export function SettingsPanel({
               <option key={model} value={model} />
             ))}
           </datalist>
+          <span data-testid="settings-model-status" aria-live="polite" className="text-muted-foreground text-[10px]">
+            {settings.provider !== "default" ? null : modelsLoading ? "Loading available models…" : modelsFailed ? "Model list unavailable; showing the default model suggestion." : `${discoveredModels.length} model${discoveredModels.length === 1 ? "" : "s"} available.`}
+          </span>
         </label>
 
         <label className="flex min-w-0 flex-1 flex-col gap-1">

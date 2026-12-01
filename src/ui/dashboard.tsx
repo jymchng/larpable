@@ -73,6 +73,8 @@ export interface DashboardProps {
    * static-markup test.
    */
   initialStage?: PaneStage;
+  /** Increment to focus the live terminal pane from an application-level command. */
+  terminalRequest?: number;
   // -- v0.4: the workspace as a place, not just two panes --------------------------
   /**
    * The projects the selector lists, newest first (the caller's shared sort). The
@@ -133,6 +135,7 @@ export function Dashboard({
   bottomPanel,
   bottomPanelVisible = false,
   initialStage = DEFAULT_STAGE,
+  terminalRequest = 0,
   projects = [],
   activeProjectId = null,
   activeProjectName = null,
@@ -178,6 +181,13 @@ export function Dashboard({
     if (next === "tools") setToolsView("menu");
     setStage(next);
   };
+
+  const previousTerminalRequest = useRef(terminalRequest);
+  useEffect(() => {
+    if (terminalRequest === previousTerminalRequest.current) return;
+    previousTerminalRequest.current = terminalRequest;
+    setStage("terminal");
+  }, [terminalRequest]);
 
   const openChanges = () => {
     onInspectorTab?.("changes");

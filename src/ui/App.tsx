@@ -6,12 +6,13 @@ import { DEFAULT_WORKSPACE_PATH } from "@/env/default-project";
 import { summarizeDistro } from "@/env/distro";
 import { distroAssetsQueryOptions } from "@/env/queries";
 import { applySupportSimulation, detectSupport } from "@/env/support";
-import { settingsProblem, discoverModelIds } from "@/llm/settings";
+import { settingsProblem } from "@/llm/settings";
 import { AppShell } from "@/ui/app-shell";
 import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
 import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
+import { downloadZip } from "@/ui/zip-export";
 import { type SlashCommand } from "@/ui/slash-commands";
 import { CommandPalette, type CommandDef } from "@/ui/command-palette";
 import { ToastHost } from "@/ui/components/toast";
@@ -140,11 +141,7 @@ export function App() {
 
   const settings = useLlmSettings();
   const [toolSelectionBySession, setToolSelectionBySession] = useState<Record<string, string[]>>({});
-  const discoveredModels = useQuery({
-    queryKey: ["llm-model-ids"],
-    queryFn: () => discoverModelIds(),
-    staleTime: 5 * 60 * 1000,
-  });
+  const [terminalRequest, setTerminalRequest] = useState(0);
   // Projects: the manager, the store that remembers them and the autosave watcher, bound to
   // the booted machine. Null until boot, because a project is files in `/workspace` and there
   // is no `/workspace` before the kernel is up — the hook says so rather than listing nothing.
@@ -492,12 +489,24 @@ export function App() {
         unavailable={files.unavailable}
         error={files.error}
         onRefresh={files.refresh}
+        onCreateFile={(path) => { void files.createFile(path).then(() => setSelectedPath(path)).catch((error: unknown) => toast.raise({ id: "file-create-failed", message: `Could not create file: ${String(error)}`, tone: "danger" })); }}
+        onCreateFolder={(path) => { void files.createDirectory(path).catch((error: unknown) => toast.raise({ id: "folder-create-failed", message: `Could not create folder: ${String(error)}`, tone: "danger" })); }}
+        onRename={(path, newPath) => { const name = newPath.split("/").at(-1) ?? newPath; void files.renamePath(path, name).then((renamed) => { if (selectedPath === path) setSelectedPath(renamed); }).catch((error: unknown) => toast.raise({ id: "file-rename-failed", message: `Could not rename path: ${String(error)}`, tone: "danger" })); }}
+        onDelete={(path) => { void files.deletePath(path).then(() => { if (selectedPath === path || selectedPath?.startsWith(`${path}/`)) setSelectedPath(null); }).catch((error: unknown) => toast.raise({ id: "file-delete-failed", message: `Could not delete path: ${String(error)}`, tone: "danger" })); }}
+        onDuplicate={(path) => { void files.duplicatePath(path).catch((error: unknown) => toast.raise({ id: "file-duplicate-failed", message: `Could not duplicate path: ${String(error)}`, tone: "danger" })); }}
+        onCopy={(path, destination) => { void files.copyPath(path, destination).catch((error: unknown) => toast.raise({ id: "file-copy-failed", message: `Could not copy path: ${String(error)}`, tone: "danger" })); }}
+        onMove={(path, destination) => { void files.movePath(path, destination).then(() => { if (selectedPath === path) setSelectedPath(destination); }).catch((error: unknown) => toast.raise({ id: "file-move-failed", message: `Could not move path: ${String(error)}`, tone: "danger" })); }}
+        onDownloadFile={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
+        onDownloadFolderZip={(path) => { void files.readDirectory(path).then((archive) => downloadZip(`${path.split("/").at(-1) ?? "folder"}.zip`, archive)).catch((error: unknown) => toast.raise({ id: "folder-download-failed", message: `Could not download folder: ${String(error)}`, tone: "danger" })); }}
+        onUpload={(directory, upload) => { void Promise.all(Array.from(upload).map(async (file) => ({ path: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))).then((items) => files.uploadFiles(directory, items)).catch((error: unknown) => toast.raise({ id: "file-upload-failed", message: `Could not upload files: ${String(error)}`, tone: "danger" })); }}
         viewer={
           <FileViewer
             path={selectedPath}
             text={viewer.text}
             note={viewer.note}
             loading={viewer.loading}
+            onSave={(path, expectedText, content) => files.saveText(path, expectedText, content).then(() => openFile(path))}
+            onReload={openFile}
           />
         }
       />
@@ -589,6 +598,7 @@ export function App() {
       version={__APP_VERSION__}
       environment={environment.snapshot}
       initialStage={initialStage}
+      terminalRequest={terminalRequest}
       onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
       // The workspace as a place: project context, appearance, and the utilities the
@@ -644,13 +654,6 @@ export function App() {
           blockedReason={chat.blockedReason}
           draft={draft}
           onDraftChange={setDraft}
-          modelId={settings.settings.model}
-          modelIds={[...new Set([...(settings.settings.provider === "default" ? (discoveredModels.data ?? ["openrouter/free"]) : []), settings.settings.model])]}
-          onModelChange={(model) => settings.update({ ...settings.settings, model })}
-          onOpenSettings={() => navigateToSettings("ai")}
-          toolOptions={chat.availableTools}
-          selectedTools={selectedTools ?? chat.availableTools.map((tool) => tool.name)}
-          onToolsChange={(tools) => setToolSelectionBySession((current) => ({ ...current, [sessionKey]: tools }))}
           onSlashCommand={(command: SlashCommand) => {
             switch (command.id) {
               case "clear":
@@ -666,13 +669,11 @@ export function App() {
                 break;
               case "settings":
               case "model":
+              case "tools":
                 navigateToSettings("ai");
                 break;
               case "agent":
                 chat.send("Explain the agent's available capabilities and which tools are enabled in this session.");
-                break;
-              case "tools":
-                // The composer handles opening its local tool chooser.
                 break;
               case "status":
                 navigateToDiagnostics();
@@ -695,15 +696,26 @@ export function App() {
                 build.run();
                 break;
               case "terminal":
-                updatePreferences({ bottomPanelOpen: true });
+                setTerminalRequest((request) => request + 1);
                 setSurface("workspace");
                 break;
               case "theme":
                 updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" });
                 break;
-              case "export":
-                setSurface("projects");
+              case "export": {
+                void (async () => {
+                  try {
+                    const entries = files.entries.filter((entry) => entry.kind === "file");
+                    const archiveFiles = await Promise.all(entries.map(async ({ path }) => ({ path, bytes: await files.read(path) })));
+                    const name = projects.state.active?.name ?? "project";
+                    downloadZip(`${name.replace(/[^A-Za-z0-9._-]+/g, "-")}.zip`, archiveFiles);
+                    toast.raise({ id: "project-exported", message: `Downloaded ${archiveFiles.length} project files as ZIP.`, tone: "success" });
+                  } catch (error) {
+                    toast.raise({ id: "project-export-failed", message: `Could not export project: ${error instanceof Error ? error.message : String(error)}`, tone: "danger" });
+                  }
+                })();
                 break;
+              }
               case "retry":
                 chat.send("Try the previous request again using the current project state. This is a new model attempt, not an exact replay.");
                 break;
@@ -764,6 +776,9 @@ export function App() {
     <SettingsPage
       settings={settings.settings}
       onSettingsChange={settings.update}
+      toolOptions={chat.availableTools}
+      selectedTools={selectedTools ?? chat.availableTools.map((tool) => tool.name)}
+      onToolsChange={(tools) => setToolSelectionBySession((current) => ({ ...current, [sessionKey]: tools }))}
       preview={previewSettings}
       theme={preferences.theme}
       onThemeChange={(theme) => updatePreferences({ theme })}

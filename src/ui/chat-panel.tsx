@@ -63,14 +63,6 @@ export interface ChatPanelProps {
    */
   draft?: string;
   onDraftChange?: (draft: string) => void;
-  /** Optional backend-supported models for the responsive action bar. */
-  modelId?: string;
-  modelIds?: readonly string[];
-  onModelChange?: (model: string) => void;
-  onOpenSettings?: () => void;
-  toolOptions?: readonly { name: string; description: string }[];
-  selectedTools?: readonly string[];
-  onToolsChange?: (tools: string[]) => void;
   /** Optional owner dispatch for slash commands that require application-level actions. */
   onSlashCommand?: (command: SlashCommand) => void;
 }
@@ -86,13 +78,6 @@ export function ChatPanel({
   emptyHint = "Describe the site you want. The agent writes files in the guest, builds them and previews the result.",
   draft,
   onDraftChange,
-  modelId,
-  modelIds = [],
-  onModelChange,
-  onOpenSettings,
-  toolOptions = [],
-  selectedTools = [],
-  onToolsChange,
   onSlashCommand,
 }: ChatPanelProps) {
   // Controlled when the caller owns the draft, uncontrolled when it does not — the old
@@ -100,8 +85,6 @@ export function ChatPanel({
   const controlled = draft !== undefined && onDraftChange !== undefined;
   const [internalDraft, setInternalDraft] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const modelSelectRef = useRef<HTMLSelectElement>(null);
-  const toolsDetailsRef = useRef<HTMLDetailsElement>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const value = controlled ? (draft ?? "") : internalDraft;
   const setDraft = controlled ? onDraftChange : setInternalDraft;
@@ -114,10 +97,7 @@ export function ChatPanel({
     ...(onSlashCommand === undefined ? {} : Object.fromEntries(
       filterSlashCommands("").map((command) => [command.id, () => onSlashCommand(command)]),
     )),
-    ...(onOpenSettings === undefined ? {} : { settings: onOpenSettings }),
     ...(state.running ? { stop: onStop } : {}),
-    ...(onModelChange === undefined ? {} : { model: () => { modelSelectRef.current?.focus(); } }),
-    ...(onToolsChange === undefined ? {} : { tools: () => { if (toolsDetailsRef.current !== null) toolsDetailsRef.current.open = true; } }),
     help: () => setHelpOpen(true),
   };
   const slashQuery = value.match(/^\/(\S*)$/);
@@ -211,45 +191,6 @@ export function ChatPanel({
         }}
         className="border-t px-1.5 py-1"
       >
-        {onModelChange !== undefined && modelId !== undefined && modelIds.length > 0 ? (
-          <div className="mb-1 flex min-w-0 items-center justify-between gap-2" data-testid="chat-action-bar">
-            <label className="flex min-w-0 items-center gap-1.5">
-              <span className="text-muted-foreground shrink-0 text-[10px]">Model</span>
-              <select
-                ref={modelSelectRef}
-                data-testid="chat-model-select"
-                aria-label="Choose model"
-                value={modelId}
-                onChange={(event) => onModelChange(event.target.value)}
-                className="bg-background text-foreground min-w-0 max-w-36 rounded border px-1.5 py-1 text-[11px]"
-              >
-                {modelIds.map((id) => <option key={id} value={id}>{id}</option>)}
-              </select>
-            </label>
-            {onOpenSettings !== undefined ? (
-              <button
-                type="button"
-                data-testid="chat-more-actions"
-                aria-label="Open AI settings"
-                onClick={onOpenSettings}
-                className="text-muted-foreground hover:text-foreground min-h-8 shrink-0 rounded px-2 text-[11px]"
-              >More</button>
-            ) : null}
-          </div>
-        ) : null}
-        {onToolsChange !== undefined && toolOptions.length > 0 ? (
-          <details ref={toolsDetailsRef} data-testid="chat-tool-selection" className="mb-1">
-            <summary className="text-muted-foreground cursor-pointer text-[11px]">Tools ({selectedTools.length}/{toolOptions.length})</summary>
-            <div className="grid max-h-32 grid-cols-2 gap-1 overflow-y-auto py-1">
-              {toolOptions.map((tool) => (
-                <label key={tool.name} className="flex items-center gap-1 text-[11px]" title={tool.description}>
-                  <input type="checkbox" checked={selectedTools.includes(tool.name)} onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
-                  {tool.name}
-                </label>
-              ))}
-            </div>
-          </details>
-        ) : null}
         {slashQuery !== null ? (
           <ul data-testid="chat-slash-suggestions" role="listbox" className="mb-1 rounded border p-1">
             {slashSuggestions.length > 0 ? slashSuggestions.map((command) => (

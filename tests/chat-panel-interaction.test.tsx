@@ -135,8 +135,8 @@ describe("ChatPanel interactions", () => {
     const sent: string[] = [];
     mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onSlashCommand={(command) => dispatched.push(command.id)} />);
     change("/settings");
-    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("/settings");
-    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
+    act(() => Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
+      .find((button) => button.textContent?.startsWith("/settings"))?.click());
     expect(dispatched).toEqual(["settings"]);
     expect(input().value).toBe("");
     expect(sent).toEqual([]);
@@ -155,23 +155,21 @@ describe("ChatPanel interactions", () => {
     expect(sent).toEqual([]);
   });
 
-  it("opens the local tool chooser for /tools without relying on global selectors", () => {
-    mount(<ChatPanel {...base} toolOptions={[{ name: "read_file", description: "Read" }]} selectedTools={["read_file"]} onToolsChange={() => undefined} />);
-    change("/tools");
-    const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
-      .find((button) => button.textContent?.startsWith("/tools")) as HTMLButtonElement;
-    act(() => option.click());
-    expect((container!.querySelector('[data-testid="chat-tool-selection"]') as HTMLDetailsElement).open).toBe(true);
+  it("keeps model and tool controls out of the composer and dispatches /model and /tools to settings owner", () => {
+    const dispatched: string[] = [];
+    mount(<ChatPanel {...base} onSlashCommand={(command) => dispatched.push(command.id)} />);
+    expect(container!.querySelector('[data-testid="chat-model-select"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="chat-tool-selection"]')).toBeNull();
+    expect(container!.querySelector('[data-testid="chat-more-actions"]')).toBeNull();
+    for (const command of ["model", "tools"]) {
+      change(`/${command}`);
+      const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
+        .find((button) => button.textContent?.startsWith(`/${command}`)) as HTMLButtonElement;
+      act(() => option.click());
+    }
+    expect(dispatched).toEqual(["model", "tools"]);
   });
 
-  it("focuses this composer’s own model selector for /model", () => {
-    mount(<ChatPanel {...base} modelId="openrouter/free" modelIds={["openrouter/free"]} onModelChange={() => undefined} />);
-    change("/model");
-    const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
-      .find((button) => button.textContent?.startsWith("/model")) as HTMLButtonElement;
-    act(() => option.click());
-    expect(document.activeElement).toBe(container!.querySelector('[data-testid="chat-model-select"]'));
-  });
 
   it("suggests the complete catalog and dispatches any selected command to the owner", () => {
     const dispatched: string[] = [];
@@ -194,19 +192,6 @@ describe("ChatPanel interactions", () => {
     act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
     expect(sent).toEqual(["Explain the current project and conversation context."]);
   });
-
-
-describe("ChatPanel tool selection", () => {
-  it("changes the selected session tool names from available options", () => {
-    let selected = ["read_file"];
-    const tools = [{ name: "read_file", description: "Read" }, { name: "write_file", description: "Write" }];
-    mount(<ChatPanel {...base} toolOptions={tools} selectedTools={selected} onToolsChange={(next) => { selected = next; }} />);
-    const checkbox = Array.from(container!.querySelectorAll('input[type="checkbox"]'))
-      .find((node) => (node as HTMLInputElement).parentElement?.textContent?.includes("write_file")) as HTMLInputElement;
-    act(() => checkbox.click());
-    expect(selected).toEqual(["read_file", "write_file"]);
-  });
-});
 
 
 describe("ChatPanel run controls", () => {

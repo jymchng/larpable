@@ -104,28 +104,43 @@ export const MODEL_IDS = ["openrouter/free"] as const;
  * input, but cap their size and character set before rendering or sending them back. A missing,
  * malformed, or empty response falls back to the deployment's default model.
  */
-export async function discoverModelIds(
+export interface ModelCatalog {
+  ids: readonly string[];
+  /** True only when the backend catalogue could not provide at least one valid ID. */
+  fallback: boolean;
+}
+
+/** Discover the model catalogue while preserving whether its IDs came from the fallback. */
+export async function discoverModelCatalog(
   fetcher: typeof fetch = fetch,
   baseUrl = OPENROUTER_PROXY_PATH,
-): Promise<readonly string[]> {
+): Promise<ModelCatalog> {
   try {
     const response = await fetcher(`${baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl}/models`, {
       signal: AbortSignal.timeout(3_000),
     });
-    if (!response.ok) return MODEL_IDS;
+    if (!response.ok) return { ids: MODEL_IDS, fallback: true };
     const payload: unknown = await response.json();
     if (typeof payload !== "object" || payload === null || !Array.isArray((payload as { data?: unknown }).data)) {
-      return MODEL_IDS;
+      return { ids: MODEL_IDS, fallback: true };
     }
     const ids = [...new Set((payload as { data: unknown[] }).data.flatMap((item) => {
       if (typeof item !== "object" || item === null || typeof (item as { id?: unknown }).id !== "string") return [];
       const id = (item as { id: string }).id;
       return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(id) ? [id] : [];
     }))];
-    return ids.length > 0 ? ids : MODEL_IDS;
+    return ids.length > 0 ? { ids, fallback: false } : { ids: MODEL_IDS, fallback: true };
   } catch {
-    return MODEL_IDS;
+    return { ids: MODEL_IDS, fallback: true };
   }
+}
+
+/** Backward-compatible convenience API for callers that only need the model IDs. */
+export async function discoverModelIds(
+  fetcher: typeof fetch = fetch,
+  baseUrl = OPENROUTER_PROXY_PATH,
+): Promise<readonly string[]> {
+  return (await discoverModelCatalog(fetcher, baseUrl)).ids;
 }
 
 /**

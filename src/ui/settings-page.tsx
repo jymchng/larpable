@@ -49,6 +49,9 @@ export interface SettingsPageProps {
   /** All live machine diagnostic facts and operation callbacks. */
   diagnostics?: Omit<SystemStatusProps, "version" | "className">;
   version: string;
+  toolOptions?: readonly { name: string; description: string }[];
+  selectedTools?: readonly string[];
+  onToolsChange?: (tools: string[]) => void;
   className?: string;
 }
 
@@ -72,6 +75,9 @@ export function SettingsPage({
   section = null,
   diagnostics,
   version,
+  toolOptions = [],
+  selectedTools = [],
+  onToolsChange,
   className,
 }: SettingsPageProps): ReactNode {
   return (
@@ -152,6 +158,21 @@ export function SettingsPage({
           highlighted={section === "ai"}
         >
           <SettingsPanel settings={settings} onChange={onSettingsChange} problem={null} />
+          <div data-testid="settings-harness-tools" className="mt-4 border-t pt-3">
+            <h3 className="text-foreground mb-1 text-[12px] font-semibold">Harness</h3>
+            <p className="text-muted-foreground mb-2 text-[11px]">Choose which available tools the agent may use in this project session.</p>
+            {toolOptions.length > 0 && onToolsChange !== undefined ? (
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {toolOptions.map((tool) => (
+                  <label key={tool.name} className="flex min-h-8 items-center gap-2 text-[11.5px]" title={tool.description}>
+                    <input type="checkbox" checked={selectedTools.includes(tool.name)} onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
+                    <span className="font-mono">{tool.name}</span>
+                    <span className="text-muted-foreground truncate">{tool.description}</span>
+                  </label>
+                ))}
+              </div>
+            ) : <p className="text-muted-foreground text-[11px]">Tools are available when a project session is ready.</p>}
+          </div>
         </SettingsSection>
 
         {preview !== undefined ? (

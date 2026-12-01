@@ -6,6 +6,7 @@
  * and the security note stays honest about the limitation the UI did not fix.
  */
 
+// @vitest-environment jsdom
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
@@ -65,6 +66,17 @@ describe("SettingsPage", () => {
     expect(html).not.toContain('data-testid="environment-panel"');
     expect(html).not.toContain('data-testid="settings-section-status"');
     expect(html).not.toContain('data-testid="settings-open-system-status"');
+  });
+
+  it("puts per-session tool toggles under the AI Harness subsection", () => {
+    const tools = [{ name: "read_file", description: "Read project files" }, { name: "write_file", description: "Write project files" }];
+    let selected = ["read_file"];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: selected, onToolsChange: (next) => { selected = next; } })} />);
+    expect(container!.querySelector('[data-testid="settings-harness-tools"]')?.textContent).toContain("Harness");
+    const write = Array.from(container!.querySelectorAll('input[type="checkbox"]')).find((input) => (input as HTMLInputElement).parentElement?.textContent?.includes("write_file")) as HTMLInputElement;
+    expect(write.checked).toBe(false);
+    act(() => write.click());
+    expect(selected).toEqual(["read_file", "write_file"]);
   });
 
   it("does not render browser diagnostics in Settings", () => {
