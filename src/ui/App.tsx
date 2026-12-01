@@ -41,8 +41,7 @@ import {
 } from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
 import { SettingsPage } from "@/ui/settings-page";
-import { SystemStatusPage } from "@/ui/system-status";
-import { WorkspaceStatusIndicator, healthDotTone } from "@/ui/workspace-status";
+import { WorkspaceStatusIndicator } from "@/ui/workspace-status";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
 import type { TemplateDef } from "@/ui/templates";
@@ -69,13 +68,13 @@ import type { WorkspacePresetKind } from "@/ui/preferences";
 /**
  * Container: owns the async reads, the booted environment, the UI preferences and the
  * surfaces, and hands plain values down. Keeping that here is what lets `Dashboard`,
- * `Landing`, `ProjectsPage`, `SettingsPage`, `SystemStatusPage` and the shell stay
+ * `Landing`, `ProjectsPage`, `SettingsPage` and the shell stay
  * deterministic in tests.
  *
  * The IA remediation (docs/ui-information-architecture.md) keeps every existing wiring —
  * machine, preview, build, agent, projects, toasts — and reorganises the destinations:
  * one Projects directory, one Settings page (the workspace cog navigates instead of
- * rendering a second form), one System Status page (the status facts render exactly once),
+ * rendering a second form, with diagnostics in its Diagnostics section),
  * and a mobile Tools stage. The surfaces stay mounted in the shell, so navigation never
  * drops a streaming reply, a build in flight or the terminal.
  */
@@ -251,9 +250,7 @@ export function App() {
     [],
   );
 
-  const navigateToStatus = useCallback(() => {
-    setSurface("status");
-  }, []);
+  const navigateToDiagnostics = useCallback(() => navigateToSettings("diagnostics"), [navigateToSettings]);
 
   // Templates navigation: the landing page, scrolled to the gallery. The scroll respects
   // reduced motion by asking the media query first (§14.7). The gallery's section carries
@@ -281,8 +278,7 @@ export function App() {
   const [draft, setDraft] = useState("");
 
   // ---------------------------------------------------------------------------
-  // The workspace's inspector: files, changes (§9). Machine health moved to System
-  // Status; the inspector inspects the project.
+  // The workspace's inspector: files, changes (§9). Machine health is in Settings diagnostics; the inspector inspects the project.
   // ---------------------------------------------------------------------------
   const files = useWorkspaceFiles({ environment: environment.environment });
 
@@ -431,7 +427,7 @@ export function App() {
 
   // ---------------------------------------------------------------------------
   // Shared status pieces: one derivation per fact, consumed by the status facts list,
-  // the workspace indicator and System Status.
+  // the workspace indicator and Settings diagnostics.
   // ---------------------------------------------------------------------------
   const machineReady = environment.snapshot.status === "ready";
   const environmentSummaryText = describeEnvironment(environment.snapshot);
@@ -439,7 +435,7 @@ export function App() {
   // The landing's first-run notice (audit PRD §4.1): Linux readiness and provider
   // readiness are separate prerequisites with separate destinations, so the sentence is
   // computed from both, and every action it offers navigates to the canonical owner —
-  // System Status for the machine, AI settings for the provider. Nothing here duplicates
+  // Settings diagnostics for the machine, AI settings for the provider. Nothing here duplicates
   // what those pages do; the notice only describes and points.
   const readinessNotice = readinessNoticeFor({
     machineStatus: environment.snapshot.status,
@@ -451,7 +447,7 @@ export function App() {
   // the build status the build hook publishes, the Netlify verdict the Netlify port
   // reported for the last run, the preview controller's own phase, and the terminal's
   // connection state. This input is the status facts' whole diet — and, through
-  // `overallHealth`, the workspace chip's and System Status's verdict.
+  // `overallHealth`, the workspace chip's and Settings diagnostics' verdict.
   const statusInput: StatusInput = {
     environment: environment.snapshot,
     project: { name: activeProjectName, root: DEFAULT_WORKSPACE_PATH },
@@ -484,7 +480,7 @@ export function App() {
       stage={environment.stage}
       error={environment.error}
       health={health}
-      onOpenStatus={navigateToStatus}
+      onOpenStatus={navigateToDiagnostics}
       onRetry={environment.boot}
     />
   );
@@ -523,7 +519,7 @@ export function App() {
   // ---------------------------------------------------------------------------
   // The bottom panel (§10): the build's own record, in the workspace's technical view.
   // The terminal keeps its existing home in the chat pane — a deliberate deviation,
-  // documented in docs/ui-redesign.md. Diagnostics is not here: System Status owns it.
+  // documented in docs/ui-redesign.md. Diagnostics lives in Settings.
   // ---------------------------------------------------------------------------
   const lastSuccessful = build.port?.lastSuccessfulBuild() ?? null;
   const bottomPanel = (
@@ -558,7 +554,7 @@ export function App() {
       projectsUnavailable={!machineReady}
       projectsError={projects.error}
       readinessNotice={readinessNotice}
-      onOpenSystemStatus={navigateToStatus}
+      onOpenDiagnostics={navigateToDiagnostics}
       onOpenProviderSettings={() => navigateToSettings("ai")}
       composerBusy={chat.state.running}
     />
@@ -583,34 +579,6 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // System Status: the one canonical diagnostics destination (§9). The status facts
-  // render here and nowhere else; the environment's operations — boot, self-test,
-  // shutdown — are reachable from exactly this page.
-  // ---------------------------------------------------------------------------
-  const systemStatus = (
-    <SystemStatusPage
-      health={health}
-      environmentSummary={environmentSummaryText}
-      support={support}
-      environment={environment.snapshot}
-      distro={distro}
-      statusInput={statusInput}
-      stage={environment.stage}
-      busy={environment.busy}
-      selfTest={environment.selfTest}
-      selfTestBusy={environment.selfTestBusy}
-      bootDurationMs={environment.bootDurationMs}
-      error={environment.error}
-      handset={handset}
-      onBoot={environment.boot}
-      onSelfTest={environment.runSelfTest}
-      onShutdown={environment.shutdown}
-      onOpenSettings={() => navigateToSettings("general")}
-      version={__APP_VERSION__}
-    />
-  );
-
-  // ---------------------------------------------------------------------------
   // The workspace: the existing dashboard, now with the inspector and the bottom panel,
   // laid out per the chosen preset (§6.3). Both stay mounted whether or not they are
   // visible — the phone's Tools stage shows them, and visibility never remounts them.
@@ -628,7 +596,6 @@ export function App() {
       environment={environment.snapshot}
       initialStage={initialStage}
       statusIndicator={statusIndicator}
-      onOpenStatus={navigateToStatus}
       onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
       // The workspace as a place: project context, appearance, and the utilities the
@@ -645,14 +612,9 @@ export function App() {
       onToggleTheme={() =>
         updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
       }
-      onReloadPreview={() => preview.refresh(lastSuccessful?.id)}
-      previewAvailable={preview.available}
-      previewReady={preview.phase.kind === "ready"}
       onInspectorTab={(tab) => updatePreferences({ inspectorOpen: true, inspectorTab: tab })}
       changesCount={workspaceChangesCount}
       buildLabel={workspaceBuildLabel}
-      healthLabel={health.label}
-      healthTone={healthDotTone(health.kind)}
       inspectorButton={
         <IconButton
           testId="inspector-toggle"
@@ -741,9 +703,24 @@ export function App() {
       preset={preferences.preset}
       onPresetChange={applyPreset}
       section={settingsSection}
-      onOpenSystemStatus={navigateToStatus}
-      environment={environment.snapshot}
-      support={support}
+      diagnostics={{
+        health,
+        environmentSummary: environmentSummaryText,
+        support,
+        environment: environment.snapshot,
+        distro,
+        statusInput,
+        stage: environment.stage,
+        busy: environment.busy,
+        selfTest: environment.selfTest,
+        selfTestBusy: environment.selfTestBusy,
+        bootDurationMs: environment.bootDurationMs,
+        error: environment.error,
+        handset,
+        onBoot: environment.boot,
+        onSelfTest: environment.runSelfTest,
+        onShutdown: environment.shutdown,
+      }}
       version={__APP_VERSION__}
     />
   );
@@ -781,7 +758,7 @@ export function App() {
         keywords: "port build directory",
         run: () => navigateToSettings("preview"),
       },
-      { id: "go-status", label: "Open System Status", group: "Navigate", run: navigateToStatus },
+      { id: "go-diagnostics", label: "Open Settings diagnostics", group: "Navigate", run: navigateToDiagnostics },
       {
         id: "toggle-sidebar",
         label: preferences.sidebarCollapsed ? "Expand the sidebar" : "Collapse the sidebar",
@@ -850,7 +827,7 @@ export function App() {
         },
       },
     ];
-  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, navigateToSettings, navigateToStatus, applyPreset, updatePreferences]);
+  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, navigateToSettings, navigateToDiagnostics, applyPreset, updatePreferences]);
 
   useKeyboardShortcuts(
     useMemo(
@@ -900,7 +877,6 @@ export function App() {
         projects={projectsPage}
         workspace={workspace}
         settings={settingsPage}
-        status={systemStatus}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a

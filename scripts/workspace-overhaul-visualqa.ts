@@ -200,6 +200,9 @@ try {
     await shot(page, `${tag}-workspace-agent`);
 
     if (viewport.mobile) {
+      expect(`${tag}: workspace ellipsis actions are absent`,
+        (await page.locator("[data-testid=workspace-overflow-toggle]").count()) === 0);
+
       // 2. Preview stage via the bottom nav.
       await page.locator("[data-testid=nav-tab-preview]").click();
       await page.waitForTimeout(300);
@@ -284,16 +287,7 @@ try {
         drawerClosed && afterDrawer.stage === "agent",
       );
 
-      // 9. The overflow sheet.
-      await page.locator("[data-testid=workspace-overflow-toggle]").click();
-      await page.waitForTimeout(350);
-      await shot(page, `${tag}-workspace-overflow-sheet`);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(200);
-      const sheetGone = await page.evaluate(() => document.querySelector("[data-testid=sheet]") === null);
-      expect(`${tag}: Escape dismisses the overflow sheet`, sheetGone === true);
-
-      // 10. The project selector (a sheet below 768, a popover above).
+      // 9. The project selector (a sheet below 768, a popover above).
       await page.locator("[data-testid=project-selector]").click();
       await page.waitForTimeout(350);
       await shot(page, `${tag}-workspace-project-selector`);

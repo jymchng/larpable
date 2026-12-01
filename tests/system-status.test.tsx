@@ -63,7 +63,6 @@ function page(overrides: Partial<Parameters<typeof SystemStatusPage>[0]> = {}) {
       onBoot={() => undefined}
       onSelfTest={() => undefined}
       onShutdown={() => undefined}
-      onOpenSettings={() => undefined}
       version="9.9.9"
       {...overrides}
     />
@@ -73,7 +72,7 @@ function page(overrides: Partial<Parameters<typeof SystemStatusPage>[0]> = {}) {
 describe("SystemStatusPage", () => {
   it("is the canonical destination: the status facts render exactly once here", () => {
     const html = renderToStaticMarkup(page());
-    expect(html).toContain('data-testid="system-status-page"');
+    expect(html).not.toContain('data-testid="system-status-page"');
     expect(html.match(/data-testid="status-facts"/g)).toHaveLength(1);
     for (const key of ["linux", "runtime", "project", "build", "netlify", "preview", "terminal"]) {
       expect(html).toContain(`data-testid="status-${key}"`);
@@ -130,9 +129,9 @@ describe("SystemStatusPage", () => {
     expect(broken).toContain("WebAssembly JSPI");
   });
 
-  it("links to Settings for the configure half of the answer", () => {
+  it("renders version without standalone-page navigation", () => {
     const html = renderToStaticMarkup(page());
-    expect(html).toContain('data-testid="status-open-settings"');
-    expect(html).toContain("Configure providers and preview in Settings");
+    expect(html).toContain('data-testid="status-version"');
+    expect(html).not.toContain("Configure providers and preview in Settings");
   });
 });

@@ -26,7 +26,6 @@
 import { Activity, Cpu, Layers, MonitorPlay, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/ui/components/button";
 import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
 import type { EnvironmentSnapshot } from "@/env/status";
 import { describeEnvironment } from "@/env/status";
@@ -37,6 +36,7 @@ import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
 import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { cn } from "@/lib/utils";
+import { SystemStatusPage, type SystemStatusProps } from "@/ui/system-status";
 
 export interface SettingsPageProps {
   settings: LlmSettings;
@@ -50,8 +50,8 @@ export interface SettingsPageProps {
   /** The section a deep link asked for; it gets the visible focus ring as an arrival cue.
    *  Null (the default) means the user navigated here normally, so nothing is highlighted. */
   section?: SettingsSection | null;
-  /** Open the canonical System Status surface (the machine-facts destination). */
-  onOpenSystemStatus?: () => void;
+  /** All live machine diagnostic facts and operation callbacks. */
+  diagnostics?: Omit<SystemStatusProps, "version" | "className">;
   version: string;
   /** Optional browser environment diagnostics. */
   environment?: EnvironmentSnapshot;
@@ -64,6 +64,7 @@ export const SETTINGS_SECTION_ID: Record<SettingsSection, string> = {
   general: "settings-section-general",
   ai: "settings-section-ai",
   preview: "settings-section-preview",
+  diagnostics: "settings-section-diagnostics",
   advanced: "settings-section-advanced",
 };
 
@@ -76,7 +77,7 @@ export function SettingsPage({
   preset,
   onPresetChange,
   section = null,
-  onOpenSystemStatus,
+  diagnostics,
   version,
   environment,
   support,
@@ -176,8 +177,12 @@ export function SettingsPage({
           </SettingsSection>
         ) : null}
 
-        {environment !== undefined && support !== undefined ? (
-          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={false}>
+        {diagnostics !== undefined ? (
+          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"}>
+            <SystemStatusPage {...diagnostics} version={version} className="min-h-0 flex-none overflow-visible" />
+          </SettingsSection>
+        ) : environment !== undefined && support !== undefined ? (
+          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"}>
             <div className="space-y-2">
               <dl data-testid="environment-verdict" className="font-mono text-[11px] leading-tight">
                 <div data-testid="environment-sentence" className="flex min-w-0 gap-1.5"><dt className="text-muted-foreground w-[4.75rem] shrink-0">Environment</dt><dd className="text-foreground min-w-0 flex-1 break-words">{describeEnvironment(environment)}</dd></div>
@@ -219,31 +224,6 @@ export function SettingsPage({
           </p>
         </SettingsSection>
 
-        {/* Machine health is a fact, not a preference: the boot card and the status facts
-            live on System Status, and this link is the bridge between the two destinations. */}
-        {onOpenSystemStatus !== undefined ? (
-          <section data-testid="settings-section-status" className="mb-6">
-            <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase">
-              <Activity aria-hidden="true" />
-              System status
-            </h2>
-            <div className="bg-card rounded-xl border p-3">
-              <p className="text-muted-foreground text-[11.5px]">
-                The machine's health, its boot controls and the full status facts live on the
-                System Status page — a diagnostic destination, not a setting.
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="mt-2"
-                data-testid="settings-open-system-status"
-                onClick={onOpenSystemStatus}
-              >
-                Open System Status
-              </Button>
-            </div>
-          </section>
-        ) : null}
       </div>
     </div>
   );

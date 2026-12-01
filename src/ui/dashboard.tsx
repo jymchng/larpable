@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, Ellipsis, GripVertical, Menu, Moon, RotateCcw, Sun, Terminal } from "lucide-react";
+import { Cog, GripVertical, Menu, Terminal } from "lucide-react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import type { EnvironmentSnapshot } from "@/env/status";
 import { describeEnvironment } from "@/env/status";
-import type { StatusTone } from "@/ui/components/status-dot";
 import { IconButton } from "@/ui/components/icon-button";
-import { Sheet } from "@/ui/components/sheet";
 import { MIN_SPLIT, clampSplit, splitAfterKey, splitFromPointer } from "@/ui/split";
 import { DEFAULT_STAGE, type PaneStage } from "@/ui/stage";
 import { WorkspaceBottomNav } from "@/ui/workspace-nav";
@@ -32,7 +30,6 @@ export interface DashboardProps {
    * Open the canonical System Status surface. The debug popover keeps a summary and this
    * link, and nothing more: the full status list is rendered once, on its own page.
    */
-  onOpenStatus?: () => void;
   /**
    * Open Settings (the cog's whole job now). The cog no longer renders its own copy of
    * the provider and preview forms beside it: one settings destination, one form.
@@ -103,15 +100,9 @@ export interface DashboardProps {
   onNewProject?: () => void;
   /** The Projects directory — the canonical manager. */
   onOpenProjects?: () => void;
-  /** The appearance preference, for the drawer's and overflow sheet's theme rows. */
+  /** The appearance preference, for the drawer's theme rows. */
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
-  /**
-   * Reload the preview, when there is one to reload. The mobile overflow sheet's row;
-   * the desktop's reload lives in the preview pane's own toolbar, where it always has.
-   */
-  onReloadPreview?: () => void;
-  previewAvailable?: boolean;
   /** Whether the preview currently shows a published build (the nav's quiet dot). */
   previewReady?: boolean;
   /**
@@ -124,9 +115,6 @@ export interface DashboardProps {
   changesCount?: number;
   /** The build's verdict word for the Tools screen's readout, or null before a build. */
   buildLabel?: string | null;
-  /** The overall health verdict, for the Tools screen's System Status row. */
-  healthLabel?: string;
-  healthTone?: StatusTone;
 }
 
 /** What the Tools stage is showing: its launcher menu, or the tool the launcher opened. */
@@ -146,7 +134,6 @@ export function Dashboard({
   version,
   environment,
   statusIndicator,
-  onOpenStatus,
   onOpenSettings,
   chat,
   terminal,
@@ -169,14 +156,10 @@ export function Dashboard({
   onOpenProjects,
   theme = "dark",
   onToggleTheme,
-  onReloadPreview,
-  previewAvailable = false,
   previewReady = false,
   onInspectorTab,
   changesCount = 0,
   buildLabel = null,
-  healthLabel,
-  healthTone = "green",
 }: DashboardProps) {
   const [split, setSplit] = useState(() => clampSplit(initialSplit));
   // A preset that arrives while the workspace is open moves the handle; the effect runs
@@ -192,11 +175,9 @@ export function Dashboard({
   // user who left Changes to check the preview comes back to Changes.
   const [toolsView, setToolsView] = useState<ToolsView>("menu");
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [overflowOpen, setOverflowOpen] = useState(false);
   const splitContainer = useRef<HTMLDivElement | null>(null);
-  // Anchors for the overlays' focus return: the drawer's hamburger and the ellipsis.
+  // The drawer's focus return: its hamburger.
   const menuAnchor = useRef<HTMLDivElement | null>(null);
-  const overflowAnchor = useRef<HTMLDivElement | null>(null);
   // Publishes `--app-height` (the visual viewport, keyboard included) for the shell to read.
   const visibleHeight = useAppHeight();
 
@@ -277,8 +258,8 @@ export function Dashboard({
         </div>
 
         {/* Which project the workspace is working on — and the way to change it without
-            leaving. The chip truncates, so a long project name cannot push the status
-            and the overflow off a 320 px bar. */}
+            leaving. The chip truncates, so a long project name cannot push the status off
+            a 320 px bar. */}
         <ProjectSelector
           projects={projects}
           activeProjectId={activeProjectId}
@@ -304,9 +285,7 @@ export function Dashboard({
           Websites, built inside a Linux machine in your browser.
         </p>
 
-        {/* Desktop's right edge: the inspector toggle and the settings cog. On a phone
-            both have clearer homes — the inspector is the Files stage, settings are in
-            the overflow sheet — and the compact bar does not carry them. */}
+        {/* Desktop's right edge: the inspector toggle and settings cog. */}
         <div className="relative ml-auto hidden items-center lg:flex">
           {inspectorButton}
           {onOpenSettings !== undefined ? (
@@ -320,23 +299,6 @@ export function Dashboard({
               <Cog aria-hidden="true" />
             </IconButton>
           ) : null}
-        </div>
-
-        {/* The phone's right edge: one ellipsis for the utilities that have no row of
-            their own. The sheet it opens is the mobile counterpart of the desktop's
-            always-visible controls, not a second settings surface. */}
-        <div ref={overflowAnchor} className="relative ml-auto flex items-center lg:hidden">
-          <IconButton
-            testId="workspace-overflow-toggle"
-            label="More workspace actions"
-            hint="Settings, reload the preview, switch appearance"
-            tone="nav"
-            aria-haspopup="dialog"
-            aria-expanded={overflowOpen}
-            onClick={() => setOverflowOpen(true)}
-          >
-            <Ellipsis aria-hidden="true" />
-          </IconButton>
         </div>
       </header>
 
@@ -512,12 +474,9 @@ export function Dashboard({
           <ToolsMenu
             changeCount={changesCount}
             buildLabel={buildLabel}
-            healthLabel={healthLabel ?? "System health"}
-            healthTone={healthTone}
             onTerminal={() => gotoStage("terminal")}
             onChanges={openChanges}
             onBuild={openBuild}
-            onStatus={onOpenStatus ?? (() => undefined)}
           />
         </section>
       </main>
@@ -543,7 +502,6 @@ export function Dashboard({
         onStage={gotoStage}
         onOpenChanges={openChanges}
         onOpenBuild={openBuild}
-        onOpenStatus={onOpenStatus ?? (() => undefined)}
         onOpenSettings={onOpenSettings ?? (() => undefined)}
         onNewProject={onNewProject ?? (() => undefined)}
         onOpenProjects={onOpenProjects ?? (() => undefined)}
@@ -552,56 +510,6 @@ export function Dashboard({
         onToggleTheme={onToggleTheme ?? (() => undefined)}
         version={version}
       />
-
-      {/*
-       * The overflow sheet: the utilities a compact mobile header cannot carry. Rows
-       * that would do nothing are simply not rendered — a sheet of dead controls is
-       * worse than no sheet.
-       */}
-      <Sheet
-        title="More actions"
-        open={overflowOpen}
-        onClose={() => setOverflowOpen(false)}
-        anchorRef={overflowAnchor}
-      >
-        <div className="space-y-0.5">
-          {onOpenSettings !== undefined ? (
-            <OverflowRow
-              testId="overflow-open-settings"
-              icon={<Cog aria-hidden="true" />}
-              label="Open settings"
-              detail="Providers, preview and appearance"
-              onClick={() => {
-                setOverflowOpen(false);
-                onOpenSettings();
-              }}
-            />
-          ) : null}
-          {previewAvailable && onReloadPreview !== undefined ? (
-            <OverflowRow
-              testId="overflow-reload-preview"
-              icon={<RotateCcw aria-hidden="true" />}
-              label="Reload the preview"
-              detail="Fetch the published build again"
-              onClick={() => {
-                setOverflowOpen(false);
-                onReloadPreview();
-              }}
-            />
-          ) : null}
-          {onToggleTheme !== undefined ? (
-            <OverflowRow
-              testId="overflow-toggle-theme"
-              icon={theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-              label={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"}
-              detail="The whole app, every surface"
-              onClick={() => {
-                onToggleTheme();
-              }}
-            />
-          ) : null}
-        </div>
-      </Sheet>
 
       {/*
        * The footer band is gone (user request: "put all these into the debug popover"), but its
@@ -615,36 +523,6 @@ export function Dashboard({
         {describeEnvironment(environment)}
       </span>
     </div>
-  );
-}
-
-/** One row of the overflow sheet: icon, verb, one line of why. */
-function OverflowRow({
-  icon,
-  label,
-  detail,
-  onClick,
-  testId,
-}: {
-  icon: ReactNode;
-  label: string;
-  detail: string;
-  onClick: () => void;
-  testId: string;
-}): ReactNode {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onClick}
-      className="hover:bg-accent/60 flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-    >
-      <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium leading-tight">{label}</span>
-        <span className="text-muted-foreground block truncate text-[11px] leading-tight">{detail}</span>
-      </span>
-    </button>
   );
 }
 

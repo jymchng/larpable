@@ -73,13 +73,13 @@ describe("the Tools screen", () => {
     expect(html).toContain('data-testid="tools-terminal"');
     expect(html).toContain('data-testid="tools-changes"');
     expect(html).toContain('data-testid="tools-build"');
-    expect(html).toContain('data-testid="tools-status"');
-    // The one fact per row that makes the choice easy.
+    expect(html).not.toContain('data-testid="tools-status"');
+    // The status summary belongs in Settings diagnostics, not the Tools list.
+    expect(html).not.toContain('data-testid="tools-health-dot"');
     expect(html).toContain('data-testid="tools-change-count"');
     expect(html).toContain("4");
     expect(html).toContain('data-testid="tools-build-label"');
     expect(html).toContain("ok");
-    expect(html).toContain('data-testid="tools-health-dot"');
   });
 
   it("withholds a fact that does not exist rather than printing a placeholder", () => {

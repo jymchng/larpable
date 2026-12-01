@@ -40,7 +40,6 @@ export interface AppShellProps {
   projects: ReactNode;
   workspace: ReactNode;
   settings: ReactNode;
-  status: ReactNode;
 }
 
 export function AppShell({
@@ -51,7 +50,6 @@ export function AppShell({
   projects,
   workspace,
   settings,
-  status,
 }: AppShellProps): ReactNode {
   const [settingsOpen, setSettingsOpen] = useState(surface === "settings");
   const settingsTrigger = useRef<HTMLButtonElement>(null);
@@ -101,9 +99,6 @@ export function AppShell({
         </div>
         {/* Settings is rendered only in the sheet below; keep its pane marker for surface styling. */}
         <div data-surface-pane="settings" className="hidden" />
-        <div data-surface-pane="status" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {status}
-        </div>
       </div>
       <Sheet title="Settings" open={settingsOpen} onClose={closeSettings} anchorRef={settingsTrigger}>{settings}</Sheet>
     </div>

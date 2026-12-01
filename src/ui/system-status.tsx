@@ -23,7 +23,7 @@
  * for free, and honest about being summaries rather than dialogs.
  */
 
-import { ChevronDown, Cog } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { statusLabel, type EnvironmentSnapshot } from "@/env/status";
@@ -32,7 +32,6 @@ import type { SelfTestResult } from "@/env/self-test";
 import type { HandsetFacts } from "@/ui/mobile";
 import type { SupportReport } from "@/env/support";
 import { Badge } from "@/ui/components/badge";
-import { Button } from "@/ui/components/button";
 import { EnvironmentPanel } from "@/ui/environment-panel";
 import { StatusFacts } from "@/ui/status-bar-view";
 import type { StatusInput } from "@/ui/status-bar";
@@ -67,8 +66,6 @@ export interface SystemStatusProps {
   onBoot: () => void;
   onSelfTest: () => void;
   onShutdown: () => void;
-  /** Deep link into Settings, for the "configure" half of a diagnostic answer. */
-  onOpenSettings: () => void;
   version: string;
   className?: string;
 }
@@ -90,7 +87,6 @@ export function SystemStatusPage({
   onBoot,
   onSelfTest,
   onShutdown,
-  onOpenSettings,
   version,
   className,
 }: SystemStatusProps): ReactNode {
@@ -102,16 +98,9 @@ export function SystemStatusPage({
 
   return (
     <div
-      data-testid="system-status-page"
-      aria-label="System status"
       className={cn("min-h-0 flex-1 overflow-y-auto", className)}
     >
       <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
-        <h1 className="d-display text-foreground mb-1 text-[1.55rem]">System Status</h1>
-        <p className="text-muted-foreground mb-6 text-[12.5px]">
-          One page for the machine, the build, the preview and the browser they run in.
-        </p>
-
         {/* The overall verdict: the same derivation the workspace's compact chip reads.
             Never calculated from a timer — every input here is a controller's own state. */}
         <section
@@ -199,17 +188,7 @@ export function SystemStatusPage({
           </div>
         </StatusSection>
 
-        <div className="text-muted-foreground mt-6 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="status-open-settings"
-            onClick={onOpenSettings}
-            className="text-[12px]"
-          >
-            <Cog aria-hidden="true" className="size-3.5" />
-            Configure providers and preview in Settings
-          </Button>
+        <div className="text-muted-foreground mt-6 flex justify-end text-[11.5px]">
           <span data-testid="status-version" className="font-mono">
             v{version}
           </span>

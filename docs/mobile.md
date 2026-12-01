@@ -52,11 +52,11 @@ v0.4 gives the phone a deliberate interaction model instead of a compressed desk
 
 | Piece | What it is | File |
 | --- | --- | --- |
-| **Top app bar** | Hamburger · project selector (a popover on a tablet, a full-width sheet on a phone) · status chip · the `d` diagnostics glyph · ellipsis | `src/ui/dashboard.tsx`, `src/ui/project-selector.tsx` |
+| **Top app bar** | Hamburger · project selector (a popover on a tablet, a full-width sheet on a phone) · status chip · the `d` diagnostics glyph | `src/ui/dashboard.tsx`, `src/ui/project-selector.tsx` |
 | **Bottom navigation** | Agent · Preview · Files · Tools — four 48 px rows in the thumb zone, in flow (never `fixed`), the home indicator's inset spent inside the bar, the active item marked by colour *and* a 2 px rail | `src/ui/workspace-nav.tsx` |
 | **Workspace drawer** | The hamburger's full map: workspace destinations, the project context (current, new, all), app destinations and the theme | `src/ui/workspace-drawer.tsx` |
-| **Bottom sheets** | One primitive for the overflow menu, the project sheet and the drawer: `role="dialog"` + `aria-modal`, focus in on open and back to the trigger on close, Escape / backdrop / close-button dismissal, safe areas at the edges it touches, portal into `document.body` (the shell clips fixed children) | `src/ui/components/sheet.tsx` |
-| **Tools screen** | The Tools stage opens a launcher — Terminal · Changes (with the run's change count) · Build output (with the build's verdict word) · System Status (with the health dot) — and each row opens the same mounted pane or surface the desktop uses, with a one-row back bar | `src/ui/tools-menu.tsx` |
+| **Bottom sheets** | The project sheet and the drawer: `role="dialog"` + `aria-modal`, focus in on open and back to the trigger on close, Escape / backdrop / close-button dismissal, safe areas at the edges it touches, portal into `document.body` (the shell clips fixed children) | `src/ui/components/sheet.tsx` |
+| **Tools screen** | The Tools stage opens a launcher — Terminal · Changes (with the run's change count) · Build output (with the build's verdict word) — and each row opens the same mounted pane the desktop uses, with a one-row back bar. Machine diagnostics live in Settings. | `src/ui/tools-menu.tsx` |
 
 The bar and the drawer are one navigation vocabulary: the same stage names, the same
 `setStage` verb, the same icons (`STAGE_ICON` in `workspace-nav.tsx`). The drawer adds the
@@ -89,17 +89,16 @@ nothing can scroll). The second check is what would have caught the 574 px docum
 Files, changes and build output were desktop-only columns; the first remediation answered
 with a stacked "Tools" stage, and v0.4 answers with a **screen**: the Tools stage opens a
 launcher (`src/ui/tools-menu.tsx`) whose rows name the tool, say in one line what it is,
-and carry the fact that makes the choice easy — the change count, the build's verdict
-word, the health dot. A row's destination is the same mounted pane or surface the desktop
-uses: Changes and Build output reveal the inspector and bottom panel through
-`[data-tools-view]` (no re-mount, no lost scroll), Terminal navigates to the terminal
-stage, System Status navigates to its surface. The stage's state survives a visit to the
-preview — the component is never unmounted, so the user who left Changes comes back to
-Changes.
+and carry the fact that makes the choice easy — the change count or the build's verdict
+word. A row's destination is the same mounted pane the desktop uses: Changes and Build
+output reveal the inspector and bottom panel through `[data-tools-view]` (no re-mount, no
+lost scroll), Terminal navigates to the terminal stage. Machine diagnostics are in Settings.
+The stage's state survives a visit to the preview — the component is never unmounted, so
+the user who left Changes comes back to Changes.
 
 - **What it deliberately does not duplicate.** The terminal element stays in the agent
-  pane — moving a live pty between DOM parents would tear the session down — and the
-  status facts render once, on System Status.
+  pane — moving a live pty between DOM parents would tear the session down — and machine
+diagnostics live in Settings.
 - **The bar's items are real targets.** Each bottom-bar row paints at 48 px
   (`min-h-[3rem]`) — above the 44 px floor — and `aria-controls` names the pane the
   stage shows; `aria-pressed` says which one is current.

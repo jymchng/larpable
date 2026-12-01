@@ -21,7 +21,7 @@
 import { statusLabel, type EnvironmentStatus } from "@/env/status";
 
 /** Where a notice's action lands, as the kind of the canonical destination. */
-export type ReadinessActionKind = "status" | "provider";
+export type ReadinessActionKind = "diagnostics" | "provider";
 
 export interface ReadinessAction {
   kind: ReadinessActionKind;
@@ -47,7 +47,7 @@ export interface ReadinessInput {
   providerProblem: string | null;
 }
 
-const OPEN_STATUS: ReadinessAction = { kind: "status", label: "Open System Status" };
+const OPEN_STATUS: ReadinessAction = { kind: "diagnostics", label: "Open diagnostics in Settings" };
 const OPEN_PROVIDER: ReadinessAction = { kind: "provider", label: "Open AI settings" };
 
 /**
@@ -69,11 +69,11 @@ export function readinessNoticeFor(input: ReadinessInput): ReadinessNotice | nul
   }
 
   // The machine is not ready. An unsupported browser is its own sentence: no amount of
-  // booting fixes it, and System Status is where the exact missing requirement is listed.
+  // booting fixes it, and Settings diagnostics is where the exact missing requirement is listed.
   if (!supportOk) {
     return {
       message: "This browser cannot run the Linux environment that websites are built and previewed in.",
-      detail: "Creation is unavailable here until the requirements are met — System Status lists exactly what is missing.",
+      detail: "Creation is unavailable here until the requirements are met — Settings diagnostics lists exactly what is missing.",
       actions: [OPEN_STATUS],
     };
   }
@@ -89,20 +89,20 @@ export function readinessNoticeFor(input: ReadinessInput): ReadinessNotice | nul
     case "error":
       return {
         message: "The Linux environment failed to start.",
-        detail: "Retry the boot from System Status; your prompt stays here in the meantime.",
+        detail: "Retry the boot from Settings diagnostics; your prompt stays here in the meantime.",
         actions: [OPEN_STATUS],
       };
     case "stopped":
       return {
         message: "The Linux machine is stopped.",
-        detail: "Start it again from System Status; your prompt stays here in the meantime.",
+        detail: "Start it again from Settings diagnostics; your prompt stays here in the meantime.",
         actions: [OPEN_STATUS],
       };
     case "idle":
     default:
       return {
         message: "The Linux machine has not started yet — websites are created, built and previewed inside it.",
-        detail: "Boot it from System Status, or type now: your prompt waits here while it starts.",
+        detail: "Boot it from Settings diagnostics, or type now: your prompt waits here while it starts.",
         actions: [OPEN_STATUS],
       };
   }

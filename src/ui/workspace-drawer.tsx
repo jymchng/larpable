@@ -6,7 +6,7 @@
  * answers "where can I go from here?" in one surface: the workspace destinations (with
  * the secondary ones the bar routes through Tools named directly), the project the
  * workspace is working on, and the app-level places a session touches (a new project,
- * the Projects directory, System Status, Settings, the theme).
+ * the Projects directory, Settings, the theme).
  *
  * Deliberate boundaries:
  *
@@ -27,7 +27,7 @@
  * implementation for both the drawer and the bottom sheets, so the two can never drift.
  */
 
-import { Activity, Hammer, ListChecks, Plus, Sun, Moon, FolderKanban, type LucideIcon } from "lucide-react";
+import { Hammer, ListChecks, Plus, Sun, Moon, FolderKanban, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Sheet } from "@/ui/components/sheet";
@@ -48,7 +48,6 @@ export interface WorkspaceDrawerProps {
   onOpenChanges: () => void;
   /** Show the build output (Tools stage, build view). */
   onOpenBuild: () => void;
-  onOpenStatus: () => void;
   onOpenSettings: () => void;
   onNewProject: () => void;
   onOpenProjects: () => void;
@@ -68,7 +67,6 @@ export function WorkspaceDrawer({
   onStage,
   onOpenChanges,
   onOpenBuild,
-  onOpenStatus,
   onOpenSettings,
   onNewProject,
   onOpenProjects,
@@ -146,7 +144,6 @@ export function WorkspaceDrawer({
       </DrawerGroup>
 
       <DrawerGroup label="App">
-        <DrawerRow icon={Activity} label="System Status" onClick={compose(onClose, onOpenStatus)} testId="drawer-open-status" />
         <DrawerRow icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onClick={onToggleTheme} testId="drawer-toggle-theme" />
         <DrawerRow icon={STAGE_ICON.tools} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
       </DrawerGroup>

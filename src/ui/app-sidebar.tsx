@@ -23,7 +23,6 @@
  */
 
 import {
-  Activity,
   ExternalLink,
   FolderKanban,
   HelpCircle,
@@ -91,9 +90,6 @@ const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
   workspace: <LayoutDashboard aria-hidden="true" />,
   templates: <Plus aria-hidden="true" />,
   settings: <SettingsIcon aria-hidden="true" />,
-  // System Status is reached from the workspace's status chip and Settings, not from the
-  // sidebar (IA remediation §Entry points); the icon keeps the record complete.
-  status: <Activity aria-hidden="true" />,
 };
 
 export function AppSidebar({

@@ -94,6 +94,7 @@ describe("the markdown reply", () => {
     });
     expect(html).toContain('data-testid="chat-assistant"');
     expect(html).toContain('data-testid="markdown-code"');
+    expect(html).toContain('class="bg-muted/70 max-w-[90%] rounded-xl px-2.5 py-1.5 text-[13px]"');
     expect(html).toContain("npm install");
     expect(html).toMatch(/data-streaming="false"/);
   });

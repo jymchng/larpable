@@ -8,22 +8,16 @@
  * - **type and send** (`chat-input`, `chat-send`), disabled with a *reason* when there is
  *   nothing to send to (no machine, no provider, a run in flight);
  * - **stop a run** (`chat-stop`), which is the §13 "cancellation" half of build progress;
- * - **inspect a tool call** (`chat-tool-output`), which is a `<details>` element rather than
- *   conditional rendering: the output is in the DOM and openable without JavaScript state, so
- *   a static-markup test can prove it is there and a keyboard user can open it.
+ * - **follow tool activity** (`chat-tool-activity`), shown as a compact status line without
+ *   expandable tool-call cards or raw tool output.
  *
- * Two honesty rules are in the markup rather than in a comment elsewhere:
- *
- * - A tool row's `data-status` is the loop's own status (`running`/`ok`/`failed`); there is no
- *   fifth "probably fine" state.
- * - When a tool's output or result was clipped, the pane says so (`data-truncated` plus a
- *   sentence), because a silently shortened build log reads as a shorter build.
+ * Tool statuses remain the loop's own (`running`/`ok`/`failed`); raw output stays out of the
+ * conversation UI.
  */
 
 import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Send, SquareTerminal, Wrench, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/agent-activity";
@@ -130,9 +124,8 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      {/* The activity timeline (§7.3): what the agent is doing, in words, while it does it.
-          A live view only — the finished record stays in the transcript below, where every
-          tool call is still openable (§7.4). */}
+      {/* Tool calls remain visible only as compact activity lines; raw output is not part of
+          the conversation transcript. */}
       {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} /> : null}
 
       <ol
@@ -254,15 +247,17 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
         <li
           data-testid="chat-assistant"
           data-streaming={entry.streaming ? "true" : "false"}
-          className="text-[13px] break-words"
+          className="flex justify-start break-words"
         >
-          <MarkdownView text={entry.text} />
-          {entry.streaming ? (
-            <span
-              aria-hidden="true"
-              className="bg-foreground ml-0.5 inline-block h-3.5 w-1.5 animate-pulse align-text-bottom"
-            />
-          ) : null}
+          <div className="bg-muted/70 max-w-[90%] rounded-xl px-2.5 py-1.5 text-[13px]">
+            <MarkdownView text={entry.text} />
+            {entry.streaming ? (
+              <span
+                aria-hidden="true"
+                className="bg-foreground ml-0.5 inline-block h-3.5 w-1.5 animate-pulse align-text-bottom"
+              />
+            ) : null}
+          </div>
         </li>
       );
 
@@ -297,63 +292,20 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
 function ToolRow({ entry }: { entry: ChatToolEntry }): ReactNode {
   return (
     <li
-      data-testid="chat-tool"
+      data-testid="chat-tool-activity"
       data-tool={entry.name}
       data-status={entry.status}
-      data-parallel={entry.parallel ? "true" : "false"}
-      className="border-border/70 rounded-md border px-1.5 py-1"
+      aria-label={`${entry.label}: ${entry.status}`}
+      className="text-muted-foreground flex items-center gap-1 px-2 py-0.5 text-[11px]"
     >
-      <div className="flex items-center gap-1.5">
-        {entry.status === "running" ? (
-          <Loader2 aria-hidden="true" className="text-muted-foreground size-3 animate-spin" />
-        ) : entry.status === "ok" ? (
-          <Badge variant="success" className="px-1 py-0 font-mono text-[10px]">
-            ok
-          </Badge>
-        ) : (
-          <Badge variant="destructive" className="px-1 py-0 font-mono text-[10px]">
-            failed
-          </Badge>
-        )}
-        <span className="truncate text-[12.5px] font-medium">{entry.label}</span>
-        {entry.summary.length > 0 ? (
-          <code className="text-muted-foreground truncate font-mono text-[11px]">{entry.summary}</code>
-        ) : null}
-        {entry.parallel ? (
-          <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10px]">parallel</span>
-        ) : null}
-        {entry.durationMs !== null ? (
-          <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10px]">
-            {entry.durationMs < 1000
-              ? `${String(entry.durationMs)} ms`
-              : `${(entry.durationMs / 1000).toFixed(1)} s`}
-          </span>
-        ) : null}
-      </div>
-
-      {entry.error !== null ? (
-        <p data-testid="chat-tool-error" className="text-destructive mt-1 text-[11.5px]">
-          {entry.error}
-        </p>
-      ) : null}
-
-      {entry.output.length > 0 || entry.result !== null ? (
-        <details data-testid="chat-tool-output" className="mt-1">
-          <summary className="text-muted-foreground cursor-pointer font-mono text-[10.5px]">
-            Output{entry.truncated ? " (shortened)" : ""}
-          </summary>
-          {entry.output.length > 0 ? (
-            <pre className="bg-muted/40 mt-1 max-h-40 overflow-auto rounded p-1.5 font-mono text-[10.5px] break-words whitespace-pre-wrap">
-              {entry.output}
-            </pre>
-          ) : null}
-          {entry.result !== null ? (
-            <pre className="bg-muted/40 mt-1 max-h-40 overflow-auto rounded p-1.5 font-mono text-[10.5px] break-words whitespace-pre-wrap">
-              {entry.result}
-            </pre>
-          ) : null}
-        </details>
-      ) : null}
+      {entry.status === "running" ? (
+        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+      ) : entry.status === "ok" ? (
+        <Check aria-hidden="true" className="size-3" />
+      ) : (
+        <CircleAlert aria-hidden="true" className="text-destructive size-3" />
+      )}
+      <span className="truncate">{entry.label}</span>
     </li>
   );
 }

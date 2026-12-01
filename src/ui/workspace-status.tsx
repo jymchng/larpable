@@ -44,7 +44,7 @@ export function healthDotTone(kind: OverallHealth["kind"]): StatusTone {
 export interface WorkspaceStatusIndicatorProps extends BootIndicatorInput {
   /** The overall verdict, derived once by the caller from the same state. */
   health: OverallHealth;
-  /** Open the canonical System Status surface. */
+  /** Open the Settings diagnostics. */
   onOpenStatus: () => void;
   /** Retry the boot after a failure. The same action System Status offers. */
   onRetry: () => void;
@@ -115,7 +115,7 @@ export function WorkspaceStatusIndicator({
   // "Ready" over a browser that cannot boot the machine at all.
   const detail =
     state.kind === "blocked"
-      ? "This browser cannot boot the Linux environment. Open System Status for the requirements."
+      ? "This browser cannot boot the Linux environment. Open Settings diagnostics for the requirements."
       : health.detail;
 
   return (
@@ -129,7 +129,7 @@ export function WorkspaceStatusIndicator({
       aria-label={`System status: ${health.label}. ${detail}`}
       title={`${health.label} — open System Status`}
       // The chip is a primary tap target on a phone — it is the one control that opens
-      // System Status from the workspace — so it carries the touch floor like every
+      // Settings diagnostics from the workspace — so it carries the touch floor like every
       // other control: 36 px of ink below `lg` (the dot needs the horizontal padding to
       // reach the 44 px hit width when the label is hidden) and the same invisible
       // margin the icon buttons use. `scripts/mobile-acceptance.ts` measures it.

@@ -3,9 +3,8 @@
  *
  * The information-architecture remediation (docs/ui-information-architecture.md) reorganises
  * the app around five principal destinations — Home, Projects, Templates, Workspace and
- * Settings — plus one technical destination, System Status. Templates is a view of Home
- * (the landing page scrolled to the gallery), so it is not its own surface here; the other
- * four and System Status are.
+ * Settings. Templates is a view of Home (the landing page scrolled to the gallery),
+ * so it is not its own surface here.
  *
  * The workspace keeps every surface mounted — the same trick the phone's stage switcher
  * uses (`src/ui/stage.ts`) — so switching surfaces can never drop a streaming reply, a
@@ -17,14 +16,13 @@
  */
 
 /** The surfaces, in the order the sidebar lists them. */
-export type SurfaceKind = "landing" | "projects" | "workspace" | "settings" | "status";
+export type SurfaceKind = "landing" | "projects" | "workspace" | "settings";
 
 export const SURFACES: readonly SurfaceKind[] = [
   "landing",
   "projects",
   "workspace",
   "settings",
-  "status",
 ];
 
 /** The short word each surface is known by in the navigation. */
@@ -33,7 +31,6 @@ export const SURFACE_LABEL: Record<SurfaceKind, string> = {
   projects: "Projects",
   workspace: "Workspace",
   settings: "Settings",
-  status: "System Status",
 };
 
 /** What navigating there does, for `aria-label` and for the collapsed sidebar's tooltips. */
@@ -42,7 +39,6 @@ export const SURFACE_HINT: Record<SurfaceKind, string> = {
   projects: "Find, open, rename or delete a project",
   workspace: "Build with the agent and preview the site",
   settings: "Configure providers, preview and appearance",
-  status: "Machine health, build and preview diagnostics",
 };
 
 /** The surface a fresh page opens on. Creation is the entry point, not the tools. */
@@ -54,8 +50,7 @@ export function isSurface(value: unknown): value is SurfaceKind {
     value === "landing" ||
     value === "projects" ||
     value === "workspace" ||
-    value === "settings" ||
-    value === "status"
+    value === "settings"
   );
 }
 
@@ -82,19 +77,20 @@ export function surfaceFromSearch(search: string): SurfaceKind {
  */
 
 /** The canonical Settings sections, in page order. */
-export type SettingsSection = "general" | "ai" | "preview" | "advanced";
+export type SettingsSection = "general" | "ai" | "preview" | "diagnostics" | "advanced";
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   "general",
   "ai",
   "preview",
+  "diagnostics",
   "advanced"];
 
 /** The section Settings opens on when a link names none. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "general";
 
 export function isSettingsSection(value: unknown): value is SettingsSection {
-  return value === "general" || value === "ai" || value === "preview" || value === "advanced";
+  return value === "general" || value === "ai" || value === "preview" || value === "diagnostics" || value === "advanced";
 }
 
 /**

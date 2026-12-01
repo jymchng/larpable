@@ -41,7 +41,7 @@ export interface DiscoveryHeroProps {
   /** The structured first-run notice (see `readiness.ts`) — null when nothing needs saying. */
   readinessNotice?: ReadinessNotice | null;
   /** The canonical destinations a notice's actions link to. Both are real navigations. */
-  onOpenSystemStatus?: () => void;
+  onOpenDiagnostics?: () => void;
   onOpenProviderSettings?: () => void;
   /** Early access to the gallery (in-page jump) and the Projects directory (navigation). */
   onBrowseTemplates?: () => void;
@@ -59,7 +59,7 @@ export function DiscoveryHero({
   composerBusy = false,
   autoFocusComposer = false,
   readinessNotice = null,
-  onOpenSystemStatus,
+  onOpenDiagnostics,
   onOpenProviderSettings,
   onBrowseTemplates,
   onBrowseProjects,
@@ -140,7 +140,7 @@ export function DiscoveryHero({
                     key={action.kind}
                     type="button"
                     data-testid={`readiness-action-${action.kind}`}
-                    onClick={action.kind === "status" ? onOpenSystemStatus : onOpenProviderSettings}
+                    onClick={action.kind === "diagnostics" ? onOpenDiagnostics : onOpenProviderSettings}
                     className="border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px]"
                   >
                     {action.label}

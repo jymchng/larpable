@@ -47,7 +47,6 @@ function pageProps(overrides: Partial<Parameters<typeof SettingsPage>[0]> = {}) 
     onThemeChange: () => undefined,
     preset: "balanced" as const,
     onPresetChange: () => undefined,
-    onOpenSystemStatus: () => undefined,
     version: "9.9.9",
     ...overrides,
   };
@@ -66,9 +65,8 @@ describe("SettingsPage", () => {
     // Machine facts are not settings — the environment card is gone from this page.
     expect(html).not.toContain('data-testid="settings-section-environment"');
     expect(html).not.toContain('data-testid="environment-panel"');
-    // …and the page links to where they went.
-    expect(html).toContain('data-testid="settings-section-status"');
-    expect(html).toContain('data-testid="settings-open-system-status"');
+    expect(html).not.toContain('data-testid="settings-section-status"');
+    expect(html).not.toContain('data-testid="settings-open-system-status"');
   });
 
   it("renders live environment and browser requirements only when diagnostics are supplied", () => {
@@ -148,14 +146,19 @@ describe("SettingsPage", () => {
     expect(html).toContain("docs/security.md");
   });
 
-  it("hands the machine's facts to System Status instead of copying them", () => {
-    const events: string[] = [];
+  it("keeps machine diagnostics within Settings instead of linking to a standalone page", () => {
     const html = renderToStaticMarkup(
-      <SettingsPage {...pageProps({ onOpenSystemStatus: () => events.push("status") })} />,
+      <SettingsPage
+        {...pageProps({
+          environment: { ...INITIAL_ENVIRONMENT, status: "ready", distro: "debian" },
+          support: evaluateSupport({ jspi: true, crossOriginIsolated: true, sharedArrayBuffer: true }),
+        })}
+      />,
     );
-    expect(html).toContain("System Status page");
-    // The old facts are gone from this page — no boot summary, no boot duration.
-    expect(html).not.toContain("Linux: Ready");
-    expect(html).not.toContain("booted in");
+    expect(html).toContain('data-testid="settings-section-diagnostics"');
+    expect(html).toContain('data-testid="environment-verdict"');
+    expect(html).toContain('data-testid="requirements-status"');
+    expect(html).not.toContain("System Status page");
+    expect(html).not.toContain('data-testid="settings-open-system-status"');
   });
 });

@@ -19,30 +19,29 @@ derives from the same controller the canonical page reads.
 | Home | The product's discovery experience: hero with the real composer, a pinned assembly stage, a features section, a drawn-pipeline stage, the template gallery, a curated recent-projects section with a hand-off to Projects, and a closing band (v0.3 overhaul — `docs/design-language.md`) | `src/ui/landing.tsx`, `src/ui/discovery/` |
 | Projects | The canonical project directory: search, grid/list views, the manager's own open/rename/delete actions, empty and unavailable states | `src/ui/projects-page.tsx` |
 | Workspace | The development experience: agent + preview + inspector + build panel; on a phone, a bottom navigation (Agent · Preview · Files · Tools), a hamburger drawer, bottom sheets and a Tools launcher screen | `src/ui/dashboard.tsx`, `src/ui/workspace-nav.tsx`, `src/ui/workspace-drawer.tsx`, `src/ui/tools-menu.tsx`, `src/ui/components/sheet.tsx` |
-| Settings | The canonical settings experience: General, AI, Preview, Advanced, plus a link to System Status | `src/ui/settings-page.tsx` |
-| System Status | The canonical diagnostics destination: overall verdict, the status-facts list rendered once, browser requirements, the Linux environment with its boot / self-test / shutdown controls | `src/ui/system-status.tsx` |
+| Settings | The canonical settings experience: General, AI, Preview, Diagnostics, Advanced; diagnostics includes machine status, browser requirements and environment controls | `src/ui/settings-page.tsx`, `src/ui/system-status.tsx` |
 
 Templates is a view of Home (the landing page scrolled to the gallery), not a separate
 surface. All surfaces stay mounted in `app-shell.tsx`; the visible one is chosen by CSS
 keyed on `data-surface`, so navigation never drops a streaming reply, a build in flight,
 the terminal or the conversation. `?surface=` names any of them; `?surface=settings`
-accepts `&section=general|ai|preview|advanced` (`src/ui/surface.ts`).
+accepts `&section=general|ai|preview|diagnostics|advanced` (`src/ui/surface.ts`).
 
 ## The duplication audit, and what happened to each finding
 
 | # | Finding (before) | Disposition |
 | --- | --- | --- |
-| 1 | `StatusFacts` rendered three times: debug popover, inspector Diagnostics tab, bottom panel Diagnostics tab | **Consolidated.** One render, on System Status. The inspector and the bottom panel lost their Diagnostics tabs; the debug popover became a summary (environment sentence + support verdict + requirements) with an *Open System Status* link. |
-| 2 | `EnvironmentPanel` (boot / self-test / shutdown + machine facts) rendered three times: debug popover, inspector Environment tab, Settings page | **Consolidated.** One render, on System Status. Machine facts left Settings (health is a fact, not a preference); the popover no longer embeds the machine card. |
+| 1 | `StatusFacts` rendered three times: debug popover, inspector Diagnostics tab, bottom panel Diagnostics tab | **Consolidated.** One render, in Settings diagnostics. The inspector and bottom panel lost their Diagnostics tabs; the debug popover remains a summary with an *Open Settings diagnostics* link. |
+| 2 | `EnvironmentPanel` (boot / self-test / shutdown + machine facts) rendered three times: debug popover, inspector Environment tab, Settings page | **Consolidated.** One render, in Settings diagnostics. The popover no longer embeds the machine card. |
 | 3 | `SettingsPanel` (provider + preview) rendered twice: the workspace cog's popover and the Settings page | **Consolidated.** One implementation, on Settings. The cog is navigation now: it opens Settings with the AI section highlighted (`?surface=settings&section=ai`). |
 | 4 | Project management spread over the landing cards (CRUD), the sidebar (open-only) and a `ProjectSwitcher` component that no surface mounted | **Consolidated.** Projects is the canonical directory (CRUD). The landing keeps a curated recent section (same cards, same store, same order) with a *View all projects* hand-off; the sidebar's recent rows are a navigation shortcut with an *All projects* link. The unused `ProjectSwitcher` was removed; its shared wording helpers moved to `src/ui/project-time.ts`. |
-| 5 | The boot indicator and the workspace's lack of an overall verdict: the header answered "is the machine up?" while build/preview failures surfaced only in their own panes | **Merged.** One `WorkspaceStatusIndicator`: machine chrome (spinner, retry) while the machine is in motion — same testids as before, so the autoboot evidence stays valid — and a compact overall verdict chip (`Ready / Starting / Attention / Failed`) derived once by `overallHealth` (`src/ui/status-summary.ts`), which System Status's summary reads too. Clicking it opens System Status. |
+| 5 | The boot indicator and the workspace's lack of an overall verdict: the header answered "is the machine up?" while build/preview failures surfaced only in their own panes | **Merged.** One `WorkspaceStatusIndicator`: machine chrome (spinner, retry) while the machine is in motion — and a compact overall verdict chip (`Ready / Starting / Attention / Failed`) derived once by `overallHealth` (`src/ui/status-summary.ts`). Clicking it opens Settings diagnostics. |
 | 6 | Build information had no history view; the manager kept `history()` but the panel showed only the last attempt | **Extended.** The bottom panel is the build's one home: live status, the manager's record, and the session's history (Level 2 of the build-information split). The preview never reproduces the log. |
 | 7 | Project cards carried two permanent secondary actions each (rename, delete) | **Refined.** One overflow menu per card; the destructive flow keeps its two-press confirmation. Same testids, new address. |
 
 Deliberately **kept** repetition (different levels of detail, not duplicates):
 
-- The workspace's compact status chip and System Status's full page — summary vs. report.
+- The workspace's compact status chip and Settings diagnostics' full report — summary vs. report.
 - A toast announcing a build and the build panel's persistent record — news vs. state.
 - The environment sentence in the debug popover and the `sr-only` live region — one for the
   eye, one for the screen reader, counted and asserted as exactly two.
@@ -59,7 +58,7 @@ presentational or derived:
 | Project collection, active project, CRUD | `useProjects` / the project store | Every surface (Projects, Home, sidebar) reads the same sorted list |
 | Which surface is on screen | `App` (`useState`), initial value from `?surface=` | Session state; all surfaces stay mounted |
 | Settings section highlight | `App`, initial value from `?section=` | `null` when no link named one — the highlight is an arrival cue, not decoration |
-| Overall health verdict | `overallHealth` (`src/ui/status-summary.ts`), pure | One derivation, two consumers (workspace chip, System Status summary) |
+| Overall health verdict | `overallHealth` (`src/ui/status-summary.ts`), pure | One derivation, two consumers (workspace chip, Settings diagnostics) |
 | Inspector tab (`files` / `changes`) | `preferences.ts` | Retired stored values (`environment` / `diagnostics`) read as `files` |
 | Theme, sidebar, presets, panel visibility | `preferences.ts` | Unchanged owner, same storage key |
 | Machine operations | The environment controller | Reached from System Status only |
@@ -105,9 +104,9 @@ The workspace's mobile experience was rebuilt around one primary surface at a ti
   project and switches without leaving; a popover at tablet widths and up, a bottom
   sheet below. CRUD stays on Projects (destructive actions in a quick-switcher are how
   the wrong row loses a project).
-- **Bottom sheets** (`src/ui/components/sheet.tsx`): one primitive for the drawer, the
-  overflow sheet and the project sheet — modal dialog semantics, focus management,
-  safe areas, portal past the shell's clipping.
+- **Bottom sheets** (`src/ui/components/sheet.tsx`): one primitive for the drawer and the
+  project sheet — modal dialog semantics, focus management, safe areas, portal past the
+  shell's clipping.
 - **Tools launcher** (`src/ui/tools-menu.tsx`): named, described rows with their facts
   (change count, build verdict, health dot), opening the same mounted panes the desktop
   uses.

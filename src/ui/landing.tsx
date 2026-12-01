@@ -60,7 +60,7 @@ export interface LandingProps {
   /** The machine's one-line state for the composer's context line, or null to print nothing. */
   readinessNotice?: ReadinessNotice | null;
   /** The canonical destinations a readiness notice's actions navigate to. */
-  onOpenSystemStatus?: () => void;
+  onOpenDiagnostics?: () => void;
   onOpenProviderSettings?: () => void;
   autoFocusComposer?: boolean;
   composerBusy?: boolean;
@@ -98,7 +98,7 @@ export function Landing({
   projectsUnavailable = false,
   projectsError = null,
   readinessNotice = null,
-  onOpenSystemStatus,
+  onOpenDiagnostics,
   onOpenProviderSettings,
   autoFocusComposer = false,
   composerBusy = false,
@@ -158,7 +158,7 @@ export function Landing({
         composerBusy={composerBusy}
         autoFocusComposer={autoFocusComposer}
         readinessNotice={readinessNotice}
-        onOpenSystemStatus={onOpenSystemStatus}
+        onOpenDiagnostics={onOpenDiagnostics}
         onOpenProviderSettings={onOpenProviderSettings}
         onBrowseTemplates={browseTemplates}
         onBrowseProjects={onViewAllProjects}

@@ -37,7 +37,15 @@ export function TemplateGallery({
   className,
 }: TemplateGalleryProps): ReactNode {
   const [category, setCategory] = useState<TemplateCategory>(initialCategory);
+  const [page, setPage] = useState(1);
   const visible = templatesInCategory(category);
+  const pageSize = 6;
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const pageItems = visible.slice((page - 1) * pageSize, page * pageSize);
+  const selectCategory = (next: TemplateCategory): void => {
+    setCategory(next);
+    setPage(1);
+  };
 
   return (
     <section
@@ -59,7 +67,7 @@ export function TemplateGallery({
               data-selected={selected ? "true" : "false"}
               aria-pressed={selected}
               disabled={disabled}
-              onClick={() => setCategory(candidate)}
+              onClick={() => selectCategory(candidate)}
               className={cn(
                 "min-h-[28px] rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 selected
@@ -74,7 +82,7 @@ export function TemplateGallery({
       </div>
 
       <ul data-testid="template-grid" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map((template) => (
+        {pageItems.map((template) => (
           <li
             key={template.id}
             data-testid="template-card"
@@ -103,6 +111,50 @@ export function TemplateGallery({
           </li>
         ))}
       </ul>
+      {pageCount > 1 ? (
+        <nav aria-label="Template pages" className="flex items-center justify-center gap-1 pt-2">
+          <button
+            type="button"
+            data-testid="template-page-previous"
+            aria-label="Previous template page"
+            disabled={page === 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            className="min-h-8 rounded-md border px-3 text-xs disabled:opacity-50"
+          >
+            Previous
+          </button>
+          {Array.from({ length: pageCount }, (_, index) => {
+            const pageNumber = index + 1;
+            return (
+              <button
+                key={pageNumber}
+                type="button"
+                data-testid={`template-page-${pageNumber}`}
+                aria-label={`Template page ${pageNumber}`}
+                aria-current={pageNumber === page ? "page" : undefined}
+                onClick={() => setPage(pageNumber)}
+                className={cn(
+                  "min-h-8 min-w-8 rounded-md border text-xs",
+                  pageNumber === page ? "bg-primary/10 border-primary/50" : "",
+                )}
+              >
+                {pageNumber}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            data-testid="template-page-next"
+            aria-label="Next template page"
+            disabled={page === pageCount}
+            onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+            className="min-h-8 rounded-md border px-3 text-xs disabled:opacity-50"
+          >
+            Next
+          </button>
+          <span className="sr-only" aria-live="polite">Page {page} of {pageCount}</span>
+        </nav>
+      ) : null}
       {visible.length === 0 ? (
         <p className="text-muted-foreground text-[12px]">No templates in this category yet.</p>
       ) : null}

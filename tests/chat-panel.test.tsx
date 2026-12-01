@@ -73,25 +73,22 @@ describe("ChatPanel", () => {
     expect(render(initialChat())).not.toContain('data-testid="chat-stop"');
   });
 
-  it("reports a tool row with the loop's own status", () => {
+  it("keeps tool calls as compact status activity without exposing call details or output", () => {
     const html = render({
       entries: [failedTool],
       running: false,
       toolsRunning: 0,
       lastStop: "tool-errors",
     });
+    expect(html).toContain('data-testid="chat-tool-activity"');
     expect(html).toContain('data-tool="build_project"');
     expect(html).toContain('data-status="failed"');
     expect(html).toContain("Building the site");
-    expect(html).toContain("1.2 s");
-    expect(html).toContain('data-testid="chat-tool-error"');
-  });
-
-  it("keeps a clipped tool log openable, and says it was shortened", () => {
-    const html = render({ entries: [failedTool], running: false, toolsRunning: 0, lastStop: null });
-    expect(html).toContain("<details");
-    expect(html).toContain('data-testid="chat-tool-output"');
-    expect(html).toContain("Output (shortened)");
+    expect(html).not.toContain('data-testid="chat-tool"');
+    expect(html).not.toContain('data-testid="chat-tool-output"');
+    expect(html).not.toContain('data-testid="chat-tool-error"');
+    expect(html).not.toContain("TS2307");
+    expect(html).not.toContain("vite build");
   });
 
   it("renders a stop as a notice with its tone", () => {

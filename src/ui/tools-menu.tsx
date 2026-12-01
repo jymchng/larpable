@@ -11,7 +11,7 @@
  *
  * - **menu** — this launcher. Each row names a tool, says in one line what it is, and
  *   carries the one fact that makes the choice easy (the change count, the build's own
- *   verdict, the health dot).
+ *   verdict).
  * - **inspector / build** — the row's destination. These are the *same mounted panes*
  *   the desktop uses (the inspector column, the bottom panel), shown by the stylesheet
  *   for the stage's duration — no re-mount, no lost scroll position, no second home for
@@ -22,14 +22,13 @@
  * terminal here: the element cannot move between DOM parents (a live pty tears down),
  * and a launcher row is honest about being a door.
  *
- * System Status is a row for the same reason: diagnostics has one canonical destination
- * (the IA remediation's rule), and linking to it is what a launcher is for.
+ * The Tools menu lists the workspace's secondary capabilities — Terminal, Changes and
+ * Build output. Machine diagnostics live in Settings.
  */
 
-import { Activity, ChevronLeft, Hammer, ListChecks, SquareTerminal } from "lucide-react";
+import { ChevronLeft, Hammer, ListChecks, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
 import { cn } from "@/lib/utils";
 
@@ -42,25 +41,18 @@ export interface ToolsMenuProps {
    * Build output row's trailing readout. Null before the first build.
    */
   buildLabel: string | null;
-  /** Tone for the health dot beside System Status. */
-  healthTone: StatusTone;
-  healthLabel: string;
   onTerminal: () => void;
   onChanges: () => void;
   onBuild: () => void;
-  onStatus: () => void;
   className?: string;
 }
 
 export function ToolsMenu({
   changeCount,
   buildLabel,
-  healthTone,
-  healthLabel,
   onTerminal,
   onChanges,
   onBuild,
-  onStatus,
   className,
 }: ToolsMenuProps): ReactNode {
   return (
@@ -103,14 +95,6 @@ export function ToolsMenu({
           ) : null
         }
         onClick={onBuild}
-      />
-      <ToolRow
-        testId="tools-status"
-        icon={Activity}
-        label="System Status"
-        detail="Environment, requirements and machine facts"
-        trailing={<StatusDot testId="tools-health-dot" tone={healthTone} label={healthLabel} />}
-        onClick={onStatus}
       />
     </div>
   );

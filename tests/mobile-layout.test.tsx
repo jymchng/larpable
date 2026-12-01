@@ -183,12 +183,15 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
     expect(html).toContain('data-testid="terminal-slot"');
   });
 
-  it("carries the mobile chrome: hamburger, project selector and overflow", () => {
+  it("carries the mobile chrome: hamburger and project selector, without overflow actions", () => {
     const html = dashboard();
 
     expect(html).toContain('data-testid="workspace-menu-toggle"');
     expect(html).toContain('data-testid="project-selector"');
-    expect(html).toContain('data-testid="workspace-overflow-toggle"');
+    expect(html).not.toContain('data-testid="workspace-overflow-toggle"');
+    expect(html).not.toContain('data-testid="overflow-open-settings"');
+    expect(html).not.toContain('data-testid="overflow-reload-preview"');
+    expect(html).not.toContain('data-testid="overflow-toggle-theme"');
   });
 
   it("renders the Tools screen the fourth bar slot opens", () => {
@@ -198,7 +201,7 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
     expect(html).toContain('data-testid="tools-terminal"');
     expect(html).toContain('data-testid="tools-changes"');
     expect(html).toContain('data-testid="tools-build"');
-    expect(html).toContain('data-testid="tools-status"');
+    expect(html).not.toContain('data-testid="tools-status"');
   });
 });
 
