@@ -17,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ToolsMenu, ToolsBackBar } from "../src/ui/tools-menu";
 import { WorkspaceBottomNav, STAGE_ICON } from "../src/ui/workspace-nav";
 import { ProjectSelector } from "../src/ui/project-selector";
+import { Dashboard } from "../src/ui/dashboard";
+import { INITIAL_ENVIRONMENT } from "../src/env/status";
 import { evaluateMediaQuery } from "../src/ui/use-media-query";
 import type { ProjectMetadata } from "../src/projects/store";
 
@@ -181,6 +183,49 @@ describe("the project selector", () => {
         "No projects yet",
       );
     });
+  });
+});
+
+describe("the terminal back navigation", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+  let root: Root | null = null;
+  let container: HTMLDivElement | null = null;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    act(() => {
+      root = createRoot(container!);
+      root.render(
+        <Dashboard
+          version="9.9.9"
+          environment={INITIAL_ENVIRONMENT}
+          initialStage="terminal"
+          chat={<div />}
+          terminal={<div data-testid="terminal-slot" />}
+        />,
+      );
+    });
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = null;
+    container = null;
+  });
+
+  it("returns from Terminal to the Tools launcher without leaving Workspace", () => {
+    const back = container?.querySelector<HTMLButtonElement>('[data-testid="tools-back"]');
+    expect(back?.textContent).toContain("Tools");
+    expect(container?.querySelector('[data-testid="terminal-slot"]')).not.toBeNull();
+
+    act(() => back?.click());
+
+    expect(container?.querySelector('[data-testid="main-panes"]')?.getAttribute("data-stage")).toBe("tools");
+    expect(container?.querySelector('[data-testid="tools-menu"]')).not.toBeNull();
+    expect(container?.querySelector('[data-testid="tools-terminal"]')).not.toBeNull();
   });
 });
 

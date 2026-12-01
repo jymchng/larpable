@@ -11,8 +11,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { INITIAL_ENVIRONMENT } from "../src/env/status";
-import { evaluateSupport } from "../src/env/support";
 import { SettingsPage } from "../src/ui/settings-page";
 import { defaultSettings } from "../src/llm/settings";
 
@@ -69,32 +67,18 @@ describe("SettingsPage", () => {
     expect(html).not.toContain('data-testid="settings-open-system-status"');
   });
 
-  it("renders live environment and browser requirements only when diagnostics are supplied", () => {
-    const basic = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
-    expect(basic).not.toContain('data-testid="settings-section-diagnostics"');
-
+  it("does not render browser diagnostics in Settings", () => {
     const html = renderToStaticMarkup(
       <SettingsPage
         {...pageProps({
-          environment: {
-            ...INITIAL_ENVIRONMENT,
-            status: "ready",
-            distro: "debian",
-            runtime: "node (guest shim)",
-            cpus: 2,
-            memoryMiB: 1024,
-          },
-          support: evaluateSupport({ jspi: false, crossOriginIsolated: true, sharedArrayBuffer: true }),
+          diagnostics: undefined,
         })}
       />,
     );
-    expect(html).toContain('data-testid="settings-section-diagnostics"');
-    expect(html).toContain("Linux: Ready | Distro: debian | Runtime: node (guest shim) | CPUs: 2 | Memory: 1024 MiB");
-    expect(html).toContain('data-testid="requirements-status"');
-    expect(html).toContain("2/3 met");
-    expect(html).toContain("WebAssembly JSPI");
-    expect(html).toContain('data-testid="app-version"');
-    expect(html).toContain("v9.9.9");
+    expect(html).not.toContain('data-testid="environment-verdict"');
+    expect(html).not.toContain('data-testid="requirements-summary"');
+    expect(html).not.toContain('data-testid="requirements-status"');
+    expect(html).not.toContain("WebAssembly JSPI");
   });
 
   it("marks the section a deep link named, and carries each section's DOM id", () => {
@@ -146,19 +130,10 @@ describe("SettingsPage", () => {
     expect(html).toContain("docs/security.md");
   });
 
-  it("keeps machine diagnostics within Settings instead of linking to a standalone page", () => {
-    const html = renderToStaticMarkup(
-      <SettingsPage
-        {...pageProps({
-          environment: { ...INITIAL_ENVIRONMENT, status: "ready", distro: "debian" },
-          support: evaluateSupport({ jspi: true, crossOriginIsolated: true, sharedArrayBuffer: true }),
-        })}
-      />,
-    );
-    expect(html).toContain('data-testid="settings-section-diagnostics"');
-    expect(html).toContain('data-testid="environment-verdict"');
-    expect(html).toContain('data-testid="requirements-status"');
-    expect(html).not.toContain("System Status page");
-    expect(html).not.toContain('data-testid="settings-open-system-status"');
+  it("does not render a duplicate machine diagnostics panel without the system diagnostics input", () => {
+    const html = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
+    expect(html).not.toContain('data-testid="settings-section-diagnostics"');
+    expect(html).not.toContain('data-testid="environment-verdict"');
+    expect(html).not.toContain('data-testid="requirements-status"');
   });
 });

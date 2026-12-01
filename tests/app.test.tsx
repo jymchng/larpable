@@ -97,6 +97,7 @@ describe("Dashboard", () => {
     const html = renderDashboard({ statusIndicator: renderIndicator({ health: READY_HEALTH }) });
 
     expect(html).toContain('data-testid="workspace-status"');
+    expect(html).not.toContain('data-testid="workspace-status-dot"');
     // Exactly one indicator: no boot spinner beside it, no second status strip.
     expect(html).not.toContain('data-testid="boot-spinner"');
     expect(html).not.toContain('data-testid="boot-failed"');

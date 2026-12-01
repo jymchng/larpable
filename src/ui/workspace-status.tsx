@@ -20,26 +20,10 @@ import { Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { bootIndicator, type BootIndicatorInput } from "@/ui/autoboot";
-import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
 import { IconButton } from "@/ui/components/icon-button";
 import { overallHealth, type OverallHealth } from "@/ui/status-summary";
 import { TOUCH_TARGET_HIT_AREA } from "@/ui/touch";
 import { cn } from "@/lib/utils";
-
-const HEALTH_TONE: Record<OverallHealth["kind"], StatusTone> = {
-  ready: "green",
-  starting: "amber",
-  attention: "amber",
-  failed: "red",
-};
-
-/**
- * The verdict's colour, exported for the surfaces that name the health elsewhere (the
- * Tools screen's System Status row): one map, so a chip and a row can never disagree.
- */
-export function healthDotTone(kind: OverallHealth["kind"]): StatusTone {
-  return HEALTH_TONE[kind];
-}
 
 export interface WorkspaceStatusIndicatorProps extends BootIndicatorInput {
   /** The overall verdict, derived once by the caller from the same state. */
@@ -128,19 +112,16 @@ export function WorkspaceStatusIndicator({
       // accessible name say so rather than implying the chip itself is the report.
       aria-label={`System status: ${health.label}. ${detail}`}
       title={`${health.label} — open System Status`}
-      // The chip is a primary tap target on a phone — it is the one control that opens
-      // Settings diagnostics from the workspace — so it carries the touch floor like every
-      // other control: 36 px of ink below `lg` (the dot needs the horizontal padding to
-      // reach the 44 px hit width when the label is hidden) and the same invisible
-      // margin the icon buttons use. `scripts/mobile-acceptance.ts` measures it.
+      // The chip is the primary tap target on a phone and opens Settings diagnostics, so
+      // its visible label and padding keep the hit area comfortably above the touch floor.
       className={cn(
         "inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-1 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 hover:bg-muted/60",
         "max-lg:min-h-9 max-lg:px-3.5",
         TOUCH_TARGET_HIT_AREA,
       )}
     >
-      <StatusDot testId="workspace-status-dot" tone={HEALTH_TONE[health.kind]} label={detail} />
-      <span aria-hidden="true" className="hidden text-[11px] font-medium sm:inline">
+      {/* Keep the verdict text visible at every width; the header no longer uses a status dot. */}
+      <span aria-hidden="true" className="text-[11px] font-medium">
         {health.label}
       </span>
     </button>

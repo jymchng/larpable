@@ -23,13 +23,9 @@
  * heading list works as the page's own table of contents.
  */
 
-import { Activity, Cpu, Layers, MonitorPlay, ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { Activity, Cpu, Layers, MonitorPlay, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
-import type { EnvironmentSnapshot } from "@/env/status";
-import { describeEnvironment } from "@/env/status";
-import type { SupportReport } from "@/env/support";
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
 import type { LlmSettings } from "@/llm/settings";
 import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
@@ -53,9 +49,6 @@ export interface SettingsPageProps {
   /** All live machine diagnostic facts and operation callbacks. */
   diagnostics?: Omit<SystemStatusProps, "version" | "className">;
   version: string;
-  /** Optional browser environment diagnostics. */
-  environment?: EnvironmentSnapshot;
-  support?: SupportReport;
   className?: string;
 }
 
@@ -79,8 +72,6 @@ export function SettingsPage({
   section = null,
   diagnostics,
   version,
-  environment,
-  support,
   className,
 }: SettingsPageProps): ReactNode {
   return (
@@ -181,22 +172,6 @@ export function SettingsPage({
           <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"}>
             <SystemStatusPage {...diagnostics} version={version} className="min-h-0 flex-none overflow-visible" />
           </SettingsSection>
-        ) : environment !== undefined && support !== undefined ? (
-          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"}>
-            <div className="space-y-2">
-              <dl data-testid="environment-verdict" className="font-mono text-[11px] leading-tight">
-                <div data-testid="environment-sentence" className="flex min-w-0 gap-1.5"><dt className="text-muted-foreground w-[4.75rem] shrink-0">Environment</dt><dd className="text-foreground min-w-0 flex-1 break-words">{describeEnvironment(environment)}</dd></div>
-                <div data-testid="support-verdict" data-ok={support.ok ? "true" : "false"} className="flex min-w-0 gap-1.5"><dt className="text-muted-foreground w-[4.75rem] shrink-0">Support</dt><dd className={cn("min-w-0 flex-1", support.ok ? "text-emerald-300" : "text-destructive")}>{support.ok ? "Kernel can boot" : "this browser cannot boot the kernel"}</dd></div>
-              </dl>
-              <div data-testid="requirements-summary" title={diagnosticRequirements(support)} className="flex min-w-0 items-center gap-1.5 text-[11.5px]">
-                <StatusDot testId="requirements-status" tone={diagnosticTone(support)} label={`Requirements: ${diagnosticPassed(support)}/3 met`} />
-                <span className="font-mono">{diagnosticPassed(support)}/3 met</span>
-                {support.simulated && <span className="text-muted-foreground italic">(simulated probe)</span>}
-              </div>
-              {support.problems.length > 0 && <ul data-testid="requirement-problems" className="space-y-1">{support.problems.map((problem) => <li key={problem} className="text-muted-foreground flex gap-1.5 text-[11.5px]"><TriangleAlert aria-hidden="true" className="text-destructive mt-0.5 size-3 shrink-0" /><span>{problem}</span></li>)}</ul>}
-              <div data-testid="debug-footer" className="text-muted-foreground flex items-center justify-end border-t pt-1 font-mono text-[10.5px]"><span data-testid="app-version">v{version}</span></div>
-            </div>
-          </SettingsSection>
         ) : null}
 
         <SettingsSection
@@ -260,20 +235,4 @@ function SettingsSection({
       </div>
     </section>
   );
-}
-
-function diagnosticPassed(support: SupportReport): number {
-  return [support.probe.jspi, support.probe.crossOriginIsolated, support.probe.sharedArrayBuffer].filter(Boolean).length;
-}
-function diagnosticTone(support: SupportReport): StatusTone {
-  const passed = diagnosticPassed(support);
-  return passed >= 3 ? "green" : passed > 0 ? "amber" : "red";
-}
-function diagnosticRequirements(support: SupportReport): string {
-  const checks = [
-    ["WebAssembly JSPI", support.probe.jspi, "available", "missing"],
-    ["Cross-origin isolation", support.probe.crossOriginIsolated, "isolated", "not isolated"],
-    ["SharedArrayBuffer", support.probe.sharedArrayBuffer, "available", "missing"],
-  ] as const;
-  return `Requirements: ${diagnosticPassed(support)}/3 met — ${checks.map(([name, ok, good, bad]) => `${name}: ${ok ? good : bad}`).join(" · ")}`;
 }
