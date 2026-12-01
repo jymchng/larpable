@@ -135,7 +135,7 @@ describe("the shared draft", () => {
     expect(reported).toBe("");
   });
 
-  it("sends the shared draft on Enter and clears it through the owner", () => {
+  it("keeps the shared draft on Enter and sends only from the send button", () => {
     const events: string[] = [];
     let draft = "build me a blog";
     function Panel() {
@@ -156,6 +156,11 @@ describe("the shared draft", () => {
     act(() => {
       const input = container!.querySelector('[data-testid="chat-input"]') as HTMLTextAreaElement;
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(events).toEqual([]);
+    expect(draft).toBe("build me a blog");
+    act(() => {
+      (container!.querySelector('[data-testid="chat-send"]') as HTMLButtonElement).click();
     });
     expect(events).toEqual(["send:build me a blog"]);
     expect(draft).toBe("");

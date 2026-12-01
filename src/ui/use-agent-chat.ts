@@ -21,12 +21,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionEnvironment } from "@/env/execution";
 import type { AgentSession } from "@/agent/session";
 import { createAgentSession } from "@/agent/session";
+import { toolsFor } from "@/agent/tools";
 import { chatProblem } from "@/ui/availability";
 import { settingsProblem } from "@/llm/settings";
 import { useMachineStatus } from "@/ui/use-environment-status";
 import type { BuildPort, NetlifyPort, PreviewPort } from "@/agent/tools/types";
 import { describeFindings } from "@/agent/claims";
+import { ProcessRegistry } from "@/agent/tools/processes";
 import { createProvider, type LlmSettings } from "@/llm/settings";
+import { executeComposerCommand } from "@/ui/composer-command";
 import { createChatController, type ChatController } from "@/ui/chat-controller";
 import type { ChatState } from "@/ui/chat";
 import { initialChat } from "@/ui/chat";
@@ -39,6 +42,7 @@ export interface UseAgentChatOptions {
   preview?: PreviewPort | null;
   /** Guest-absolute project root. Defaults to the environment's workspace. */
   root?: string;
+  selectedTools?: readonly string[];
 }
 
 export interface AgentChatControl {
@@ -62,10 +66,23 @@ export interface AgentChatControl {
   blocked: boolean;
   /** The whole reason, machine included — for the send button's tooltip, never for the layout. */
   blockedReason: string | null;
+  availableTools: readonly { name: string; description: string }[];
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
-  const { environment, settings, build, netlify, preview, root } = options;
+  const { environment, settings, build, netlify, preview, root, selectedTools } = options;
+  const availableTools = useMemo(() => {
+    if (environment === null) return [];
+    return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes: new ProcessRegistry() })
+      .map((tool) => ({ name: tool.definition.name, description: tool.definition.description }));
+  }, [environment, root, build, netlify, preview]);
+  const allowedNames = new Set(availableTools.map((tool) => tool.name));
+  const selectedNames = selectedTools === undefined ? allowedNames : new Set(selectedTools.filter((name) => allowedNames.has(name)));
+  const effectiveTools = useMemo(() => {
+    if (environment === null) return [];
+    const candidates = toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes: new ProcessRegistry() });
+    return candidates.filter((tool) => selectedNames.has(tool.definition.name));
+  }, [environment, root, build, netlify, preview, selectedTools]);
 
   const [state, setState] = useState<ChatState>(initialChat());
   const sessionRef = useRef<AgentSession | null>(null);
@@ -73,8 +90,8 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   // The session reads the *current* options; the ref is what `send` sees, so a re-render with
   // new ports does not force a new conversation.
-  const optionsRef = useRef({ environment, settings, build, netlify, preview, root });
-  optionsRef.current = { environment, settings, build, netlify, preview, root };
+  const optionsRef = useRef({ environment, settings, build, netlify, preview, root, tools: effectiveTools });
+  optionsRef.current = { environment, settings, build, netlify, preview, root, tools: effectiveTools };
 
   // The status is subscribed state, not a call made during render: a memo over the
   // environment object would freeze the "not available yet" sentence at boot time — measured
@@ -92,6 +109,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
         if (machine === null) {
           throw new Error("There is no Linux machine to run this turn against.");
         }
+        const agentPrompt = await executeComposerCommand(prompt, machine, signal, current.root ?? machine.workspacePath) ?? prompt;
         if (sessionRef.current === null) {
           sessionRef.current = createAgentSession({
             provider: createProvider(current.settings),
@@ -100,11 +118,12 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             build: current.build ?? null,
             netlify: current.netlify ?? null,
             preview: current.preview ?? null,
+            tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],
           });
         }
         const session = sessionRef.current;
-        const result = await session.send(prompt, { signal, onEvent });
+        const result = await session.send(agentPrompt, { signal, onEvent });
         return {
           stop: result.stop,
           reason: result.reason,
@@ -125,7 +144,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   useEffect(() => {
     sessionRef.current = null;
     controller.reset();
-  }, [controller, environment, settings.provider, settings.model, settings.apiKey]);
+  }, [controller, environment, settings.provider, settings.model, settings.apiKey, selectedTools]);
 
   const send = useCallback(
     (text: string) => {
@@ -141,5 +160,5 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     controller.reset();
   }, [controller]);
 
-  return { state, send, stop, reset, problem, blocked: blockedReason !== null, blockedReason };
+  return { state, send, stop, reset, problem, blocked: blockedReason !== null, blockedReason, availableTools };
 }

@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The prompt composer, driven: Enter submits, Shift+Enter is a newline, and a disabled
- * or busy composer refuses with its reason. jsdom rather than a static render, because
- * the composer's contract is keyboard behaviour.
+ * The prompt composer, driven: Enter inserts a newline; only the Arrow button submits.
  */
 
 import { act, useState } from "react";
@@ -55,26 +53,28 @@ describe("PromptComposer", () => {
     );
     expect(html).toContain('data-testid="prompt-composer-input"');
     expect(html).toContain('data-testid="prompt-composer-submit"');
-    expect(html).toContain("Enter to create");
+    expect(html).toContain("Enter for a new line");
   });
 
-  it("submits on Enter with the trimmed text, and clears the draft", () => {
+  it("keeps Enter as a newline and submits only from the Arrow button", () => {
     const sent: string[] = [];
     mount(<PromptComposer onSubmit={(text) => sent.push(text)} defaultValue="  a landing page  " />);
+    const input = container!.querySelector("textarea") as HTMLTextAreaElement;
     act(() => {
-      const input = container!.querySelector("textarea") as HTMLTextAreaElement;
-      // Controlled path: typing through the React onChange.
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
       setter.call(input, "  a landing page  ");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     act(() => {
-      (container!.querySelector("textarea") as HTMLTextAreaElement).dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-      );
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(sent).toEqual([]);
+    expect(input.value).toBe("  a landing page  ");
+    act(() => {
+      (container!.querySelector('[data-testid="prompt-composer-submit"]') as HTMLButtonElement).click();
     });
     expect(sent).toEqual(["a landing page"]);
-    expect((container!.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+    expect(input.value).toBe("");
   });
 
   it("keeps the draft on Shift+Enter and on ordinary typing", () => {

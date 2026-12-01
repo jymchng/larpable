@@ -5,9 +5,8 @@
  * learned to create a project on the landing page must find the same control in the chat
  * pane. The rules it keeps:
  *
- * - **Enter submits, Shift+Enter is a newline** — the convention every chat box has, and
- *   the one the existing chat composer already established (`chat-panel.tsx`), so the two
- *   composers behave identically by construction.
+ * - **Enter inserts a newline; the Arrow button submits**. Sending is always explicit, so multi-line
+ *   prompts never require a modifier key and a software keyboard's Enter key cannot accidentally send.
  * - **It grows with its content** but never collapses below its starting height; a tall
  *   prompt must not push the suggestions off the screen, so a hero composer caps its own
  *   height and scrolls inside.
@@ -22,7 +21,7 @@
  */
 
 import { ArrowUp, Loader2 } from "lucide-react";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -103,13 +102,6 @@ export function PromptComposer({
     onSubmit(text);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      submit();
-    }
-  };
-
   const canSend = !disabled && !busy && draft.trim().length > 0;
 
   return (
@@ -132,12 +124,11 @@ export function PromptComposer({
           }}
           value={draft}
           onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
           autoFocus={autoFocus}
           rows={hero ? 3 : 1}
           // Editable even when submission is gated: the prompt outlives the wait. The
           // send control (below) is where "not available yet" is enforced and explained.
-          enterKeyHint="send"
+          enterKeyHint="enter"
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
@@ -150,7 +141,7 @@ export function PromptComposer({
         />
         <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
           <span className="text-muted-foreground hidden text-[11px] sm:block">
-            {hint ?? "Enter to create · Shift+Enter for a new line"}
+            {hint ?? "Enter for a new line · use the Arrow button to send"}
           </span>
           <button
             type="button"
@@ -158,7 +149,7 @@ export function PromptComposer({
             onClick={submit}
             disabled={!canSend}
             aria-label={busy ? "Working…" : "Create"}
-            title={disabled && disabledReason !== null ? disabledReason : "Create (Enter)"}
+            title={disabled && disabledReason !== null ? disabledReason : "Create (use the Arrow button to send)"}
             className={cn(
               "bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
             )}

@@ -14,3 +14,4 @@ Workflow goal list as of 2026-11-18. This file is a project-side snapshot; the w
 - User requested at least 20 slash-command suggestions/actions. Candidate commands discussed: `/clear`, `/stop`, `/help`, `/new`, `/model`, `/tools`, `/status`, `/settings`, `/preview`, `/agent`, `/files`, `/changes`, `/build`, `/terminal`, `/theme`, `/export`, `/retry`, `/undo`, `/compact`, `/explain`.
 - `@mentions` should suggest files through the existing guest file-listing API and insert a selected path reference into prompt text (not attach file contents).
 5. **[pending] Implement explicit `! <bash>` composer shortcut.** Execute the remainder in the guest terminal, then send both command and captured output to the agent, with error/cancellation handling and focused tests.
+6. **[pending] Make Enter always insert a newline in both composers.** Send only through the Arrow button; remove conflicting Enter-submit toggle and revise interaction tests.

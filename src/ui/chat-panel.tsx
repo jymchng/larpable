@@ -24,6 +24,7 @@ import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/ag
 import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
 import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
+import { filterSlashCommands, type SlashCommand } from "@/ui/slash-commands";
 
 export interface ChatPanelProps {
   state: ChatState;
@@ -62,6 +63,14 @@ export interface ChatPanelProps {
    */
   draft?: string;
   onDraftChange?: (draft: string) => void;
+  /** Optional backend-supported models for the responsive action bar. */
+  modelId?: string;
+  modelIds?: readonly string[];
+  onModelChange?: (model: string) => void;
+  onOpenSettings?: () => void;
+  toolOptions?: readonly { name: string; description: string }[];
+  selectedTools?: readonly string[];
+  onToolsChange?: (tools: string[]) => void;
 }
 
 export function ChatPanel({
@@ -75,12 +84,18 @@ export function ChatPanel({
   emptyHint = "Describe the site you want. The agent writes files in the guest, builds them and previews the result.",
   draft,
   onDraftChange,
+  modelId,
+  modelIds = [],
+  onModelChange,
+  onOpenSettings,
+  toolOptions = [],
+  selectedTools = [],
+  onToolsChange,
 }: ChatPanelProps) {
   // Controlled when the caller owns the draft, uncontrolled when it does not — the old
   // behaviour, kept whole for a pane rendered on its own.
   const controlled = draft !== undefined && onDraftChange !== undefined;
   const [internalDraft, setInternalDraft] = useState("");
-  const [enterSubmits, setEnterSubmits] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const value = controlled ? (draft ?? "") : internalDraft;
   const setDraft = controlled ? onDraftChange : setInternalDraft;
@@ -89,6 +104,14 @@ export function ChatPanel({
   // Empty and idle is silent now: `describeChat` returns `""` for that state, so the status row
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
+  const commandActions: Partial<Record<SlashCommand["id"], () => void>> = {
+    ...(onOpenSettings === undefined ? {} : { settings: onOpenSettings }),
+    ...(state.running ? { stop: onStop } : {}),
+  };
+  const slashQuery = value.match(/^\/(\S*)$/);
+  const slashSuggestions = slashQuery === null
+    ? []
+    : filterSlashCommands(slashQuery[1]!).filter((command) => commandActions[command.id] !== undefined);
 
   // Controlled drafts may arrive from the landing composer or survive a hidden-tab switch;
   // size them on render as well as on keystrokes so prefilled multiline drafts fit immediately.
@@ -171,6 +194,53 @@ export function ChatPanel({
         }}
         className="border-t px-1.5 py-1"
       >
+        {onModelChange !== undefined && modelId !== undefined && modelIds.length > 0 ? (
+          <div className="mb-1 flex min-w-0 items-center justify-between gap-2" data-testid="chat-action-bar">
+            <label className="flex min-w-0 items-center gap-1.5">
+              <span className="text-muted-foreground shrink-0 text-[10px]">Model</span>
+              <select
+                data-testid="chat-model-select"
+                aria-label="Choose model"
+                value={modelId}
+                onChange={(event) => onModelChange(event.target.value)}
+                className="bg-background text-foreground min-w-0 max-w-36 rounded border px-1.5 py-1 text-[11px]"
+              >
+                {modelIds.map((id) => <option key={id} value={id}>{id}</option>)}
+              </select>
+            </label>
+            {onOpenSettings !== undefined ? (
+              <button
+                type="button"
+                data-testid="chat-more-actions"
+                aria-label="Open AI settings"
+                onClick={onOpenSettings}
+                className="text-muted-foreground hover:text-foreground min-h-8 shrink-0 rounded px-2 text-[11px]"
+              >More</button>
+            ) : null}
+          </div>
+        ) : null}
+        {onToolsChange !== undefined && toolOptions.length > 0 ? (
+          <details data-testid="chat-tool-selection" className="mb-1">
+            <summary className="text-muted-foreground cursor-pointer text-[11px]">Tools ({selectedTools.length}/{toolOptions.length})</summary>
+            <div className="grid max-h-32 grid-cols-2 gap-1 overflow-y-auto py-1">
+              {toolOptions.map((tool) => (
+                <label key={tool.name} className="flex items-center gap-1 text-[11px]" title={tool.description}>
+                  <input type="checkbox" checked={selectedTools.includes(tool.name)} onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
+                  {tool.name}
+                </label>
+              ))}
+            </div>
+          </details>
+        ) : null}
+        {slashQuery !== null ? (
+          <ul data-testid="chat-slash-suggestions" role="listbox" className="mb-1 rounded border p-1">
+            {slashSuggestions.length > 0 ? slashSuggestions.map((command) => (
+              <li key={command.id} role="option">
+                <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => { commandActions[command.id]?.(); setDraft(""); }}>{command.label} — {command.description}</button>
+              </li>
+            )) : <li className="text-muted-foreground px-2 py-1 text-xs">No available commands</li>}
+          </ul>
+        ) : null}
         <label htmlFor="chat-prompt" className="sr-only">
           Ask the agent to build or change something
         </label>
@@ -188,19 +258,6 @@ export function ChatPanel({
               textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
               setDraft(textarea.value);
             }}
-            onKeyDown={(event) => {
-              // Do not intercept an IME's confirmation Enter; Shift+Enter remains a newline.
-              if (
-                enterSubmits &&
-                event.key === "Enter" &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing &&
-                event.nativeEvent.keyCode !== 229
-              ) {
-                event.preventDefault();
-                submit();
-              }
-            }}
             // Focusing the box on a phone scrolls the keyboard up over the composer unless the
             // browser is told to keep it in view; `block: nearest` is the least jarring scroll.
             onFocus={(event) => {
@@ -211,7 +268,7 @@ export function ChatPanel({
             // be resumed): the send control and `submit()` enforce availability, not the box.
             // A greyed-out box would make the user wait for the boot and then retype from
             // memory; a writable one hands the same wait a sentence and a kept draft.
-            enterKeyHint="send"
+            enterKeyHint="enter"
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -223,17 +280,7 @@ export function ChatPanel({
             // size stays 12.5 px, where density is worth more than a magnifier.
             className="border-input bg-background focus-visible:ring-ring min-h-[38px] max-h-[160px] flex-1 resize-none overflow-y-hidden rounded-md border px-1.5 py-0.5 font-mono text-base outline-none focus-visible:ring-[3px] disabled:opacity-60 sm:text-[12.5px]"
           />
-          <button
-            type="button"
-            data-testid="chat-enter-mode"
-            aria-label={enterSubmits ? "Enter sends; change to Enter for newline" : "Enter inserts a newline; change to Enter to send"}
-            aria-pressed={enterSubmits}
-            title={enterSubmits ? "Enter sends · Shift+Enter adds a line" : "Enter adds a line · use Send to submit"}
-            onClick={() => setEnterSubmits((current) => !current)}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded px-1 py-1 text-[10px] leading-tight focus-visible:ring-[3px] focus-visible:outline-none"
-          >
-            {enterSubmits ? "↵ Send" : "↵ Newline"}
-          </button>
+          {/* Enter in the composer always inserts a newline; Send submits explicitly. */}
           {/* Send is the prompt's primary action, so it keeps the filled (primary) variant
               rather than the ghost one: the pictogram is the label, the fill is the emphasis. */}
           <Button
@@ -242,7 +289,7 @@ export function ChatPanel({
             data-testid="chat-send"
             aria-label={state.running ? "Sending…" : "Send the prompt"}
             // The machine's own reason, when there is one, without printing it in the pane.
-            title={blockedReason ?? "Send the prompt (Enter)"}
+            title={blockedReason ?? "Send the prompt"}
             disabled={!canSend}
             className="size-9 lg:size-8"
           >

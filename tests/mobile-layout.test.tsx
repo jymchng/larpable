@@ -267,10 +267,8 @@ describe("what a phone sees inside the panes", () => {
 
     expect(html).toContain("text-base");
     expect(html).toContain("sm:text-[12.5px]");
-    // Enter on a phone's keyboard is a newline by default; the hint makes it "send".
-    // (The legacy server renderer preserves the camelCase prop name; the DOM attribute is
-    // lower-case, which is why this compares case-insensitively.)
-    expect(html.toLowerCase()).toContain('enterkeyhint="send"');
+    // Enter on a phone's keyboard inserts a newline; explicit Arrow action sends.
+    expect(html.toLowerCase()).toContain('enterkeyhint="enter"');
     expect(html).toContain("min-h-[38px]");
   });
 

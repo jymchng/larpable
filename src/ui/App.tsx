@@ -6,7 +6,7 @@ import { DEFAULT_WORKSPACE_PATH } from "@/env/default-project";
 import { summarizeDistro } from "@/env/distro";
 import { distroAssetsQueryOptions } from "@/env/queries";
 import { applySupportSimulation, detectSupport } from "@/env/support";
-import { settingsProblem } from "@/llm/settings";
+import { settingsProblem, discoverModelIds } from "@/llm/settings";
 import { AppShell } from "@/ui/app-shell";
 import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
@@ -138,6 +138,12 @@ export function App() {
   });
 
   const settings = useLlmSettings();
+  const [selectedTools, setSelectedTools] = useState<string[] | null>(null);
+  const discoveredModels = useQuery({
+    queryKey: ["llm-model-ids"],
+    queryFn: () => discoverModelIds(),
+    staleTime: 5 * 60 * 1000,
+  });
   // Projects: the manager, the store that remembers them and the autosave watcher, bound to
   // the booted machine. Null until boot, because a project is files in `/workspace` and there
   // is no `/workspace` before the kernel is up — the hook says so rather than listing nothing.
@@ -163,6 +169,7 @@ export function App() {
     build: build.port,
     netlify: netlify.port,
     preview: preview.port,
+    ...(selectedTools === null ? {} : { selectedTools }),
   });
 
   // Everything the app has to *announce* is a toast. `notifications.ts` derives one
@@ -634,6 +641,13 @@ export function App() {
           blockedReason={chat.blockedReason}
           draft={draft}
           onDraftChange={setDraft}
+          modelId={settings.settings.model}
+          modelIds={discoveredModels.data ?? ["openrouter/free"]}
+          onModelChange={(model) => settings.update({ ...settings.settings, model })}
+          onOpenSettings={() => navigateToSettings("ai")}
+          toolOptions={chat.availableTools}
+          selectedTools={selectedTools ?? chat.availableTools.map((tool) => tool.name)}
+          onToolsChange={setSelectedTools}
         />
       }
       terminal={

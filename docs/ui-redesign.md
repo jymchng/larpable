@@ -79,8 +79,10 @@ can actually write — a card that scaffolds a broken project would be worse tha
    remediation's third stage closes the gap this deviation used to state: files,
    changes and build output are reachable on a phone without a second rendering of
    them. System Status is reached from the workspace's status chip on either device.
-3. **No attachment button on the composer** (§4.3's honesty clause): the agent cannot
-   process attachments, so the composer does not advertise them.
+3. **No attachment or voice controls on the composer** (§4.3's honesty clause): the agent
+   cannot process attachments, and no voice-input runtime is wired, so neither capability is
+   advertised. Prompts are text-only; there is no file upload, microphone capture, speech
+   recognition, or voice transcription in this build.
 4. **Preview element selection** (§8.5) is untouched — the PRD itself gates it behind a
    feasibility assessment.
 

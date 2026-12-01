@@ -34,11 +34,16 @@ function change(value: string): void {
 const base = { state: initialChat(), onSend: (_text: string) => undefined, onStop: () => undefined, unavailableReason: null };
 
 describe("ChatPanel interactions", () => {
-  it("submits a trimmed draft on Enter and clears it", () => {
+  it("keeps Enter as a newline; the Arrow send button submits and clears the draft", () => {
     const sent: string[] = [];
     mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} />);
     change("  make a portfolio  ");
-    act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => input().dispatchEvent(enter));
+    expect(enter.defaultPrevented).toBe(false);
+    expect(sent).toEqual([]);
+    expect(input().value).toBe("  make a portfolio  ");
+    act(() => (container!.querySelector('[data-testid="chat-send"]') as HTMLButtonElement).click());
     expect(sent).toEqual(["make a portfolio"]);
     expect(input().value).toBe("");
   });
@@ -82,19 +87,12 @@ describe("ChatPanel interactions", () => {
     expect(input().style.overflowY).toBe("auto");
   });
 
-  it("lets the user switch Enter from submit to newline", () => {
+  it("does not intercept Enter, regardless of composition state", () => {
     const sent: string[] = [];
     mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} />);
     change("two lines");
-    const toggle = container!.querySelector('[data-testid="chat-enter-mode"]') as HTMLButtonElement;
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    act(() => toggle.click());
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    let event!: KeyboardEvent;
-    act(() => {
-      event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
-      input().dispatchEvent(event);
-    });
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => input().dispatchEvent(event));
     expect(event.defaultPrevented).toBe(false);
     expect(sent).toEqual([]);
     expect(input().value).toBe("two lines");
@@ -124,10 +122,59 @@ describe("ChatPanel interactions", () => {
     // Parent rerender supplies the canonical controlled value, as when changing workspace tabs.
     act(() => root!.render(renderPanel()));
     expect(input().value).toBe("Edited shared draft");
-    act(() => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    act(() => (container!.querySelector('[data-testid="chat-send"]') as HTMLButtonElement).click());
     expect(sent).toEqual(["Edited shared draft"]);
     expect(draft).toBe("");
     act(() => root!.render(renderPanel()));
     expect(input().value).toBe("");
+  });
+});
+
+  it("suggests only supported slash actions and dispatches a selected action", () => {
+    let settings = 0;
+    const sent: string[] = [];
+    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onOpenSettings={() => settings++} />);
+    change("/set");
+    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("/settings");
+    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
+    expect(settings).toBe(1);
+    expect(input().value).toBe("");
+    expect(sent).toEqual([]);
+  });
+
+  it("does not advertise unsupported slash commands", () => {
+    mount(<ChatPanel {...base} />);
+    change("/deploy");
+    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("No available commands");
+  });
+
+
+describe("ChatPanel tool selection", () => {
+  it("changes the selected session tool names from available options", () => {
+    let selected = ["read_file"];
+    const tools = [{ name: "read_file", description: "Read" }, { name: "write_file", description: "Write" }];
+    mount(<ChatPanel {...base} toolOptions={tools} selectedTools={selected} onToolsChange={(next) => { selected = next; }} />);
+    const checkbox = Array.from(container!.querySelectorAll('input[type="checkbox"]'))
+      .find((node) => (node as HTMLInputElement).parentElement?.textContent?.includes("write_file")) as HTMLInputElement;
+    act(() => checkbox.click());
+    expect(selected).toEqual(["read_file", "write_file"]);
+  });
+});
+
+
+describe("ChatPanel run controls", () => {
+  it("wires Stop to the callback and refuses sends while a run is active", () => {
+    const stopped: string[] = [];
+    const sent: string[] = [];
+    const state = { ...initialChat(), running: true };
+    mount(<ChatPanel {...base} state={state} onStop={() => stopped.push("stop")} onSend={(text) => sent.push(text)} />);
+    change("try another task");
+    const send = container!.querySelector('[data-testid="chat-send"]') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    act(() => (container!.querySelector('[data-testid="chat-stop"]') as HTMLButtonElement).click());
+    act(() => (container!.querySelector('[data-testid="chat-form"]') as HTMLFormElement).requestSubmit());
+    expect(stopped).toEqual(["stop"]);
+    expect(sent).toEqual([]);
+    expect(input().value).toBe("try another task");
   });
 });
