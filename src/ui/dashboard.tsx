@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, Ellipsis, GripVertical, Menu, Moon, RotateCcw, Sun, Terminal, TriangleAlert } from "lucide-react";
+import { Cog, Ellipsis, GripVertical, Menu, Moon, RotateCcw, Sun, Terminal } from "lucide-react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import type { EnvironmentSnapshot } from "@/env/status";
 import { describeEnvironment } from "@/env/status";
-import type { SupportReport } from "@/env/support";
-import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
-import { Button } from "@/ui/components/button";
+import type { StatusTone } from "@/ui/components/status-dot";
 import { IconButton } from "@/ui/components/icon-button";
-import { Popover } from "@/ui/components/popover";
 import { Sheet } from "@/ui/components/sheet";
 import { MIN_SPLIT, clampSplit, splitAfterKey, splitFromPointer } from "@/ui/split";
 import { DEFAULT_STAGE, type PaneStage } from "@/ui/stage";
@@ -22,7 +19,6 @@ import { cn } from "@/lib/utils";
 
 export interface DashboardProps {
   version: string;
-  support: SupportReport;
   environment: EnvironmentSnapshot;
   /**
    * The workspace's compact status chip: machine state while the machine is in motion,
@@ -148,7 +144,6 @@ type ToolsView = "menu" | "inspector" | "build";
  */
 export function Dashboard({
   version,
-  support,
   environment,
   statusIndicator,
   onOpenStatus,
@@ -183,9 +178,6 @@ export function Dashboard({
   healthLabel,
   healthTone = "green",
 }: DashboardProps) {
-  // The browser report is debugging, not product: it starts closed at every width now that it
-  // lives behind the `d` glyph in the header instead of occupying a band above the footer.
-  const [debugOpen, setDebugOpen] = useState(false);
   const [split, setSplit] = useState(() => clampSplit(initialSplit));
   // A preset that arrives while the workspace is open moves the handle; the effect runs
   // only when the override *changes*, so a drag afterwards is still the user's.
@@ -205,18 +197,8 @@ export function Dashboard({
   // Anchors for the overlays' focus return: the drawer's hamburger and the ellipsis.
   const menuAnchor = useRef<HTMLDivElement | null>(null);
   const overflowAnchor = useRef<HTMLDivElement | null>(null);
-  // The `d` and its popover: the trigger is the anchor for dismissal and for focus returning,
-  // while the *surface* hangs off the header (which is `relative`) so it can align to the
-  // window's edge instead of to a button that sits 120 px from it.
-  const debugAnchor = useRef<HTMLDivElement | null>(null);
   // Publishes `--app-height` (the visual viewport, keyboard included) for the shell to read.
   const visibleHeight = useAppHeight();
-
-  const passed = [
-    support.probe.jspi,
-    support.probe.crossOriginIsolated,
-    support.probe.sharedArrayBuffer,
-  ].filter(Boolean).length;
 
   /**
    * The one stage-changing verb. Navigating to a stage also puts the pane it promises in
@@ -315,117 +297,12 @@ export function Dashboard({
           the header repeats a status fact.
         */}
         {statusIndicator}
-        {/*
-          The machine report is a debugging aid, not a feature of the product: a person who
-          wants to write a website should never have to scroll past requirement rows and a
-          boot card to find the prompt box. It lives behind a `d` in a circle beside the
-          wordmark — the one glyph that means "diagnostics" without spending a word — and
-          since the user asked for it to *be* a popover it is a real one: Escape, a press
-          outside, focus in on open and focus back to this button are `Popover`'s job, and a
-          hand-rolled sheet could only reimplement them. What it shows is a *summary* — the
-          environment sentence, the requirements verdict, and the way to the full report —
-          because the full report's home is System Status, and a second copy here would be
-          the duplication the IA remediation exists to delete. Every width gets it: a phone
-          is the *likeliest* place to meet a missing requirement (mobile browsers lag on
-          JSPI), so the summary and its retry path stay one press away there too.
-        */}
-        <div ref={debugAnchor} className="ml-1 flex items-center">
-          <IconButton
-            testId="diagnostics-toggle"
-            // One name in both states: `aria-expanded` says whether it is open, and a name
-            // that changes under a screen reader cannot be asked for twice.
-            label="Debug: this browser"
-            hint="Status summary, requirements, and the full System Status page"
-            tone="nav"
-            aria-expanded={debugOpen}
-            aria-controls={DEBUG_POPOVER_ID}
-            onClick={() => setDebugOpen((open) => !open)}
-          >
-            <DebugGlyph />
-          </IconButton>
-        </div>
         {/* The tagline is a laptop-luxury sentence: the workspace header's mobile bar has
             a project name and a status to fit, and the panes below say what the product
             does far better than a sentence about it. */}
         <p className="text-muted-foreground hidden text-xs lg:block lg:text-[13px]">
           Websites, built inside a Linux machine in your browser.
         </p>
-
-        {/*
-          The popover is a child of the header, not of the trigger. The header is `relative` and
-          spans the window, so `right-0` puts the surface's right edge at the window's edge and
-          its 22rem width still fits 390 px; anchored to the `d` itself it would hang off the
-          left. `anchorRef` still points at the `d` alone, so a press on the trigger is not a
-          dismissal and focus returns to the control that opened it. The surface is always in
-          the DOM (hidden when closed), so `aria-controls` always names something that exists.
-        */}
-        <Popover
-          id={DEBUG_POPOVER_ID}
-          title="Debug"
-          open={debugOpen}
-          onClose={() => setDebugOpen(false)}
-          anchorRef={debugAnchor}
-        >
-          <div className="space-y-1.5">
-            <DebugSection label="Status">
-              {/*
-               * The sentence (`Linux: Ready | Distro: debian | …`) is the shape the user
-               * quoted when they asked for it here — "Linux: Ready | Distro: debian | Runtime:
-               * node (guest shim) | CPUs: 2 | Memory: 1024 MiB … put all these into the debug
-               * popover" — so it is rendered for real rather than only living in the shell's
-               * `sr-only` live region. The seven-row facts list it used to be followed by is
-               * *not* here anymore: the list is rendered once, on System Status, which this
-               * popover links to.
-               */}
-              <EnvironmentVerdict sentence={describeEnvironment(environment)} support={support} />
-            </DebugSection>
-            <DebugSection label="Requirements">
-              <RequirementsLine support={support} passed={passed} />
-              {/* The problems, and only when there are some: with everything met the line
-                  above is the whole answer, and with something missing this is where the
-                  support probe's own explanation (browser versions included) is spelled out. */}
-              {support.problems.length > 0 && (
-                <ul data-testid="requirement-problems" className="space-y-1 pt-1">
-                  {support.problems.map((problem) => (
-                    <li key={problem} className="text-muted-foreground flex gap-1.5 text-[11.5px]">
-                      <TriangleAlert
-                        aria-hidden="true"
-                        className="text-destructive mt-0.5 size-3 shrink-0"
-                      />
-                      <span>{problem}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DebugSection>
-            {onOpenStatus !== undefined ? (
-              <div className="border-t pt-1.5">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="w-full"
-                  data-testid="debug-open-system-status"
-                  onClick={() => {
-                    setDebugOpen(false);
-                    onOpenStatus();
-                  }}
-                >
-                  Open System Status
-                </Button>
-              </div>
-            ) : null}
-            {/*
-             * Which build this app is — the one thing the header used to carry that nothing else on
-             * the surface says.
-             */}
-            <div
-              data-testid="debug-footer"
-              className="text-muted-foreground flex items-center justify-end border-t pt-1 font-mono text-[10.5px]"
-            >
-              <span data-testid="app-version">v{version}</span>
-            </div>
-          </div>
-        </Popover>
 
         {/* Desktop's right edge: the inspector toggle and the settings cog. On a phone
             both have clearer homes — the inspector is the Files stage, settings are in
@@ -771,180 +648,3 @@ function OverflowRow({
   );
 }
 
-/**
- * The `d` in a circle: diagnostics.
- *
- * Drawn rather than borrowed, because no icon set ships a letter-in-a-circle for an arbitrary
- * letter and the letter is the whole point: `d` has meant "debugger" since `dbx`, while a cog
- * would say "settings" — which is what the header's cog says, a few pixels away. Hand-drawn SVG
- * for the same reason the app uses `lucide` everywhere else: it inherits `currentColor` and the
- * button's size class, so a theme or a density change moves it too.
- */
-function DebugGlyph(): ReactNode {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle cx="12" cy="12" r="9.25" />
-      <text
-        x="12"
-        y="12"
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize="12"
-        fontWeight="600"
-        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-        fill="currentColor"
-        stroke="none"
-      >
-        d
-      </text>
-    </svg>
-  );
-}
-
-/**
- * The id the `d` trigger's `aria-controls` names and the popover's surface carries.
- *
- * Exported because an acceptance run and a static-markup test both have to point at the same
- * string: a hand-copied id in a script is a check that passes after the surface was renamed.
- */
-export const DEBUG_POPOVER_ID = "diagnostics-popover";
-
-/**
- * How many of the three requirements are met, as a dot colour.
- *
- * Exported so the rule is testable on its own: 3 → green, 1-2 → amber (partly there, which
- * is a warning and not a success). The dot is not the only place the answer lives: System
- * Status lists each of the three requirements by name with `available`/`missing`, and the
- * dot's label and tooltip spell out the count.
- */
-export function requirementsTone(passed: number): StatusTone {
-  if (passed >= 3) return "green";
-  if (passed > 0) return "amber";
-  return "red";
-}
-
-/** The one-line requirements answer, plus the detail a single line cannot paint. */
-export function requirementsSummary(support: SupportReport): string {
-  const checks: readonly { label: string; ok: boolean; good: string; bad: string }[] = [
-    { label: "WebAssembly JSPI", ok: support.probe.jspi, good: "available", bad: "missing" },
-    {
-      label: "Cross-origin isolation",
-      ok: support.probe.crossOriginIsolated,
-      good: "isolated",
-      bad: "not isolated",
-    },
-    {
-      label: "SharedArrayBuffer",
-      ok: support.probe.sharedArrayBuffer,
-      good: "available",
-      bad: "missing",
-    },
-  ];
-  const passed = checks.filter((check) => check.ok).length;
-  const detail = checks
-    .map((check) => `${check.label}: ${check.ok ? check.good : check.bad}`)
-    .join(" · ");
-  return `Requirements: ${String(passed)}/3 met — ${detail}`;
-}
-
-/**
- * Requirements as one line.
- *
- * Three rows with a tick, a label and a status each was the largest block in the report for the
- * common case where all three pass. The line still says the count, and `requirementsSummary`
- * carries every check's name and result into the row's `title` and the dot's accessible label —
- * so the facts are one hover away rather than one row taller. When something *is* missing the
- * probe's problems are listed below the line, and System Status carries the same verdict with
- * the machine's own state beside it.
- */
-function RequirementsLine({ support, passed }: { support: SupportReport; passed: number }) {
-  const detail = requirementsSummary(support);
-  return (
-    <div
-      data-testid="requirements-summary"
-      title={detail}
-      className="flex min-w-0 items-center gap-1.5 text-[11.5px]"
-    >
-      {/*
-       * The dot that used to sit beside the `d` in the header (user request: "put the green dot
-       * status in the debug popover"). It is the same component, the same tone rule and the same
-       * accessible name — the count is the one status whose *colour* matters at a glance, and the
-       * popover is where a person looks when they want to know why it is not green.
-       */}
-      <StatusDot
-        testId="requirements-status"
-        tone={requirementsTone(passed)}
-        label={`Requirements: ${String(passed)}/3 met`}
-      />
-      <span className="font-mono">{passed}/3 met</span>
-      {/* The verdict itself ("Kernel can boot" / "this browser cannot boot the kernel") is the
-          Support row at the top of the Status section: one owner, so a failing browser reads it
-          once instead of twice in the same popover. */}
-      {support.simulated && (
-        <span className="text-muted-foreground italic">(simulated probe)</span>
-      )}
-    </div>
-  );
-}
-
-/**
- * The environment sentence and the support verdict, as the two labelled rows that replaced the
- * footer band and the header's `Kernel can boot` badge.
- *
- * The sentence is *also* the shell's `sr-only` live region (`environment-summary`), and that is
- * not a duplicate to be tidied away: the row is what an eye reads once the popover is open, the
- * live region is what a screen reader hears while it is closed, and a boot failure has to be
- * announced without anyone pressing anything. Two copies, in the two places that answer two
- * questions — and no third: the row carries no `title`, because the `dd` below wraps rather
- * than truncating, so a native tooltip could only repeat what is already on screen (and would
- * put a third copy of the sentence in the markup, which is the count
- * `tests/debug-popover.test.tsx` uses to prove nothing else is rendering it).
- */
-function EnvironmentVerdict({ sentence, support }: { sentence: string; support: SupportReport }) {
-  return (
-    <dl data-testid="environment-verdict" className="font-mono text-[11px] leading-tight">
-      <div data-testid="environment-sentence" className="flex min-w-0 gap-1.5">
-        <dt className="text-muted-foreground w-[4.75rem] shrink-0">Environment</dt>
-        {/* `break-words`, not `truncate`: the sentence is the whole status, so a narrow popover
-            wraps it rather than hiding the memory figure behind an ellipsis. */}
-        <dd className="text-foreground min-w-0 flex-1 break-words">{sentence}</dd>
-      </div>
-      <div
-        data-testid="support-verdict"
-        data-ok={support.ok ? "true" : "false"}
-        className="flex min-w-0 gap-1.5"
-      >
-        <dt className="text-muted-foreground w-[4.75rem] shrink-0">Support</dt>
-        <dd
-          className={cn(
-            "min-w-0 flex-1",
-            support.ok ? "text-emerald-300" : "text-destructive",
-          )}
-        >
-          {support.ok ? "Kernel can boot" : "this browser cannot boot the kernel"}
-        </dd>
-      </div>
-    </dl>
-  );
-}
-
-/** A named block inside the debug popover: one caption, then the thing it names. */
-function DebugSection({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <h3 className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
-        {label}
-      </h3>
-      {children}
-    </div>
-  );
-}

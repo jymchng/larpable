@@ -7,11 +7,11 @@
 import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell, SurfaceSwitcher } from "../src/ui/app-shell";
+import type { SurfaceKind } from "../src/ui/surface";
 import { useKeyboardShortcuts } from "../src/ui/use-shortcuts";
-import { useState } from "react";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,15 +37,16 @@ function mount(node: React.ReactNode): void {
 }
 
 describe("AppShell", () => {
-  function shell(surface: string, onNavigate: (surface: "landing" | "workspace" | "settings") => void) {
+  function shell(surface: SurfaceKind, onNavigate: (surface: SurfaceKind) => void) {
     return (
       <AppShell
-        surface={surface as "landing"}
+        surface={surface}
         onNavigate={onNavigate}
         sidebar={<nav data-testid="sidebar-probe" />}
         landing={<div>landing-body</div>}
         workspace={<div>workspace-body</div>}
         settings={<div>settings-body</div>}
+        status={<div>status-body</div>}
       />
     );
   }
@@ -59,29 +60,90 @@ describe("AppShell", () => {
     // All three stay mounted — that is the whole point (§7.8).
     expect(html).toContain("landing-body");
     expect(html).toContain("workspace-body");
-    expect(html).toContain("settings-body");
+    expect(html).not.toContain("settings-body");
+  });
+
+  it("keeps Login inert and opens Settings from the header", () => {
+    const onNavigate = vi.fn();
+    mount(shell("landing", onNavigate));
+
+    const login = container!.querySelector<HTMLButtonElement>('button[aria-label="Login"]')!;
+    const settings = container!.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
+    expect(login.disabled).toBe(true);
+    expect(login.className).toContain("max-lg:size-9");
+    expect(login.className).toContain("tap-target");
+    expect(settings.className).toContain("max-lg:size-9");
+    expect(settings.className).toContain("tap-target");
+    act(() => login.click());
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
+
+    act(() => settings.click());
+    expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
+  });
+
+  it("opens the Settings sheet from the surface switcher without navigating", () => {
+    const onNavigate = vi.fn();
+    mount(shell("landing", onNavigate));
+
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="surface-tab-settings"]')!.click();
+    });
+
+    expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it("keeps every pane mounted when the surface switches, and hides the outgoing one", () => {
-    let surface: "landing" | "workspace" | "settings" = "landing";
     function Shell() {
-      const [current, setCurrent] = useState(surface);
+      const [current, setCurrent] = useState<SurfaceKind>("landing");
       return shell(current, setCurrent);
     }
     mount(<Shell />);
     expect(container!.querySelector('[data-surface="landing"]')).not.toBeNull();
     act(() => {
-      (container!.querySelector('[data-testid="surface-tab-settings"]') as HTMLButtonElement).click();
+      (container!.querySelector('[data-testid="surface-tab-workspace"]') as HTMLButtonElement).click();
     });
     // The attribute moved; the bodies are still there.
-    expect(container!.querySelector('[data-surface="settings"]')).not.toBeNull();
+    expect(container!.querySelector('[data-surface="workspace"]')).not.toBeNull();
     expect(container!.textContent).toContain("landing-body");
     expect(container!.textContent).toContain("workspace-body");
-    expect(container!.textContent).toContain("settings-body");
-    surface = "settings";
+    expect(container!.textContent).not.toContain("settings-body");
   });
 
-  it("shows the phone's surface switcher with three pressed buttons", () => {
+  it("opens Settings when the parent surface changes and returns to the previous surface on close", () => {
+    function Shell() {
+      const [current, setCurrent] = useState<SurfaceKind>("landing");
+      return (
+        <AppShell
+          surface={current}
+          onNavigate={setCurrent}
+          sidebar={<button type="button" onClick={() => setCurrent("settings")}>Desktop Settings</button>}
+          landing={<div>landing-body</div>}
+          projects={<div>projects-body</div>}
+          workspace={<div>workspace-body</div>}
+          settings={<div>settings-body</div>}
+          status={<div>status-body</div>}
+        />
+      );
+    }
+    mount(<Shell />);
+    act(() => {
+      (container!.querySelector("button") as HTMLButtonElement).click();
+    });
+    expect(container!.querySelector('[data-surface="settings"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
+
+    act(() => {
+      (document.querySelector('[data-testid="sheet-close"]') as HTMLButtonElement).click();
+    });
+    expect(container!.querySelector('[data-surface="landing"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
+  });
+
+  it("shows the phone's surface switcher with four pressed buttons", () => {
     const html = renderToStaticMarkup(<SurfaceSwitcher surface="workspace" onNavigate={() => undefined} />);
     expect(html).toContain('data-testid="surface-tab-landing"');
     expect(html).toContain('data-testid="surface-tab-workspace"');

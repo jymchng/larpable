@@ -625,7 +625,6 @@ export function App() {
   const workspace = (
     <Dashboard
       version={__APP_VERSION__}
-      support={support}
       environment={environment.snapshot}
       initialStage={initialStage}
       statusIndicator={statusIndicator}
@@ -743,6 +742,8 @@ export function App() {
       onPresetChange={applyPreset}
       section={settingsSection}
       onOpenSystemStatus={navigateToStatus}
+      environment={environment.snapshot}
+      support={support}
       version={__APP_VERSION__}
     />
   );

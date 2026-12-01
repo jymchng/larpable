@@ -20,10 +20,10 @@
  */
 
 import { FolderKanban, Home, LayoutDashboard, Settings as SettingsIcon, LogIn } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppSidebar } from "@/ui/app-sidebar";
-import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { TOUCH_TARGET_BLOCK, TOUCH_TARGET_ICON } from "@/ui/touch";
 import { SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
 import { cn } from "@/lib/utils";
 import { Sheet } from "@/ui/components/sheet";
@@ -54,7 +54,16 @@ export function AppShell({
 }: AppShellProps): ReactNode {
   const [settingsOpen, setSettingsOpen] = useState(surface === "settings");
   const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const lastSurface = useRef<SurfaceKind>(surface === "settings" ? "workspace" : surface);
+  useEffect(() => {
+    if (surface === "settings") setSettingsOpen(true);
+    else lastSurface.current = surface;
+  }, [surface]);
   const navigate = (next: SurfaceKind) => next === "settings" ? setSettingsOpen(true) : onNavigate(next);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    if (surface === "settings") onNavigate(lastSurface.current);
+  };
   return (
     <div
       data-surface={surface}
@@ -71,8 +80,8 @@ export function AppShell({
         <header className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
           <span className="font-semibold tracking-tight" aria-label="Larpable">Larpable</span>
           <div className="flex items-center gap-1">
-            <button type="button" aria-label="Login" disabled className="rounded-md p-2 text-muted-foreground"><LogIn aria-hidden="true" className="size-4" /></button>
-            <button ref={settingsTrigger} type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)} className="rounded-md p-2 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><SettingsIcon aria-hidden="true" className="size-4" /></button>
+            <button type="button" aria-label="Login" disabled className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground")}><LogIn aria-hidden="true" className="size-4" /></button>
+            <button ref={settingsTrigger} type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)} className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}><SettingsIcon aria-hidden="true" className="size-4" /></button>
           </div>
         </header>
         <SurfaceSwitcher surface={surface} onNavigate={navigate} />
@@ -89,12 +98,13 @@ export function AppShell({
         <div data-surface-pane="workspace" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {workspace}
         </div>
-        <div data-surface-pane="settings" className="hidden">{settings}</div>
+        {/* Settings is rendered only in the sheet below; keep its pane marker for surface styling. */}
+        <div data-surface-pane="settings" className="hidden" />
         <div data-surface-pane="status" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {status}
         </div>
       </div>
-      <Sheet title="Settings" open={settingsOpen} onClose={() => setSettingsOpen(false)} anchorRef={settingsTrigger}>{settings}</Sheet>
+      <Sheet title="Settings" open={settingsOpen} onClose={closeSettings} anchorRef={settingsTrigger}>{settings}</Sheet>
     </div>
   );
 }

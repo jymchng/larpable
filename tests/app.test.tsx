@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Dashboard, DEBUG_POPOVER_ID } from "../src/ui/dashboard";
+import { Dashboard } from "../src/ui/dashboard";
 import { WorkspaceStatusIndicator } from "../src/ui/workspace-status";
 import { PreviewPane } from "../src/ui/preview-pane";
 import { describeEnvironment, INITIAL_ENVIRONMENT, statusLabel } from "../src/env/status";
@@ -24,7 +24,6 @@ const READY_HEALTH: OverallHealth = {
 
 function renderDashboard(
   overrides: Partial<{
-    support: typeof supported;
     environment: typeof INITIAL_ENVIRONMENT;
     statusIndicator: ReturnType<typeof renderIndicator>;
     onOpenStatus: () => void;
@@ -42,7 +41,6 @@ function renderDashboard(
   return renderToStaticMarkup(
     <Dashboard
       version="9.9.9"
-      support={overrides.support ?? supported}
       environment={overrides.environment ?? INITIAL_ENVIRONMENT}
       {...(overrides.statusIndicator !== undefined ? { statusIndicator: overrides.statusIndicator } : {})}
       {...(overrides.onOpenStatus !== undefined ? { onOpenStatus: overrides.onOpenStatus } : {})}
@@ -87,12 +85,8 @@ describe("Dashboard", () => {
   it("renders the brand, both panes and the browser capability report", () => {
     const html = renderDashboard();
 
-    expect(html).toContain("Larpable");
-    expect(html).toContain("v9.9.9");
     expect(html).toContain("Agent");
     expect(html).toContain("Preview");
-    expect(html).toContain("WebAssembly JSPI");
-    expect(html).toContain("Cross-origin isolation");
   });
 
   it("starts from an idle environment instead of claiming a running one", () => {
@@ -107,84 +101,6 @@ describe("Dashboard", () => {
     expect(html).not.toContain('data-testid="boot-spinner"');
     expect(html).not.toContain('data-testid="boot-failed"');
     expect(html).toMatch(/data-testid="workspace-status"[^>]*data-state="ready"/);
-  });
-
-  it("navigates to System Status and Settings from the header's two controls", () => {
-    let statusOpened = false;
-    let settingsOpened = false;
-    const html = renderToStaticMarkup(
-      <Dashboard
-        version="9.9.9"
-        support={supported}
-        environment={INITIAL_ENVIRONMENT}
-        statusIndicator={renderIndicator()}
-        onOpenStatus={() => {
-          statusOpened = true;
-        }}
-        onOpenSettings={() => {
-          settingsOpened = true;
-        }}
-      />,
-    );
-
-    // The cog is navigation now, not a popover: settings have one destination.
-    expect(html).toContain('data-testid="settings-toggle"');
-    expect(html).toContain('aria-label="Open settings"');
-    expect(html).not.toContain('id="settings-region"');
-    // The debug popover links to the full status page instead of embedding it.
-    expect(html).toContain('data-testid="debug-open-system-status"');
-    // And the navigation callbacks really are the handlers.
-    expect(settingsOpened).toBe(false);
-    expect(statusOpened).toBe(false);
-  });
-
-  it("offers an accessible toggle for the debug popover", () => {
-    const html = renderDashboard({ onOpenStatus: () => undefined });
-
-    expect(html).toContain('data-testid="diagnostics-toggle"');
-    // Closed until asked for: the report is debugging, not product, and it is a popover now
-    // rather than a sheet in the layout.
-    expect(html).toMatch(/data-testid="diagnostics-toggle"[^>]*aria-expanded="false"/);
-    expect(html).toContain(`aria-controls="${DEBUG_POPOVER_ID}"`);
-    expect(html).toContain(`id="${DEBUG_POPOVER_ID}"`);
-    // A real dialog, named by its own visible title: the semantics and the dismissal come from
-    // `Popover` rather than from a second, hand-rolled implementation.
-    expect(html).toMatch(new RegExp(`id="${DEBUG_POPOVER_ID}"[^>]*role="dialog"`));
-    expect(html).toContain(`aria-labelledby="${DEBUG_POPOVER_ID}-heading"`);
-    expect(html).toContain('aria-label="Close debug"');
-  });
-
-  it("shows the requirement count as a green dot, not a sentence in the toolbar", () => {
-    const html = renderDashboard();
-
-    expect(html).toContain('data-testid="requirements-status"');
-    expect(html).toContain('data-tone="green"');
-    // The words are still there for a screen reader and a tooltip…
-    expect(html).toContain('aria-label="Requirements: 3/3 met"');
-    expect(html).toContain('title="Requirements: 3/3 met"');
-    // …but nothing is painted between the toggle's label and the dot.
-    expect(html).not.toContain("3/3 requirements");
-    expect(html).not.toContain(">3/3<");
-  });
-
-  it("paints the dot amber while requirements are partly met, and red when none are", () => {
-    const partial = evaluateSupport({
-      crossOriginIsolated: false,
-      jspi: true,
-      sharedArrayBuffer: false,
-    });
-    const partialHtml = renderDashboard({ support: partial });
-    expect(partialHtml).toContain('data-tone="amber"');
-    expect(partialHtml).toContain('aria-label="Requirements: 1/3 met"');
-
-    const none = evaluateSupport({
-      crossOriginIsolated: false,
-      jspi: false,
-      sharedArrayBuffer: false,
-    });
-    const noneHtml = renderDashboard({ support: none });
-    expect(noneHtml).toContain('data-tone="red"');
-    expect(noneHtml).toContain('aria-label="Requirements: 0/3 met"');
   });
 
   it("puts the guest terminal in the agent pane when one is supplied", () => {
@@ -369,7 +285,6 @@ describe("Dashboard layout", () => {
     const html = renderToStaticMarkup(
       <Dashboard
         version="9.9.9"
-        support={supported}
         environment={INITIAL_ENVIRONMENT}
         statusIndicator={renderIndicator()}
         chat={<div data-testid="injected-chat" />}
@@ -390,7 +305,6 @@ describe("Dashboard layout", () => {
     const html = renderToStaticMarkup(
       <Dashboard
         version="9.9.9"
-        support={supported}
         environment={INITIAL_ENVIRONMENT}
         inspector={<div data-testid="injected-inspector" />}
         inspectorVisible

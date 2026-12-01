@@ -35,7 +35,7 @@ export interface InspectorPanelProps {
   className?: string;
 }
 
-export function InspectorPanel({ tab, onTabChange, bodies, onClose, className }: InspectorPanelProps): ReactNode {
+export function InspectorPanel({ tab, onTabChange, bodies, className }: InspectorPanelProps): ReactNode {
   const active = INSPECTOR_TABS.find((entry) => entry.kind === tab) ?? INSPECTOR_TABS[0]!;
   const panelId = `inspector-panel-${active.kind}`;
 
@@ -70,17 +70,6 @@ export function InspectorPanel({ tab, onTabChange, bodies, onClose, className }:
             );
           })}
         </div>
-        {onClose !== undefined ? (
-          <IconButton
-            testId="inspector-close"
-            label="Close the inspector"
-            hint="Hide the files and changes column"
-            tone="muted"
-            onClick={onClose}
-          >
-            <PanelRightClose aria-hidden="true" />
-          </IconButton>
-        ) : null}
       </div>
 
       <div
