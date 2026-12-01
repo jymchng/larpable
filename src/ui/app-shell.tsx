@@ -11,10 +11,11 @@
  * construction: the workspace's chat, terminal and build are the same mounted elements
  * before and after a visit to Projects, Settings or System Status.
  *
- * The phone's switcher carries the four surfaces a thumb navigates between — Home,
- * Projects, Workspace, Settings. System Status is deliberately *not* a switcher tab: it is
- * a diagnostic destination reached from the workspace's status chip, the Settings link or
- * the command palette, exactly where the IA remediation places its entry points. Inside
+ * The phone's switcher carries the three surfaces a thumb navigates between — Home,
+ * Projects and Workspace. Settings remains available from the persistent header icon;
+ * System Status is deliberately *not* a switcher tab: it is a diagnostic destination reached
+ * from the workspace's status chip, the Settings link or the command palette, exactly where
+ * the IA remediation places its entry points. Inside
  * the workspace surface, the phone navigates further with the workspace's own bottom
  * navigation and drawer (`workspace-nav.tsx`, `workspace-drawer.tsx`).
  */
@@ -110,7 +111,7 @@ export function AppShell({
 }
 
 /**
- * The phone's surface switcher: Home, Projects, Workspace, Settings.
+ * The phone's surface switcher: Home, Projects, Workspace.
  *
  * The same pressed-button pattern the stage switcher uses (`stage-switcher.tsx`) — a tab
  * list would promise panels that exist only while selected, and here all the surfaces are
@@ -127,7 +128,6 @@ export function SurfaceSwitcher({
     { kind: "landing", label: SURFACE_LABEL.landing, icon: <Home aria-hidden="true" /> },
     { kind: "projects", label: SURFACE_LABEL.projects, icon: <FolderKanban aria-hidden="true" /> },
     { kind: "workspace", label: SURFACE_LABEL.workspace, icon: <LayoutDashboard aria-hidden="true" /> },
-    { kind: "settings", label: SURFACE_LABEL.settings, icon: <SettingsIcon aria-hidden="true" /> },
   ];
   return (
     <div

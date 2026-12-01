@@ -83,19 +83,6 @@ describe("AppShell", () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
   });
 
-  it("opens the Settings sheet from the surface switcher without navigating", () => {
-    const onNavigate = vi.fn();
-    mount(shell("landing", onNavigate));
-
-    act(() => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="surface-tab-settings"]')!.click();
-    });
-
-    expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
-    expect(onNavigate).not.toHaveBeenCalled();
-  });
-
   it("keeps every pane mounted when the surface switches, and hides the outgoing one", () => {
     function Shell() {
       const [current, setCurrent] = useState<SurfaceKind>("landing");
@@ -143,11 +130,12 @@ describe("AppShell", () => {
     expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
   });
 
-  it("shows the phone's surface switcher with four pressed buttons", () => {
+  it("shows the phone's surface switcher with three buttons and no Settings entry", () => {
     const html = renderToStaticMarkup(<SurfaceSwitcher surface="workspace" onNavigate={() => undefined} />);
     expect(html).toContain('data-testid="surface-tab-landing"');
+    expect(html).toContain('data-testid="surface-tab-projects"');
     expect(html).toContain('data-testid="surface-tab-workspace"');
-    expect(html).toContain('data-testid="surface-tab-settings"');
+    expect(html).not.toContain('data-testid="surface-tab-settings"');
     expect(html).toMatch(/data-testid="surface-tab-workspace"[^>]*aria-pressed="true"/);
   });
 });
