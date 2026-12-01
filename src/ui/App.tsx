@@ -41,7 +41,6 @@ import {
 } from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
 import { SettingsPage } from "@/ui/settings-page";
-import { WorkspaceStatusIndicator } from "@/ui/workspace-status";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
 import type { TemplateDef } from "@/ui/templates";
@@ -470,21 +469,6 @@ export function App() {
     [environment.snapshot, support, build.status, netlify.status, preview.phase, terminalStatus],
   );
 
-  // The workspace's one status indicator: machine chrome while the machine is in motion,
-  // the overall verdict when settled, System Status one press away either way.
-  const statusIndicator = (
-    <WorkspaceStatusIndicator
-      supported={support.ok}
-      status={environment.snapshot.status}
-      busy={environment.busy}
-      stage={environment.stage}
-      error={environment.error}
-      health={health}
-      onOpenStatus={navigateToDiagnostics}
-      onRetry={environment.boot}
-    />
-  );
-
   // ---------------------------------------------------------------------------
   // Inspector bodies (§9). Files and changes — the two views that inspect the project.
   // ---------------------------------------------------------------------------
@@ -595,7 +579,6 @@ export function App() {
       version={__APP_VERSION__}
       environment={environment.snapshot}
       initialStage={initialStage}
-      statusIndicator={statusIndicator}
       onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
       // The workspace as a place: project context, appearance, and the utilities the

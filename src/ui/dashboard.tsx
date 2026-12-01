@@ -19,18 +19,6 @@ export interface DashboardProps {
   version: string;
   environment: EnvironmentSnapshot;
   /**
-   * The workspace's compact status chip: machine state while the machine is in motion,
-   * the overall verdict once it has settled, a press away from System Status either way.
-   * Injected, like every other body, so the dashboard renders state without owning it —
-   * and so there is exactly one status indicator in the header, not one for the machine
-   * plus a second for everything else.
-   */
-  statusIndicator?: ReactNode;
-  /**
-   * Open the canonical System Status surface. The debug popover keeps a summary and this
-   * link, and nothing more: the full status list is rendered once, on its own page.
-   */
-  /**
    * Open Settings (the cog's whole job now). The cog no longer renders its own copy of
    * the provider and preview forms beside it: one settings destination, one form.
    */
@@ -133,7 +121,6 @@ type ToolsView = "menu" | "inspector" | "build";
 export function Dashboard({
   version,
   environment,
-  statusIndicator,
   onOpenSettings,
   chat,
   terminal,
@@ -271,13 +258,6 @@ export function Dashboard({
           onOpenProjects={onOpenProjects ?? (() => undefined)}
         />
 
-        {/*
-          The one status indicator. While the machine is in motion it says so (and offers a
-          retry on failure); once it has settled it shows the app's overall verdict, and a
-          press opens System Status — the page that owns the full report. Nothing else in
-          the header repeats a status fact.
-        */}
-        {statusIndicator}
         {/* The tagline is a laptop-luxury sentence: the workspace header's mobile bar has
             a project name and a status to fit, and the panes below say what the product
             does far better than a sentence about it. */}

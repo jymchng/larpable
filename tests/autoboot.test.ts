@@ -9,10 +9,9 @@
  *    restarting a machine the user shut down, or restarting a failed boot in a loop.
  * 2. **The latch** — `createAutoBoot` — is what makes repeated `attempt()` calls safe, so the
  *    hook can be wired into an effect without counting renders.
- * 3. **The indicator** — `bootIndicator` — is derived from the environment's own status, its
- *    stage text and its error. A spinner that turned on a timer would keep turning over a
- *    failed boot, which is the failure this rule exists to prevent; the guard at the bottom
- *    asserts the component uses no timer at all.
+ * 3. **The presentation rule** — `bootIndicator` — derives startup state from the environment's
+ *    own status, stage text and error. A spinner that turned on a timer would keep turning over
+ *    a failed boot, which is the failure this rule exists to prevent.
  *
  * What this file cannot claim: that the effect runs in a browser. That is
  * `tests/autoboot-hook.test.tsx` (jsdom, the real hooks) and `bun run acceptance:autoboot`
@@ -29,7 +28,6 @@ import { bootIndicator, createAutoBoot, planAutoBoot } from "../src/ui/autoboot"
 
 const root = resolve(import.meta.dirname, "..");
 const appSource = readFileSync(resolve(root, "src/ui/App.tsx"), "utf8");
-const indicatorSource = readFileSync(resolve(root, "src/ui/workspace-status.tsx"), "utf8");
 const hookSource = readFileSync(resolve(root, "src/ui/use-autoboot.ts"), "utf8");
 
 describe("planAutoBoot", () => {
@@ -195,27 +193,16 @@ describe("bootIndicator", () => {
   });
 });
 
-describe("the shell and the indicator use these rules", () => {
+describe("the shell's auto-boot wiring", () => {
   it("boots from App with the support verdict and the environment's own boot action", () => {
     expect(appSource).toContain("useAutoBoot({");
     expect(appSource).toContain("supported: support.ok");
     expect(appSource).toContain("boot: environment.boot");
-    // The indicator is fed the environment's own boot action, not a second copy.
-    expect(appSource).toContain("onRetry={environment.boot}");
+    expect(appSource).not.toContain("WorkspaceStatusIndicator");
+    expect(appSource).not.toContain("statusIndicator={");
   });
 
   it("attempts once per mount rather than once per status", () => {
     expect(hookSource).toContain("useEffect(() => {\n    controller.current?.attempt();\n  }, []);");
-  });
-
-  it("draws the verdict instead of inventing one, and owns no timer", () => {
-    // The indicator lives in `workspace-status.tsx` since the IA remediation merged the
-    // machine chrome and the overall health chip into one component.
-    expect(indicatorSource).toContain("bootIndicator(input)");
-    expect(indicatorSource).not.toMatch(/\bsetInterval\b/);
-    expect(indicatorSource).not.toMatch(/\bsetTimeout\b/);
-    // The accessible name is a prop, not the wordmark's neighbourhood.
-    expect(indicatorSource).toContain("aria-label={state.label}");
-    expect(indicatorSource).toContain('label="Retry starting Linux"');
   });
 });

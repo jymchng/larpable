@@ -2,31 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Dashboard } from "../src/ui/dashboard";
-import { WorkspaceStatusIndicator } from "../src/ui/workspace-status";
 import { PreviewPane } from "../src/ui/preview-pane";
 import { describeEnvironment, INITIAL_ENVIRONMENT, statusLabel } from "../src/env/status";
-import { evaluateSupport } from "../src/env/support";
-import { overallHealth, type OverallHealth } from "../src/ui/status-summary";
-import { NO_TERMINAL } from "../src/ui/terminal-connection";
-import { initialBuild } from "../src/ui/build-state";
-
-const supported = evaluateSupport({
-  crossOriginIsolated: true,
-  jspi: true,
-  sharedArrayBuffer: true,
-});
-
-const READY_HEALTH: OverallHealth = {
-  kind: "ready",
-  label: "Ready",
-  detail: "All systems ready.",
-};
-
 function renderDashboard(
   overrides: Partial<{
     environment: typeof INITIAL_ENVIRONMENT;
-    statusIndicator: ReturnType<typeof renderIndicator>;
-    onOpenStatus: () => void;
     onOpenSettings: () => void;
     initialSplit: number;
     inspector: React.ReactNode;
@@ -42,8 +22,6 @@ function renderDashboard(
     <Dashboard
       version="9.9.9"
       environment={overrides.environment ?? INITIAL_ENVIRONMENT}
-      {...(overrides.statusIndicator !== undefined ? { statusIndicator: overrides.statusIndicator } : {})}
-      {...(overrides.onOpenStatus !== undefined ? { onOpenStatus: overrides.onOpenStatus } : {})}
       {...(overrides.onOpenSettings !== undefined ? { onOpenSettings: overrides.onOpenSettings } : {})}
       {...(overrides.initialSplit !== undefined ? { initialSplit: overrides.initialSplit } : {})}
       {...(overrides.inspector !== undefined ? { inspector: overrides.inspector } : {})}
@@ -54,30 +32,6 @@ function renderDashboard(
       {...(overrides.terminal !== undefined ? { terminal: overrides.terminal } : {})}
       {...(overrides.preview !== undefined ? { preview: overrides.preview } : {})}
     />,
-  );
-}
-
-function renderIndicator(
-  overrides: Partial<{
-    status: typeof INITIAL_ENVIRONMENT.status;
-    busy: boolean;
-    stage: string | null;
-    error: string | null;
-    supported: boolean;
-    health: OverallHealth;
-  }> = {},
-) {
-  return (
-    <WorkspaceStatusIndicator
-      supported={overrides.supported ?? true}
-      status={overrides.status ?? "idle"}
-      busy={overrides.busy ?? false}
-      stage={overrides.stage ?? null}
-      error={overrides.error ?? null}
-      health={overrides.health ?? READY_HEALTH}
-      onOpenStatus={() => undefined}
-      onRetry={() => undefined}
-    />
   );
 }
 
@@ -93,15 +47,15 @@ describe("Dashboard", () => {
     expect(renderDashboard()).toContain(`Linux: ${statusLabel("idle")}`);
   });
 
-  it("renders the one status indicator in the header when it is given one", () => {
-    const html = renderDashboard({ statusIndicator: renderIndicator({ health: READY_HEALTH }) });
+  it("does not render a Workspace status indicator in any environment state", () => {
+    for (const status of ["idle", "booting", "ready", "error"] as const) {
+      const html = renderDashboard({ environment: { ...INITIAL_ENVIRONMENT, status } });
 
-    expect(html).toContain('data-testid="workspace-status"');
-    expect(html).not.toContain('data-testid="workspace-status-dot"');
-    // Exactly one indicator: no boot spinner beside it, no second status strip.
-    expect(html).not.toContain('data-testid="boot-spinner"');
-    expect(html).not.toContain('data-testid="boot-failed"');
-    expect(html).toMatch(/data-testid="workspace-status"[^>]*data-state="ready"/);
+      expect(html).not.toContain('data-testid="workspace-status"');
+      expect(html).not.toContain('data-testid="boot-spinner"');
+      expect(html).not.toContain('data-testid="boot-failed"');
+      expect(html).not.toContain('data-testid="boot-retry"');
+    }
   });
 
   it("puts the guest terminal in the agent pane when one is supplied", () => {
@@ -159,97 +113,6 @@ describe("Dashboard", () => {
   });
 });
 
-describe("the workspace's status indicator", () => {
-  const onRetry = () => undefined;
-
-  it("turns while the machine boots, with a name a screen reader can read", () => {
-    const html = renderToStaticMarkup(
-      renderIndicator({
-        status: "booting",
-        busy: true,
-        stage: "runtime: Detecting JavaScript runtimes",
-        health: { kind: "starting", label: "Starting", detail: "Linux is booting." },
-      }),
-    );
-
-    expect(html).toContain('data-testid="boot-spinner"');
-    expect(html).toContain('role="status"');
-    expect(html).toContain('aria-label="Starting Linux"');
-    expect(html).toContain("animate-spin");
-    // The stage the adapter reported is the tooltip, so the spinner is never a bare guess.
-    expect(html).toContain('title="runtime: Detecting JavaScript runtimes"');
-  });
-
-  it("is gone once the machine is ready: the overall chip takes over", () => {
-    const html = renderToStaticMarkup(
-      renderIndicator({ status: "ready", health: READY_HEALTH }),
-    );
-
-    expect(html).not.toContain('data-testid="boot-spinner"');
-    expect(html).not.toContain('data-testid="boot-failed"');
-    expect(html).toContain('data-testid="workspace-status"');
-    expect(html).toContain("Ready");
-  });
-
-  it("becomes the machine's own error plus a retry when the boot failed", () => {
-    const html = renderToStaticMarkup(
-      renderIndicator({
-        status: "error",
-        error: "the kernel worker exited with code 1",
-        health: {
-          kind: "failed",
-          label: "Failed",
-          detail: "The Linux machine could not start: the kernel worker exited with code 1",
-        },
-      }),
-    );
-
-    expect(html).not.toContain('data-testid="boot-spinner"');
-    expect(html).toContain('data-testid="boot-failed"');
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("Linux failed to start");
-    expect(html).toContain("the kernel worker exited with code 1");
-    expect(html).toContain('aria-label="Retry starting Linux"');
-  });
-
-  it("shows the overall verdict, and a press would open System Status", () => {
-    const attention: OverallHealth = {
-      kind: "attention",
-      label: "Attention",
-      detail: "The last build failed: tsc exited 1",
-    };
-    const html = renderToStaticMarkup(renderIndicator({ status: "ready", health: attention }));
-
-    expect(html).toMatch(/data-testid="workspace-status"[^>]*data-state="attention"/);
-    expect(html).toContain("Attention");
-    expect(html).toContain("The last build failed: tsc exited 1");
-    expect(html).toContain("open System Status");
-  });
-
-  it("derives the whole app's verdict from the state that owns it", () => {
-    const ready = overallHealth({
-      environment: { ...INITIAL_ENVIRONMENT, status: "ready" },
-      support: supported,
-      build: initialBuild(),
-      netlify: { kind: "unknown" },
-      preview: { kind: "idle" },
-      terminal: NO_TERMINAL,
-    });
-    expect(ready.kind).toBe("ready");
-
-    const failed = overallHealth({
-      environment: { ...INITIAL_ENVIRONMENT, status: "error", error: "the kernel exited" },
-      support: supported,
-      build: initialBuild(),
-      netlify: { kind: "unknown" },
-      preview: { kind: "idle" },
-      terminal: NO_TERMINAL,
-    });
-    expect(failed.kind).toBe("failed");
-    expect(failed.detail).toContain("the kernel exited");
-  });
-});
-
 describe("describeEnvironment", () => {
   it("reports only the values the environment actually has", () => {
     expect(describeEnvironment(INITIAL_ENVIRONMENT)).toBe("Linux: Not started");
@@ -282,21 +145,18 @@ describe("describeEnvironment", () => {
 });
 
 describe("Dashboard layout", () => {
-  it("renders the injected indicator and conversation where they belong", () => {
+  it("renders the conversation without a Workspace status indicator", () => {
     const html = renderToStaticMarkup(
       <Dashboard
         version="9.9.9"
         environment={INITIAL_ENVIRONMENT}
-        statusIndicator={renderIndicator()}
         chat={<div data-testid="injected-chat" />}
       />,
     );
 
-    // The indicator is header chrome, above the panes.
-    expect(html.indexOf('data-testid="workspace-status"')).toBeGreaterThan(-1);
-    expect(html.indexOf('data-testid="workspace-status"')).toBeLessThan(
-      html.indexOf('data-testid="main-panes"'),
-    );
+    expect(html).not.toContain('data-testid="workspace-status"');
+    expect(html).not.toContain('data-testid="boot-spinner"');
+    expect(html).not.toContain('data-testid="boot-failed"');
     expect(html.indexOf('data-testid="injected-chat"')).toBeGreaterThan(
       html.indexOf('data-testid="main-panes"'),
     );

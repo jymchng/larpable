@@ -16,7 +16,7 @@
  */
 
 import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Send, SquareTerminal, Wrench, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
@@ -80,6 +80,8 @@ export function ChatPanel({
   // behaviour, kept whole for a pane rendered on its own.
   const controlled = draft !== undefined && onDraftChange !== undefined;
   const [internalDraft, setInternalDraft] = useState("");
+  const [enterSubmits, setEnterSubmits] = useState(true);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const value = controlled ? (draft ?? "") : internalDraft;
   const setDraft = controlled ? onDraftChange : setInternalDraft;
   const blocked = blockedProp ?? unavailableReason !== null;
@@ -88,10 +90,26 @@ export function ChatPanel({
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
 
+  // Controlled drafts may arrive from the landing composer or survive a hidden-tab switch;
+  // size them on render as well as on keystrokes so prefilled multiline drafts fit immediately.
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (textarea === null) return;
+    textarea.style.height = "auto";
+    const maxHeight = 160;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
+    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
+  }, [value]);
+
   const submit = () => {
     const text = value.trim();
     if (text.length === 0 || blocked || state.running) return;
     setDraft("");
+    const textarea = textareaRef.current;
+    if (textarea) {
+      textarea.style.height = "auto";
+      textarea.style.overflowY = "hidden";
+    }
     onSend(text);
   };
 
@@ -158,14 +176,27 @@ export function ChatPanel({
         </label>
         <div className="flex items-end gap-1.5">
           <textarea
+            ref={textareaRef}
             id="chat-prompt"
             data-testid="chat-input"
             value={value}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              const textarea = event.currentTarget;
+              textarea.style.height = "auto";
+              const maxHeight = 160;
+              textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
+              textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
+              setDraft(textarea.value);
+            }}
             onKeyDown={(event) => {
-              // Enter sends, Shift+Enter is a newline: the convention every chat box has, and
-              // the only one that lets a user write a multi-line instruction.
-              if (event.key === "Enter" && !event.shiftKey) {
+              // Do not intercept an IME's confirmation Enter; Shift+Enter remains a newline.
+              if (
+                enterSubmits &&
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229
+              ) {
                 event.preventDefault();
                 submit();
               }
@@ -190,8 +221,19 @@ export function ChatPanel({
             // 16 px below `lg` is not a style choice: iOS Safari zooms the page when a focused
             // field's text is smaller than that, and a zoomed app is a broken app. The laptop
             // size stays 12.5 px, where density is worth more than a magnifier.
-            className="border-input bg-background focus-visible:ring-ring min-h-[38px] flex-1 resize-none rounded-md border px-1.5 py-0.5 font-mono text-base outline-none focus-visible:ring-[3px] disabled:opacity-60 sm:text-[12.5px]"
+            className="border-input bg-background focus-visible:ring-ring min-h-[38px] max-h-[160px] flex-1 resize-none overflow-y-hidden rounded-md border px-1.5 py-0.5 font-mono text-base outline-none focus-visible:ring-[3px] disabled:opacity-60 sm:text-[12.5px]"
           />
+          <button
+            type="button"
+            data-testid="chat-enter-mode"
+            aria-label={enterSubmits ? "Enter sends; change to Enter for newline" : "Enter inserts a newline; change to Enter to send"}
+            aria-pressed={enterSubmits}
+            title={enterSubmits ? "Enter sends · Shift+Enter adds a line" : "Enter adds a line · use Send to submit"}
+            onClick={() => setEnterSubmits((current) => !current)}
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded px-1 py-1 text-[10px] leading-tight focus-visible:ring-[3px] focus-visible:outline-none"
+          >
+            {enterSubmits ? "↵ Send" : "↵ Newline"}
+          </button>
           {/* Send is the prompt's primary action, so it keeps the filled (primary) variant
               rather than the ghost one: the pictogram is the label, the fill is the emphasis. */}
           <Button
