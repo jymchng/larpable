@@ -71,6 +71,8 @@ export interface ChatPanelProps {
   toolOptions?: readonly { name: string; description: string }[];
   selectedTools?: readonly string[];
   onToolsChange?: (tools: string[]) => void;
+  /** Optional owner dispatch for slash commands that require application-level actions. */
+  onSlashCommand?: (command: SlashCommand) => void;
 }
 
 export function ChatPanel({
@@ -91,12 +93,16 @@ export function ChatPanel({
   toolOptions = [],
   selectedTools = [],
   onToolsChange,
+  onSlashCommand,
 }: ChatPanelProps) {
   // Controlled when the caller owns the draft, uncontrolled when it does not — the old
   // behaviour, kept whole for a pane rendered on its own.
   const controlled = draft !== undefined && onDraftChange !== undefined;
   const [internalDraft, setInternalDraft] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const modelSelectRef = useRef<HTMLSelectElement>(null);
+  const toolsDetailsRef = useRef<HTMLDetailsElement>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const value = controlled ? (draft ?? "") : internalDraft;
   const setDraft = controlled ? onDraftChange : setInternalDraft;
   const blocked = blockedProp ?? unavailableReason !== null;
@@ -105,13 +111,24 @@ export function ChatPanel({
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
   const commandActions: Partial<Record<SlashCommand["id"], () => void>> = {
+    ...(onSlashCommand === undefined ? {} : Object.fromEntries(
+      filterSlashCommands("").map((command) => [command.id, () => onSlashCommand(command)]),
+    )),
     ...(onOpenSettings === undefined ? {} : { settings: onOpenSettings }),
     ...(state.running ? { stop: onStop } : {}),
+    ...(onModelChange === undefined ? {} : { model: () => { modelSelectRef.current?.focus(); } }),
+    ...(onToolsChange === undefined ? {} : { tools: () => { if (toolsDetailsRef.current !== null) toolsDetailsRef.current.open = true; } }),
+    help: () => setHelpOpen(true),
   };
   const slashQuery = value.match(/^\/(\S*)$/);
-  const slashSuggestions = slashQuery === null
-    ? []
-    : filterSlashCommands(slashQuery[1]!).filter((command) => commandActions[command.id] !== undefined);
+  const slashSuggestions = slashQuery === null ? [] : filterSlashCommands(slashQuery[1]!);
+  const dispatchSlashCommand = (command: SlashCommand) => {
+    if (commandActions[command.id] !== undefined) commandActions[command.id]!();
+    else if (command.requiresModel === true) onSend(command.id === "compact"
+      ? "Summarize and compact the conversation context so far."
+      : "Explain the current project and conversation context.");
+    setDraft("");
+  };
 
   // Controlled drafts may arrive from the landing composer or survive a hidden-tab switch;
   // size them on render as well as on keystrokes so prefilled multiline drafts fit immediately.
@@ -199,6 +216,7 @@ export function ChatPanel({
             <label className="flex min-w-0 items-center gap-1.5">
               <span className="text-muted-foreground shrink-0 text-[10px]">Model</span>
               <select
+                ref={modelSelectRef}
                 data-testid="chat-model-select"
                 aria-label="Choose model"
                 value={modelId}
@@ -220,7 +238,7 @@ export function ChatPanel({
           </div>
         ) : null}
         {onToolsChange !== undefined && toolOptions.length > 0 ? (
-          <details data-testid="chat-tool-selection" className="mb-1">
+          <details ref={toolsDetailsRef} data-testid="chat-tool-selection" className="mb-1">
             <summary className="text-muted-foreground cursor-pointer text-[11px]">Tools ({selectedTools.length}/{toolOptions.length})</summary>
             <div className="grid max-h-32 grid-cols-2 gap-1 overflow-y-auto py-1">
               {toolOptions.map((tool) => (
@@ -236,10 +254,17 @@ export function ChatPanel({
           <ul data-testid="chat-slash-suggestions" role="listbox" className="mb-1 rounded border p-1">
             {slashSuggestions.length > 0 ? slashSuggestions.map((command) => (
               <li key={command.id} role="option">
-                <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => { commandActions[command.id]?.(); setDraft(""); }}>{command.label} — {command.description}</button>
+                <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => dispatchSlashCommand(command)}>{command.label} — {command.description}</button>
               </li>
-            )) : <li className="text-muted-foreground px-2 py-1 text-xs">No available commands</li>}
+            )) : <li className="text-muted-foreground px-2 py-1 text-xs">No matching commands</li>}
           </ul>
+        ) : null}
+        {helpOpen ? (
+          <div data-testid="chat-slash-help" role="region" aria-label="Slash command help" className="mb-1 max-h-32 overflow-y-auto rounded border p-1">
+            {filterSlashCommands("").map((command) => (
+              <p key={command.id} className="text-[11px]"><code>{command.label}</code> — {command.description}</p>
+            ))}
+          </div>
         ) : null}
         <label htmlFor="chat-prompt" className="sr-only">
           Ask the agent to build or change something

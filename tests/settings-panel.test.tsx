@@ -93,6 +93,12 @@ describe("SettingsPanel", () => {
     expect(html).not.toContain("scripted conversation");
   });
 
+  it("keeps the active model available as a suggestion while discovery is pending or unavailable", () => {
+    const html = render({ provider: "default", model: "custom/model-id", apiKey: "" });
+    expect(html).toContain('list="settings-model-options"');
+    expect(html).toContain('<datalist id="settings-model-options"><option value="custom/model-id"');
+  });
+
   it("disables the model field only for the demo, whose model id is not a choice", () => {
     const html = render({ provider: "demo", model: "demo-1", apiKey: "" });
     expect(html).toMatch(/data-testid="settings-model"[^>]*disabled=""/);

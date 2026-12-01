@@ -96,18 +96,18 @@ export const PROVIDER_CHOICES: readonly ProviderChoice[] = [
 
 export const SETTINGS_STORAGE_KEY = "larpable.llm";
 
-/** Explicit model allow-list; grow this set deliberately as backend support is added. */
+/** Safe fallback when the backend catalogue is unavailable. */
 export const MODEL_IDS = ["openrouter/free"] as const;
-export type ModelId = (typeof MODEL_IDS)[number];
 
 /**
- * Discover models from the configured backend when available, but never trust an upstream
- * catalogue to broaden the app's explicit allow-list. A flaky/missing endpoint falls back cleanly.
+ * Discover model IDs advertised by this app's configured backend. IDs are data, not executable
+ * input, but cap their size and character set before rendering or sending them back. A missing,
+ * malformed, or empty response falls back to the deployment's default model.
  */
 export async function discoverModelIds(
   fetcher: typeof fetch = fetch,
   baseUrl = OPENROUTER_PROXY_PATH,
-): Promise<readonly ModelId[]> {
+): Promise<readonly string[]> {
   try {
     const response = await fetcher(`${baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl}/models`, {
       signal: AbortSignal.timeout(3_000),
@@ -117,15 +117,12 @@ export async function discoverModelIds(
     if (typeof payload !== "object" || payload === null || !Array.isArray((payload as { data?: unknown }).data)) {
       return MODEL_IDS;
     }
-    const returned = new Set(
-      (payload as { data: unknown[] }).data.flatMap((item) =>
-        typeof item === "object" && item !== null && typeof (item as { id?: unknown }).id === "string"
-          ? [(item as { id: string }).id]
-          : [],
-      ),
-    );
-    const allowed = MODEL_IDS.filter((id) => returned.has(id));
-    return allowed.length > 0 ? allowed : MODEL_IDS;
+    const ids = [...new Set((payload as { data: unknown[] }).data.flatMap((item) => {
+      if (typeof item !== "object" || item === null || typeof (item as { id?: unknown }).id !== "string") return [];
+      const id = (item as { id: string }).id;
+      return /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(id) ? [id] : [];
+    }))];
+    return ids.length > 0 ? ids : MODEL_IDS;
   } catch {
     return MODEL_IDS;
   }

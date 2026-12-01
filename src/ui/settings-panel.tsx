@@ -28,7 +28,7 @@
  * control beside the fields is the way back to Default.
  */
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 
 import { IconButton } from "@/ui/components/icon-button";
@@ -41,6 +41,7 @@ import {
   defaultSettings,
   redactKey,
   settingsProblem,
+  discoverModelIds,
   type LlmSettings,
   type ProviderKind,
 } from "@/llm/settings";
@@ -180,6 +181,14 @@ export function SettingsPanel({
   problem,
   className,
 }: SettingsPanelProps): ReactNode {
+  const [discoveredModels, setDiscoveredModels] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let active = true;
+    void discoverModelIds().then((models) => {
+      if (active) setDiscoveredModels(models);
+    });
+    return () => { active = false; };
+  }, []);
   const choice = choiceFor(settings.provider);
   const settingsIssue = settingsProblem(settings);
   const issue = settingsIssue ?? problem ?? null;
@@ -245,12 +254,18 @@ export function SettingsPanel({
           </span>
           <Input
             data-testid="settings-model"
+            list="settings-model-options"
             value={settings.model}
             disabled={settings.provider === "demo"}
             onChange={(event) => onChange({ ...settings, model: event.target.value })}
             placeholder={choice.defaultModel}
             className="font-mono text-[12px]"
           />
+          <datalist id="settings-model-options">
+            {[...new Set([...(settings.provider === "default" ? discoveredModels : []), settings.model].filter((model) => model.trim().length > 0))].map((model) => (
+              <option key={model} value={model} />
+            ))}
+          </datalist>
         </label>
 
         <label className="flex min-w-0 flex-1 flex-col gap-1">

@@ -12,6 +12,7 @@ import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
 import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
+import { type SlashCommand } from "@/ui/slash-commands";
 import { CommandPalette, type CommandDef } from "@/ui/command-palette";
 import { ToastHost } from "@/ui/components/toast";
 import { IconButton } from "@/ui/components/icon-button";
@@ -138,7 +139,7 @@ export function App() {
   });
 
   const settings = useLlmSettings();
-  const [selectedTools, setSelectedTools] = useState<string[] | null>(null);
+  const [toolSelectionBySession, setToolSelectionBySession] = useState<Record<string, string[]>>({});
   const discoveredModels = useQuery({
     queryKey: ["llm-model-ids"],
     queryFn: () => discoverModelIds(),
@@ -148,6 +149,8 @@ export function App() {
   // the booted machine. Null until boot, because a project is files in `/workspace` and there
   // is no `/workspace` before the kernel is up — the hook says so rather than listing nothing.
   const projects = useProjects({ environment: environment.environment });
+  const sessionKey = projects.state.active?.id ?? "default";
+  const selectedTools = toolSelectionBySession[sessionKey] ?? null;
   const activeProjectName = projects.state.active?.name ?? null;
   // The build: one controller per machine, behind the warm-runtime gate, publishing into the
   // pane's strip, the status facts and the build panel. Its successful id is what the preview
@@ -642,12 +645,79 @@ export function App() {
           draft={draft}
           onDraftChange={setDraft}
           modelId={settings.settings.model}
-          modelIds={discoveredModels.data ?? ["openrouter/free"]}
+          modelIds={[...new Set([...(settings.settings.provider === "default" ? (discoveredModels.data ?? ["openrouter/free"]) : []), settings.settings.model])]}
           onModelChange={(model) => settings.update({ ...settings.settings, model })}
           onOpenSettings={() => navigateToSettings("ai")}
           toolOptions={chat.availableTools}
           selectedTools={selectedTools ?? chat.availableTools.map((tool) => tool.name)}
-          onToolsChange={setSelectedTools}
+          onToolsChange={(tools) => setToolSelectionBySession((current) => ({ ...current, [sessionKey]: tools }))}
+          onSlashCommand={(command: SlashCommand) => {
+            switch (command.id) {
+              case "clear":
+              case "new":
+                chat.reset();
+                setDraft("");
+                break;
+              case "stop":
+                chat.stop();
+                break;
+              case "help":
+                // The composer renders the catalog locally; help must not consume an agent turn.
+                break;
+              case "settings":
+              case "model":
+                navigateToSettings("ai");
+                break;
+              case "agent":
+                chat.send("Explain the agent's available capabilities and which tools are enabled in this session.");
+                break;
+              case "tools":
+                // The composer handles opening its local tool chooser.
+                break;
+              case "status":
+                navigateToDiagnostics();
+                break;
+              case "preview":
+                setSurface("workspace");
+                preview.refresh(lastSuccessful?.id);
+                break;
+              case "files":
+                updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+                setSurface("workspace");
+                break;
+              case "changes":
+                updatePreferences({ inspectorOpen: true, inspectorTab: "changes" });
+                setSurface("workspace");
+                break;
+              case "build":
+                updatePreferences({ bottomPanelOpen: true });
+                setSurface("workspace");
+                build.run();
+                break;
+              case "terminal":
+                updatePreferences({ bottomPanelOpen: true });
+                setSurface("workspace");
+                break;
+              case "theme":
+                updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" });
+                break;
+              case "export":
+                setSurface("projects");
+                break;
+              case "retry":
+                chat.send("Try the previous request again using the current project state. This is a new model attempt, not an exact replay.");
+                break;
+              case "undo":
+                chat.send("Attempt to undo the agent's most recent project change after inspecting the current state; report if it cannot be done. This is not a guaranteed rollback.");
+                break;
+              case "compact":
+                chat.send("Summarize and compact the conversation context so far.");
+                break;
+              case "explain":
+                chat.send("Explain the current project and conversation context.");
+                break;
+            }
+          }}
         />
       }
       terminal={

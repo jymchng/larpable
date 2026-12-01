@@ -130,22 +130,69 @@ describe("ChatPanel interactions", () => {
   });
 });
 
-  it("suggests only supported slash actions and dispatches a selected action", () => {
-    let settings = 0;
+  it("routes slash settings through the owner dispatcher when provided", () => {
+    const dispatched: string[] = [];
     const sent: string[] = [];
-    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onOpenSettings={() => settings++} />);
-    change("/set");
+    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onSlashCommand={(command) => dispatched.push(command.id)} />);
+    change("/settings");
     expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("/settings");
     act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
-    expect(settings).toBe(1);
+    expect(dispatched).toEqual(["settings"]);
     expect(input().value).toBe("");
     expect(sent).toEqual([]);
   });
 
-  it("does not advertise unsupported slash commands", () => {
-    mount(<ChatPanel {...base} />);
+  it("renders slash help locally without consuming an agent turn", () => {
+    const dispatched: string[] = [];
+    const sent: string[] = [];
+    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onSlashCommand={(command) => dispatched.push(command.id)} />);
+    change("/help");
+    const help = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
+      .find((button) => button.textContent?.startsWith("/help")) as HTMLButtonElement;
+    act(() => help.click());
+    expect(container!.querySelector('[data-testid="chat-slash-help"]')?.textContent).toContain("/export");
+    expect(dispatched).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("opens the local tool chooser for /tools without relying on global selectors", () => {
+    mount(<ChatPanel {...base} toolOptions={[{ name: "read_file", description: "Read" }]} selectedTools={["read_file"]} onToolsChange={() => undefined} />);
+    change("/tools");
+    const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
+      .find((button) => button.textContent?.startsWith("/tools")) as HTMLButtonElement;
+    act(() => option.click());
+    expect((container!.querySelector('[data-testid="chat-tool-selection"]') as HTMLDetailsElement).open).toBe(true);
+  });
+
+  it("focuses this composer’s own model selector for /model", () => {
+    mount(<ChatPanel {...base} modelId="openrouter/free" modelIds={["openrouter/free"]} onModelChange={() => undefined} />);
+    change("/model");
+    const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
+      .find((button) => button.textContent?.startsWith("/model")) as HTMLButtonElement;
+    act(() => option.click());
+    expect(document.activeElement).toBe(container!.querySelector('[data-testid="chat-model-select"]'));
+  });
+
+  it("suggests the complete catalog and dispatches any selected command to the owner", () => {
+    const dispatched: string[] = [];
+    mount(<ChatPanel {...base} onSlashCommand={(command) => dispatched.push(command.id)} />);
+    change("/");
+    const buttons = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button')) as HTMLButtonElement[];
+    expect(buttons).toHaveLength(20);
     change("/deploy");
-    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("No available commands");
+    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("No matching commands");
+    change("/build");
+    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
+    expect(dispatched).toEqual(["build"]);
+    expect(input().value).toBe("");
+  });
+
+  it("sends model-backed command requests when no owner dispatcher is supplied", () => {
+    const sent: string[] = [];
+    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} />);
+    change("/explain");
+    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
+    expect(sent).toEqual(["Explain the current project and conversation context."]);
   });
 
 

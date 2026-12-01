@@ -144,7 +144,13 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   useEffect(() => {
     sessionRef.current = null;
     controller.reset();
-  }, [controller, environment, settings.provider, settings.model, settings.apiKey, selectedTools]);
+  }, [controller, environment, settings.provider, settings.model, settings.apiKey]);
+
+  // Tool selection changes affect the next session's capabilities, not the visible conversation.
+  // Invalidate only the session so the next send creates it with the updated tool set.
+  useEffect(() => {
+    sessionRef.current = null;
+  }, [selectedTools]);
 
   const send = useCallback(
     (text: string) => {

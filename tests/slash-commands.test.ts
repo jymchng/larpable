@@ -13,10 +13,8 @@ describe("slash command registry", () => {
     }
   });
 
-  it("marks model-backed compact and explain commands as model-required", () => {
-    expect(SLASH_COMMANDS.find(({ id }) => id === "compact")?.requiresModel).toBe(true);
-    expect(SLASH_COMMANDS.find(({ id }) => id === "explain")?.requiresModel).toBe(true);
-    expect(SLASH_COMMANDS.filter(({ requiresModel }) => requiresModel).map(({ id }) => id)).toEqual(["compact", "explain"]);
+  it("marks commands that delegate to the model as model-required", () => {
+    expect(SLASH_COMMANDS.filter(({ requiresModel }) => requiresModel).map(({ id }) => id)).toEqual(["agent", "retry", "undo", "compact", "explain"]);
   });
 
   it("filters by ID, label, description, and keyword", () => {
