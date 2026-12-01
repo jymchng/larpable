@@ -217,6 +217,9 @@ describe("the terminal back navigation", () => {
   });
 
   it("returns from Terminal to the Tools launcher without leaving Workspace", () => {
+    const terminalRegion = container?.querySelector<HTMLElement>('[data-region="terminal"]');
+    expect(terminalRegion?.classList.contains("overflow-y-auto")).toBe(true);
+    expect(terminalRegion?.classList.contains("overscroll-y-contain")).toBe(true);
     const back = container?.querySelector<HTMLButtonElement>('[data-testid="tools-back"]');
     expect(back?.textContent).toContain("Tools");
     expect(container?.querySelector('[data-testid="terminal-slot"]')).not.toBeNull();

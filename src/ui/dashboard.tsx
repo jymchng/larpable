@@ -350,7 +350,7 @@ export function Dashboard({
             {chat}
           </div>
           {terminal ? (
-            <div data-region="terminal" className="flex min-h-0 flex-1 flex-col p-1 sm:p-1.5">
+            <div data-region="terminal" className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain p-1 sm:p-1.5">
               {stage === "terminal" ? <ToolsBackBar onBack={() => gotoStage("tools")} /> : null}
               {terminal}
             </div>
