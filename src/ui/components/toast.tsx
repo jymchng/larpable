@@ -33,18 +33,23 @@
 
 import { CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { IconButton } from "@/ui/components/icon-button";
+import { MODAL_INERT_EXEMPT } from "@/ui/modal-layer";
 import { type Toast, type ToastTone } from "@/ui/toast";
 import { cn } from "@/lib/utils";
 
 /** One tone's paint and pictogram. Two tables rather than one map of objects: they read better. */
 const TONE_SURFACE: Record<ToastTone, string> = {
   // Blue: something is happening. The install notice the toasts were built for is this one.
-  info: "border-info/40 bg-info/20 text-info",
-  success: "border-success/40 bg-success/20 text-success",
-  warning: "border-warning/40 bg-warning/20 text-warning",
-  danger: "border-destructive/40 bg-destructive/20 text-destructive",
+  // The *text* grade of each hue, not the indicator grade: a pill's message is text on a
+  // tinted ground, where WCAG asks 4.5:1 and the indicator hue (3:1-tuned) falls short in
+  // the light theme. Measured in docs/evidence/contrast-matrix.md.
+  info: "border-info/40 bg-info/20 text-info-text",
+  success: "border-success/40 bg-success/20 text-success-text",
+  warning: "border-warning/40 bg-warning/20 text-warning-text",
+  danger: "border-destructive/40 bg-destructive/20 text-destructive-text",
 };
 
 const TONE_ICON: Record<ToastTone, ReactNode> = {
@@ -60,10 +65,17 @@ export interface ToastHostProps {
   onDismiss: (id: string) => void;
 }
 
-export function ToastHost({ toasts, onDismiss }: ToastHostProps): ReactNode {
+/**
+ * The stack itself: the live region, the pills, the dismiss buttons. Pure markup, no
+ * portal — this is what `tests/toast-view.test.tsx` renders statically, because the
+ * portal below needs a real `document` and the markup contract does not.
+ */
+export function ToastStack({ toasts, onDismiss }: ToastHostProps): ReactNode {
   return (
     <div
       data-testid="toast-host"
+      // The modal layer's one exemption (see the comment above `ToastHost`).
+      {...{ [MODAL_INERT_EXEMPT]: "" }}
       // Always mounted, so the region exists before the first message (see the header).
       aria-live="polite"
       aria-atomic="false"
@@ -114,4 +126,14 @@ export function ToastHost({ toasts, onDismiss }: ToastHostProps): ReactNode {
       ))}
     </div>
   );
+}
+
+export function ToastHost({ toasts, onDismiss }: ToastHostProps): ReactNode {
+  // A body-level portal, not a child of the app root: the modal layer (`src/ui/modal-layer.ts`)
+  // marks everything outside an open overlay `inert`, and an inert subtree is dropped from the
+  // accessibility tree — a notification that stops announcing exactly when a sheet covers the
+  // screen would be the worst possible moment to go quiet. Portalled out and exempted
+  // (`MODAL_INERT_EXEMPT`), the stack keeps announcing while a modal is open, and a press on a
+  // pill dismisses the toast rather than the modal underneath it.
+  return createPortal(<ToastStack toasts={toasts} onDismiss={onDismiss} />, document.body);
 }

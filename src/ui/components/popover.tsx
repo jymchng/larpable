@@ -143,7 +143,7 @@ export function Popover({
       <div className="mb-1 flex items-center justify-between gap-1.5 border-b pb-0.5">
         <h2
           id={headingId}
-          className="text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase"
+          className="text-role-meta"
         >
           {title}
         </h2>

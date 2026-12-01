@@ -24,6 +24,7 @@ import { ASSEMBLY, CLOSING, FEATURES, HERO, PIPELINE } from "@/ui/discovery/cont
 import { useFitText, useReducedMotion } from "@/ui/discovery/hooks";
 import { clamp, easeOutCubic, lerp, range } from "@/ui/discovery/scroll-math";
 import { drive, scrollToWithin } from "@/ui/discovery/scroll-engine";
+import type { ReadinessNotice } from "@/ui/readiness";
 import { cn } from "@/lib/utils";
 
 export type ScrollContainerRef = React.RefObject<HTMLDivElement | null>;
@@ -37,7 +38,14 @@ export interface DiscoveryHeroProps {
   projectsUnavailable?: boolean;
   composerBusy?: boolean;
   autoFocusComposer?: boolean;
-  environmentNote?: string | null;
+  /** The structured first-run notice (see `readiness.ts`) — null when nothing needs saying. */
+  readinessNotice?: ReadinessNotice | null;
+  /** The canonical destinations a notice's actions link to. Both are real navigations. */
+  onOpenSystemStatus?: () => void;
+  onOpenProviderSettings?: () => void;
+  /** Early access to the gallery (in-page jump) and the Projects directory (navigation). */
+  onBrowseTemplates?: () => void;
+  onBrowseProjects?: () => void;
   /** Filled by the landing so "Start with a prompt" can focus the composer. */
   composerFocusRef?: (element: HTMLTextAreaElement | null) => void;
 }
@@ -50,7 +58,11 @@ export function DiscoveryHero({
   projectsUnavailable = false,
   composerBusy = false,
   autoFocusComposer = false,
-  environmentNote = null,
+  readinessNotice = null,
+  onOpenSystemStatus,
+  onOpenProviderSettings,
+  onBrowseTemplates,
+  onBrowseProjects,
   composerFocusRef,
 }: DiscoveryHeroProps): ReactNode {
   const reduced = useReducedMotion();
@@ -107,15 +119,66 @@ export function DiscoveryHero({
             focusRef={composerFocusRef}
           />
         </div>
-        {environmentNote !== null ? (
-          <p
+        {readinessNotice !== null ? (
+          <div
             data-testid="landing-environment-note"
             role="status"
-            className="text-muted-foreground mt-2 text-[11.5px]"
+            className="border-border/60 mt-2 space-y-1 rounded-lg border-l-2 py-0.5 pl-3"
           >
-            {environmentNote}
-          </p>
+            <p className="text-role-note">
+              {readinessNotice.message}
+            </p>
+            {readinessNotice.detail !== null ? (
+              <p className="text-role-detail">
+                {readinessNotice.detail}
+              </p>
+            ) : null}
+            {readinessNotice.actions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {readinessNotice.actions.map((action) => (
+                  <button
+                    key={action.kind}
+                    type="button"
+                    data-testid={`readiness-action-${action.kind}`}
+                    onClick={action.kind === "status" ? onOpenSystemStatus : onOpenProviderSettings}
+                    className="border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px]"
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         ) : null}
+        {/* Early access, additively (audit PRD §6 P2): the story keeps its order; these two
+            quiet shortcuts only make sure a first-run visitor learns the gallery and the
+            project directory exist before scrolling to them. They are shortcuts — the
+            gallery and Projects stay the canonical destinations, and neither is duplicated
+            into a second manager here. */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="hero-shortcuts">
+          {onBrowseTemplates !== undefined ? (
+            <button
+              type="button"
+              data-testid="hero-shortcut-templates"
+              onClick={onBrowseTemplates}
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+            >
+              Start from a template
+              <span aria-hidden="true" className="text-[10px]">↓</span>
+            </button>
+          ) : null}
+          {onBrowseProjects !== undefined ? (
+            <button
+              type="button"
+              data-testid="hero-shortcut-projects"
+              onClick={onBrowseProjects}
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+            >
+              Your projects
+              <span aria-hidden="true" className="text-[10px]">→</span>
+            </button>
+          ) : null}
+        </div>
       </div>
       <div className="relative mx-auto flex w-full max-w-3xl flex-col items-center gap-2 px-4 pb-8">
         <p className="d-scrollcue" aria-hidden="true">
@@ -302,7 +365,7 @@ export function AssemblyStage({ container }: { container: ScrollContainerRef }):
               <div className="bg-secondary ml-auto w-fit max-w-full rounded-lg px-2.5 py-1.5 text-[11.5px] text-secondary-foreground">
                 <span ref={promptText} />
               </div>
-              <div className="text-muted-foreground text-[11.5px] leading-snug">
+              <div className="text-role-detail">
                 {ASSEMBLY.chat.reply}
               </div>
             </div>

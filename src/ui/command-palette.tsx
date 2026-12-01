@@ -10,10 +10,22 @@
  * The interaction is a standard combobox dialog: type to filter, arrows to move, Enter to
  * run, Escape to close, and the filter resets every time the palette opens so the next
  * invocation starts clean.
+ *
+ * It is a modal, and it now *behaves* like one (audit PRD §6 P1/P2): the overlay renders
+ * through a portal — the same reasoning the sheet documents — and rides the shared modal
+ * layer (`src/ui/modal-layer.ts`), which traps Tab inside the dialog, makes the background
+ * `inert` while the palette is open, returns focus to the control that opened it, and
+ * arbitrates Escape against any other open overlay. Backdrop dismissal is pointer-based
+ * (`pointerdown`, not `mousedown`): mouse, touch and pen all emit pointer events, so a
+ * stylus tap outside the dialog closes it instead of leaking a click into the page behind.
+ * The global shortcuts stand down while the palette is open (`use-shortcuts.ts`), so
+ * `Ctrl+J` can never reshuffle the bottom panel underneath a modal that owns the keyboard.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
+import { useModalLayer } from "@/ui/modal-layer";
 import { cn } from "@/lib/utils";
 
 export interface CommandDef {
@@ -40,6 +52,14 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement | null>(null);
+  const dialog = useRef<HTMLDivElement | null>(null);
+
+  // The shared modal layer FIRST — its effect runs before the focus-in effect below, so it
+  // remembers whoever held focus before the palette took it (there is no trigger wrapper
+  // here, so the remembered element is the only invoker the focus return can name). Tab
+  // containment, background inertness, stacked-overlay arbitration, pointer-based backdrop
+  // dismissal, and the focus return on every dismissal path live in that layer.
+  useModalLayer({ open, surfaceRef: dialog, onClose });
 
   // Fresh start on every open: the last search was about the last task.
   useEffect(() => {
@@ -67,7 +87,7 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
     if (open) input.current?.focus();
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const runCommand = (index: number): void => {
     const command = filtered[index];
@@ -83,24 +103,25 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
     else bucket.commands.push({ command, index });
   });
 
-  return (
+  return createPortal(
+    // The overlay is both the scrim and the dismissal surface: a pointerdown anywhere
+    // outside the dialog (the layer decides "outside") closes it. It carries the
+    // layer-root marker the inertness sync and overlay arbitration key on.
     <div
       data-testid="command-palette-overlay"
+      data-modal-layer-root=""
       className="fixed inset-0 z-[60] flex items-start justify-center bg-black/40 px-4 pt-[12vh]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
         data-testid="command-palette"
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          } else if (event.key === "ArrowDown") {
+          // Escape belongs to the modal layer (it fires in the capture phase and stops
+          // here never); the keys below are the combobox's own.
+          if (event.key === "ArrowDown") {
             event.preventDefault();
             setActive((current) => Math.min(current + 1, filtered.length - 1));
           } else if (event.key === "ArrowUp") {
@@ -179,6 +200,7 @@ export function CommandPalette({ open, onClose, commands }: CommandPaletteProps)
           ) : null}
         </ul>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

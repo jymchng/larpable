@@ -30,7 +30,7 @@
   --popover: oklch(0.993 0.004 85);
   --popover-foreground: oklch(0.21 0.018 260);
   /* The one accent, darkened for contrast on paper. Actions, links and focus take it. */
-  --primary: oklch(0.55 0.105 220);
+  --primary: oklch(0.545 0.105 220);
   --primary-foreground: oklch(0.985 0.003 85);
   --secondary: oklch(0.938 0.009 85);
   --secondary-foreground: oklch(0.26 0.018 260);
@@ -41,13 +41,22 @@
   --destructive: oklch(0.545 0.21 27);
   --destructive-foreground: oklch(0.985 0.003 85);
   --success: oklch(0.58 0.13 156);
-  --warning: oklch(0.68 0.13 70);
+  --warning: oklch(0.645 0.13 70);
   /* The notification blue. It is not `--primary`: primary is the app's *action* colour,
      while a toast has to read as blue in both themes. */
   --info: oklch(0.53 0.16 250);
+  /* Text-grade status hues (audit PRD §6 P1, contrast matrix): the status colours above are
+     tuned as *indicators* — dots, icons, fills — and on paper they sit at 3:1. Where the
+     same hue carries *text* over its own tint (toast pills, badges, error strips), 4.5:1 is
+     required, so each has a darker text-grade twin used only as text on a tinted ground.
+     Measured, not guessed: scripts/contrast-matrix.ts fails the run if these slip. */
+  --success-text: oklch(0.465 0.13 156);
+  --warning-text: oklch(0.495 0.13 70);
+  --info-text: oklch(0.47 0.16 250);
+  --destructive-text: oklch(0.48 0.21 27);
   --border: oklch(0.88 0.012 80);
   --input: oklch(0.88 0.012 80);
-  --ring: oklch(0.55 0.105 220);
+  --ring: oklch(0.545 0.105 220);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -55,12 +64,12 @@
   --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: oklch(0.978 0.007 85);
   --sidebar-foreground: oklch(0.21 0.018 260);
-  --sidebar-primary: oklch(0.55 0.105 220);
+  --sidebar-primary: oklch(0.545 0.105 220);
   --sidebar-primary-foreground: oklch(0.985 0.003 85);
   --sidebar-accent: oklch(0.93 0.011 85);
   --sidebar-accent-foreground: oklch(0.26 0.018 260);
   --sidebar-border: oklch(0.88 0.012 80);
-  --sidebar-ring: oklch(0.55 0.105 220);
+  --sidebar-ring: oklch(0.545 0.105 220);
 }
 
 .dark {
@@ -88,6 +97,13 @@
   /* Lighter than the light palette's blue, because the tint behind it is dark: the toast is
      `bg-info/20 text-info`, so the *text* is what carries the colour. */
   --info: oklch(0.7 0.15 252);
+  /* On the dark ground the main hues already clear 4.5:1 over their tints, so the
+     text-grade twins are the same values — kept as separate tokens so a future dark-mode
+     retune cannot silently regress the toast's text contrast. */
+  --success-text: oklch(0.72 0.15 158);
+  --warning-text: oklch(0.8 0.14 75);
+  --info-text: oklch(0.7 0.15 252);
+  --destructive-text: oklch(0.66 0.19 25);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 13%);
   --ring: oklch(0.74 0.115 205 / 60%);
@@ -126,6 +142,10 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  --color-success-text: var(--success-text);
+  --color-warning-text: var(--warning-text);
+  --color-info-text: var(--info-text);
+  --color-destructive-text: var(--destructive-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -391,6 +411,39 @@
     position: absolute;
     inset: -0.25rem;
     border-radius: inherit;
+  }
+}
+
+/*
+ * Shared text roles (audit PRD §6 P2, "shared design roles").
+ *
+ * Typography principles exist at the token level; the audit found them *not uniformly
+ * enforced* — the same voice was re-typed as inline utilities in several shared components,
+ * which is exactly how two "identical" labels drift apart (the sheet's and the popover's
+ * headings were byte-identical copies of the same class string). One role, one definition;
+ * `docs/component-roles.md` is the inventory of where each applies and what is exempt.
+ *
+ * Deliberately small set, matched to the voices the product already speaks:
+ *
+ * - `text-role-meta`   — the uppercase, letter-spaced 11px chrome label (sheet and popover
+ *   titles, section eyebrows). It is the smallest text the app uses, and it is reserved for
+ *   *nonessential, repeated* labelling of chrome — never for content a user must read
+ *   (audit PRD §6 P2: "reserve very small text for nonessential metadata").
+ * - `text-role-note`   — the 12.5px medium line under a control (the readiness notice's
+ *   message line). Foreground at 90%: present, not shouting.
+ * - `text-role-detail` — the muted 11.5px sentence that supports a note.
+ */
+@layer components {
+  .text-role-meta {
+    @apply text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase;
+  }
+
+  .text-role-note {
+    @apply text-foreground/90 text-[12.5px] leading-snug font-medium;
+  }
+
+  .text-role-detail {
+    @apply text-muted-foreground text-[11.5px] leading-snug;
   }
 }
 

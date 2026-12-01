@@ -133,6 +133,32 @@ keeps every destination and owner above and changes the skin and the Home surfac
   (the pre-overhaul code targeted an id no element carried, so the scroll was a
   silent no-op — fixed as part of the overhaul).
 
+## URL and history (documented current behaviour, audit PRD §6 P2)
+
+The audit asked for a decision: either document what the app does today or define new
+back/forward semantics before implementing any. This is the documentation of **current
+behaviour**, verified against `src/ui/surface.ts`, `src/ui/stage.ts` and `src/ui/App.tsx`:
+
+- **Inbound: deep links are real.** `?surface=` (landing/projects/workspace/settings/status),
+  `?section=` (a Settings section) and `?pane=` (a workspace stage) are read once at load
+  (`surfaceFromSearch`, `settingsSectionFromSearch`, `stageFromSearch`) and fall back to
+  defaults on unrecognised values. A shared Settings link or a bookmarked workspace stage
+  opens exactly there (`tests/surface.test.ts`, `tests/settings-page.test.tsx`).
+- **Outbound: in-app navigation does not write the URL.** `setSurface` and the stage
+  switchers change the shell's `data-surface` attribute and the workspace's stage state
+  directly; there is no `history.pushState`/`replaceState` in the app's own code (the only
+  pushState in the tree belongs to the *previewed project's* iframe document —
+  `src/preview-browser.ts`, a different document). Back/Forward therefore behave as the
+  browser treats them: one app entry, the deep link re-applied.
+
+Why this is the recorded state rather than a change: the shell keeps every surface mounted
+so live work (streams, builds, PTYs) survives navigation, and a history entry per surface
+change would make Back *unmount work the user did not ask to leave* — the exact continuity
+the architecture exists to protect. Changing that requires the lifecycle evidence the audit
+itself defers to separate validation work (§6 P2's architecture row), so the honest state
+is: deep links work, in-session navigation does not touch the URL, and this sentence is
+the contract until a decision with evidence replaces it.
+
 ## Acceptance criteria coverage (evidence index)
 
 | Criterion | Evidence |

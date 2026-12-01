@@ -18,15 +18,23 @@
  *    is nothing to tab into and nothing for a screen reader to wander into. The trigger
  *    advertises the relationship with `aria-haspopup="dialog"` and `aria-expanded`
  *    instead of `aria-controls`.
- * 2. **It is a modal dialog.** `role="dialog"` + `aria-modal="true"` + a labelled
- *    heading, focused on open (the surface itself, so a screen reader announces the
- *    sheet's name and the first Tab reaches the close button — the same reasoning the
- *    popover documents for focusing the surface rather than its first button).
+ * 2. **It is a modal dialog, and the background is actually inert.** `role="dialog"` +
+ *    `aria-modal="true"` + a labelled heading, focused on open (the surface itself, so a
+ *    screen reader announces the sheet's name and the first Tab reaches the close button
+ *    — the same reasoning the popover documents for focusing the surface rather than its
+ *    first button). The semantics are *enforced*, not just declared: the sheet rides the
+ *    shared modal layer (`src/ui/modal-layer.ts`), which traps Tab and Shift+Tab inside
+ *    the surface, marks every body child outside the layer `inert`, and arbitrates
+ *    Escape between stacked overlays (PRD §6 P1: "modal means modal"). The settings
+ *    popover below stays non-modal on purpose and does not use this layer.
  * 3. **Escape, the close button and a press outside the surface all close**, and focus
  *    returns to the trigger (via the ref the caller hands in) — because a keyboard user
  *    who dismissed the sheet should not have to tab from the top of the document. A
- *    pointer press on the backdrop deliberately does not restore focus: the press already
- *    chose where focus goes, exactly as the popover reasons.
+ *    pointer press on the backdrop restores focus too: the background is inert, so the
+ *    press cannot have focused anything else, and leaving focus on `<body>` would drop a
+ *    keyboard user at the top of the document (the layer's documented restore policy).
+ *    When the trigger is gone (it was unmounted with the sheet), the browser's own
+ *    fallback applies and the layer's tests pin that instead of hiding it.
  * 4. **Safe areas at the edges it touches.** A bottom sheet pads its content by
  *    `--safe-bottom` (the home indicator must not sit on the last row); the drawer pads
  *    its leading edge and its top. The sheet also stops short of the very top
@@ -46,6 +54,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 import { IconButton } from "@/ui/components/icon-button";
+import { useModalLayer } from "@/ui/modal-layer";
 import { cn } from "@/lib/utils";
 
 export type SheetSide = "bottom" | "start";
@@ -76,43 +85,19 @@ export function Sheet({
   const surface = useRef<HTMLDivElement | null>(null);
   const headingId = `sheet-heading-${useId()}`;
 
-  // Focus in on open; back to the trigger on dismissal by keyboard or close button. The
-  // cleanup runs when `open` flips false, while the trigger is still mounted.
+  // The shared modal layer FIRST — its effect runs before the focus-in effect below, so it
+  // remembers whoever held focus *before* the sheet took it (the invoker focus return needs
+  // that, and this ordering is the contract, not a nicety). Tab containment, background
+  // inertness, stacked-overlay arbitration, pointer dismissal, and the focus return on
+  // every dismissal path live here.
+  useModalLayer({ open, surfaceRef: surface, onClose, anchorRef });
+
+  // Focus in on open: the surface itself, so the reader announces the sheet's name and the
+  // first Tab reaches the close button. (Focus *out* is the modal layer's job — see above.)
   useEffect(() => {
     if (!open) return;
     surface.current?.focus();
-    return () => {
-      anchorRef?.current?.querySelector<HTMLElement>("button")?.focus();
-    };
-  }, [open, anchorRef]);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      onClose();
-    };
-
-    // Capture-phase dismissal, the popover's own trick: the sheet is gone before the
-    // press can land on whatever sits underneath it. A press inside the surface is not a
-    // dismissal (it may be a scroll or a row); a press anywhere else — backdrop included,
-    // since the surface is the only thing excluded — is.
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (surface.current?.contains(target)) return;
-      onClose();
-    };
-
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -120,9 +105,14 @@ export function Sheet({
 
   return createPortal(
     // The backdrop is the sheet's parent, so "outside the surface" — the only place a
-    // press dismisses — is exactly the backdrop. The z-index matches the command
-    // palette's: above everything the app paints, including the toast host.
-    <div data-testid="sheet-backdrop" className="fixed inset-0 z-[60] bg-black/40 animate-in fade-in duration-150">
+    // press dismisses — is exactly the backdrop. It carries the layer-root marker the
+    // inertness sync and the stacked-overlay arbitration key on. The z-index matches the
+    // command palette's: above everything the app paints, including the toast host.
+    <div
+      data-testid="sheet-backdrop"
+      data-modal-layer-root=""
+      className="fixed inset-0 z-[60] bg-black/40 animate-in fade-in duration-150"
+    >
       <div
         ref={surface}
         role="dialog"
@@ -153,7 +143,7 @@ export function Sheet({
         <div className="flex items-center justify-between gap-1.5 border-b px-2.5 pb-1.5">
           <h2
             id={headingId}
-            className="text-muted-foreground text-[11px] font-semibold tracking-[0.1em] uppercase"
+            className="text-role-meta"
           >
             {title}
           </h2>

@@ -42,7 +42,7 @@ const commands: CommandDef[] = [
 
 function type(query: string): void {
   act(() => {
-    const input = container!.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
+    const input = document.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     setter.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -56,15 +56,15 @@ describe("CommandPalette", () => {
 
   it("lists the available commands, grouped, and hides the unavailable ones", () => {
     mount(<CommandPalette open onClose={() => undefined} commands={commands} />);
-    const options = container!.querySelectorAll('[role="option"]');
+    const options = document.querySelectorAll('[role="option"]');
     expect(options.length).toBe(3);
-    expect(container!.textContent).not.toContain("Impossible thing");
+    expect(document.body.textContent).not.toContain("Impossible thing");
   });
 
   it("filters by label", () => {
     mount(<CommandPalette open onClose={() => undefined} commands={commands} />);
     type("theme");
-    const options = container!.querySelectorAll('[role="option"]');
+    const options = document.querySelectorAll('[role="option"]');
     expect(options.length).toBe(1);
     expect(options[0]!.id).toContain("toggle-theme");
   });
@@ -90,11 +90,11 @@ describe("CommandPalette", () => {
     mount(<Palette />);
     type("second");
     act(() => {
-      const input = container!.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
+      const input = document.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     expect(events).toEqual(["close", "second"]);
-    expect(container!.querySelector('[data-testid="command-palette"]')).toBeNull();
+    expect(document.querySelector('[data-testid="command-palette"]')).toBeNull();
   });
 
   it("moves the selection with the arrow keys", () => {
@@ -108,7 +108,7 @@ describe("CommandPalette", () => {
         ]}
       />,
     );
-    const input = container!.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
+    const input = document.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
     act(() => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     });
@@ -123,7 +123,7 @@ describe("CommandPalette", () => {
     const events: string[] = [];
     mount(<CommandPalette open onClose={() => events.push("close")} commands={commands} />);
     act(() => {
-      const input = container!.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
+      const input = document.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement;
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
     expect(events).toEqual(["close"]);
@@ -132,6 +132,6 @@ describe("CommandPalette", () => {
   it("says when nothing matches instead of an empty list", () => {
     mount(<CommandPalette open onClose={() => undefined} commands={commands} />);
     type("zzz-nothing");
-    expect(container!.textContent).toContain("No command matches");
+    expect(document.body.textContent).toContain("No command matches");
   });
 });

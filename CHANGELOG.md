@@ -4,6 +4,73 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — UI/UX audit enhancement: modal correctness, evidence, first-run clarity
+
+The ten-specialist audit (`prds/03-uiux-audit-enhancement-prd.md`) converted into
+implementation. Full record with the claim ledger:
+[`docs/uiux-audit-implementation.md`](docs/uiux-audit-implementation.md).
+
+### Added
+- **One modal-layer primitive** (`src/ui/modal-layer.ts`): Tab/Shift+Tab containment,
+  `inert` background, stacked-overlay arbitration (Escape and dismissal belong to the
+  topmost layer), pointer-based backdrop dismissal, focus return to the invoker with a
+  pinned fallback when the invoker is gone. `Sheet` and the command palette ride it; the
+  settings popover stays intentionally non-modal and a test pins that.
+- **Evidence harnesses** (all provenance-stamped): `bun run evidence:contrast` (rendered
+  contrast matrix, both themes, composited pairs), `bun run evidence:touch-dispatch`
+  (where presses actually land — visual centre, inflated-target centre, edge probes at two
+  orientations), `bun run evidence:a11y` (real-Chromium keyboard traversal under the modal
+  layer, reduced-motion collapse, live-region inventory, focus visibility).
+- **First-run readiness notice** (`src/ui/readiness.ts`): Linux readiness and provider
+  readiness explained as separate prerequisites with separate canonical actions (System
+  Status / AI settings), visible in the hero — never tooltip-only. Five machine states,
+  each with its own sentence.
+- **Shared text roles** (`text-role-meta/note/detail` in `globals.css`) with the
+  component-role inventory and the sizing contract documented in
+  `docs/component-roles.md`.
+- **Hero early-access shortcuts**: "Start from a template" (in-page jump that hands the
+  gallery section focus) and "Your projects" (to the canonical directory). Additive only;
+  the discovery narrative is unchanged, and structural Home changes stay deferred until
+  task evidence exists.
+
+### Changed
+- **Global shortcuts stand down while a modal is open** and ignore IME composition
+  (`use-shortcuts.ts`); `Ctrl+K` no longer toggles the palette closed from inside another
+  modal.
+- **Composers stay writable while submission is gated** (`prompt-composer.tsx`,
+  `chat-panel.tsx`): a prompt typed before the machine is ready survives until it is
+  (audit §4.1's retention requirement).
+- **Command palette** renders through a portal, dismisses on `pointerdown` (mouse, touch,
+  pen) instead of `mousedown`, and returns focus to its opener.
+- **Toast stack** portaled to `document.body` and exempted from modal inertness, so
+  notifications keep announcing while a sheet is open, and a pill press dismisses the
+  toast, not the modal. Pure markup split into `ToastStack`.
+- **Surface switcher elevated** (`relative z-10`): its tabs' invisible hit margins are no
+  longer painted over by the pane below — found by the dispatch probe.
+- **Contrast fixes measured, not guessed** (`docs/evidence/contrast-matrix.md`): light
+  `--primary` darkened (text on the primary fill 4.46 → 4.55:1), light `--warning`
+  darkened (indicator 2.66 → 3.05:1), and new text-grade status tokens (`--success-text`,
+  `--warning-text`, `--info-text`, `--destructive-text`) applied where tone text sits on
+  its own tint (toasts, badges, error strips, status chip) — all tint-text rows now pass
+  4.5:1 in both themes.
+- **Acceptance reports stamped** with app version, source revision, generation time,
+  browser, orientations and scenario; the pre-stamping `docs/mobile-report.md` is marked
+  historical. Evidence ledger: `docs/definition-of-done.md` §v0.5.0 table.
+
+### Verified
+- `bun run typecheck`, `bun run test` (suite green, including 21 new modal-layer tests),
+  `bun run build`.
+- `evidence:contrast` — 58 pass, 0 fail, 4 exempt, 6 documented exceptions.
+- `evidence:touch-dispatch` — 20 controls, 120 probes, 0 findings.
+- `evidence:a11y` — all behaviour checks pass.
+
+### Deliberately not claimed
+- Screen-reader (NVDA/VoiceOver) and physical-device (iOS/Android) behaviour — unrecorded,
+  stated in every evidence report.
+- Home structural redesign — deferred until moderated task testing exists.
+- Hidden-surface lifecycle, URL/history policy, persistence/guest/real-model evidence —
+  unchanged scope, still open in the DoD ledger.
+
 ## [0.4.0] — Workspace overhaul: mobile-first navigation and interaction model
 
 The workspace rebuilt as a place rather than two desktop panes that shrink. The

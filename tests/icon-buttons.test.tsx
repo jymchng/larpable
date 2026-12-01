@@ -25,7 +25,7 @@ import { describe, expect, it } from "vitest";
 import type { SupportReport } from "../src/env/support";
 import type { EnvironmentSnapshot } from "../src/env/status";
 import { ChatPanel } from "../src/ui/chat-panel";
-import { ToastHost } from "../src/ui/components/toast";
+import { ToastStack } from "../src/ui/components/toast";
 import { raiseToast } from "../src/ui/toast";
 import { beginTurn, initialChat, type ChatState } from "../src/ui/chat";
 import { EnvironmentPanel } from "../src/ui/environment-panel";
@@ -231,7 +231,7 @@ function terminal(ready: boolean): string {
 /** A toast carrying its close button: the newest icon-only control in the app. */
 function toasts(): string {
   return renderToStaticMarkup(
-    <ToastHost
+    <ToastStack
       toasts={raiseToast([], {
         id: "build",
         message: "Installing dependencies in the guest\u2026",

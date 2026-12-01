@@ -80,6 +80,26 @@ Nothing below is claimed anywhere in the README or the docs as working.
   (`docs/preview-browser-report.md`, 17/17 against `https://larpable.netlify.app`), while the
   `/distros/*` cache rules still need a post-deploy verification.
 
+## UI/UX audit enhancement (`prds/03-uiux-audit-enhancement-prd.md`) — v0.5.0 status
+
+The audit program's own acceptance lines (§11), with evidence. Full record:
+[`docs/uiux-audit-implementation.md`](uiux-audit-implementation.md).
+
+| §11 item | Status | Evidence |
+| --- | --- | --- |
+| Sheet + command palette meet the documented modal focus/background contract, with automated and browser keyboard evidence | Met | `src/ui/modal-layer.ts`; `tests/modal-layer.test.tsx` (21 tests); browser keyboard run in `docs/evidence/a11y-behavior-report.md` |
+| Focus return, accessible naming, dismissal, nested-overlay policy, non-modal popover behaviour tested | Met | Same suite: focus return across Escape/close-button/re-open, opener-removed fallback pinned, two-sheet arbitration, popover pinned non-modal (`aria-modal="false"`, no layer, no inertness) |
+| Contrast matrix covers representative rendered states in both themes; no unexplained applicable failures remain | Met, with documented exceptions | `docs/evidence/contrast-matrix.md` + `.json` (58 pass, 0 FAIL, 4 exempt inactive, 6 hairline exceptions with rationale); four real failures fixed (light primary, light warning, text-grade status hues) |
+| Keyboard, focus visibility/not-obscured, live-region, reduced-motion checks recorded with limitations | Met, with limitations | `docs/evidence/a11y-behavior-report.md` (stamped); AT (NVDA/VoiceOver) behaviour not exercised — stated in the report |
+| First-run copy distinguishes Linux creation readiness from provider execution readiness; prompt preserved through recovery | Met | `src/ui/readiness.ts` + `tests/first-run-readiness.test.tsx`; composers writable while gated (`tests/prompt-composer.test.tsx`, `tests/chat-panel.test.tsx`) |
+| Home task discovery and terminology grounded in task testing, or explicitly hypotheses/deferred | Open (explicitly deferred) | No moderated task run exists; the PRD's additive option shipped (hero shortcuts, focus-handed template jump — `tests/landing.test.tsx`); structural changes stay blocked on evidence |
+| Mobile report distinguishes visual and interactive bounds, validates dispatch, includes provenance | Met for the dispatch layer | `docs/evidence/touch-dispatch-report.md` + `.json` (stamped; 20 controls, 120 probes, 0 findings, adjacency/chrome listed); `scripts/mobile-acceptance.ts` now stamps its report; the checked-in `docs/mobile-report.md` is marked historical |
+| Shared visual role/sizing changes preserve the discovery/workspace distinction and pass regression review | Met | `docs/component-roles.md` inventory; text roles applied to Sheet/Popover/readiness notice; full suite + build green |
+| Hidden-surface lifecycle and URL/history decisions documented and evidence-backed | Open (unchanged scope) | Deliberately not touched in v0.5.0 (PRD §8 sequencing); the open rows below remain the trackers |
+| New acceptance claims reproducible and dated; open persistence/guest/real-model evidence not relabeled | Met | Evidence scripts stamp version/revision/browser/viewport/time; the open rows below are unchanged |
+| Canonical destination ownership and real execution/build/preview behaviour intact | Met | Readiness notice and shortcuts only link to System Status / AI settings / Projects; no owner moved or duplicated; full suite and build green |
+| Documentation and evidence ledger updated; no unsupported capability represented as shipped | Met | `docs/uiux-audit-implementation.md`, this table, the historical note on `docs/mobile-report.md` |
+
 ## Re-running the evidence
 
 ```bash
@@ -88,4 +108,7 @@ bun run acceptance:ui                                # prompt → tools → buil
 bun run acceptance:preview                           # guest build → worker → iframe, CSS/JS/deep link
 LARPABLE_GUEST_TESTS=1 bun run test:guest            # in-guest install/build/netlify/e2e
 bun run feasibility                                  # the measured probes behind docs/feasibility-report.md
+bun run evidence:contrast                            # rendered contrast matrix, both themes
+bun run evidence:touch-dispatch                      # where presses actually land, stamped
+bun run evidence:a11y                                # browser keyboard/motion/live-region evidence
 ```

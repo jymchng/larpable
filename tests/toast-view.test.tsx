@@ -11,18 +11,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ToastHost } from "../src/ui/components/toast";
+import { ToastStack } from "../src/ui/components/toast";
 import { raiseToast, type Toast, type ToastTone } from "../src/ui/toast";
 
 function host(toasts: readonly Toast[] = []): string {
-  return renderToStaticMarkup(<ToastHost toasts={toasts} onDismiss={() => undefined} />);
+  return renderToStaticMarkup(<ToastStack toasts={toasts} onDismiss={() => undefined} />);
 }
 
 function one(tone: ToastTone, message = "Something happened."): string {
   return host(raiseToast([], { id: "build", message, tone }));
 }
 
-describe("ToastHost", () => {
+describe("ToastStack", () => {
   it("keeps the live region mounted when there is nothing to say", () => {
     const html = host();
 

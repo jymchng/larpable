@@ -68,7 +68,7 @@ export function WorkspaceStatusIndicator({
         data-state="starting"
         aria-label={state.label}
         title={state.detail}
-        className="text-warning inline-flex shrink-0 items-center gap-1.5"
+        className="text-warning-text inline-flex shrink-0 items-center gap-1.5"
       >
         <Loader2 aria-hidden="true" className="size-3.5 animate-spin" data-testid="boot-spinner-icon" />
         <span aria-hidden="true" className="hidden text-[11px] font-medium sm:inline">

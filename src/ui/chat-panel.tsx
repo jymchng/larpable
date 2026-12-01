@@ -183,9 +183,10 @@ export function ChatPanel({
               event.currentTarget.scrollIntoView({ block: "nearest" });
             }}
             rows={1}
-            disabled={blocked}
-            // The keyboard's action key says "send" instead of "return", which is the one label
-            // that makes Enter-to-send discoverable without the tooltip nobody has on a phone.
+            // Writable even while blocked (audit PRD §4.1: the prompt survives setup and can
+            // be resumed): the send control and `submit()` enforce availability, not the box.
+            // A greyed-out box would make the user wait for the boot and then retype from
+            // memory; a writable one hands the same wait a sentence and a kept draft.
             enterKeyHint="send"
             autoComplete="off"
             autoCorrect="off"
@@ -276,7 +277,7 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
           className={cn(
             "flex items-start gap-1.5 rounded-md border px-1.5 py-1 text-[12px]",
             entry.tone === "error"
-              ? "border-destructive/30 bg-destructive/10 text-destructive"
+              ? "border-destructive/30 bg-destructive/10 text-destructive-text"
               : entry.tone === "warn"
                 ? "border-warning/30 bg-warning/10"
                 : "text-muted-foreground",

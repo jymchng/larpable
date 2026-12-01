@@ -57,9 +57,12 @@ describe("ChatPanel", () => {
     expect(html).toMatch(/data-testid="chat-send"[^>]*disabled=""/);
   });
 
-  it("disables the box with a stated reason, not a silent one", () => {
+  it("states the reason it cannot send, keeps the send control disabled, and keeps the box writable", () => {
     const html = render(initialChat(), "Boot the Linux environment before asking the agent to build anything.");
-    expect(html).toMatch(/data-testid="chat-input"[^>]*disabled=""/);
+    // The box stays writable on purpose (audit PRD §4.1: the prompt survives setup and can
+    // be resumed) — what is gated is sending: the control, Enter, and `submit()`.
+    expect(html).not.toMatch(/data-testid="chat-input"[^>]*disabled=""/);
+    expect(html).toMatch(/data-testid="chat-send"[^>]*disabled=""/);
     expect(html).toContain('data-testid="chat-unavailable"');
     expect(html).toContain("Boot the Linux environment");
     expect(html).toContain("The agent is not available yet.");

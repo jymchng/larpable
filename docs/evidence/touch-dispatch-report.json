@@ -1,0 +1,290 @@
+{
+  "generatedAt": "2026-12-01T01:53:28.650Z",
+  "appVersion": "0.5.0",
+  "sourceRevision": "ca419f5",
+  "browser": "143.0.7499.4",
+  "method": "synthetic pointerdown with preventDefault (observation only, no activation) through the input pipeline; capture-phase event.target recording; visual centre + inflated-target centre + four edge midpoints per control; neighbour-won edges recorded as adjacency, container-won edges as chrome",
+  "orientations": [
+    {
+      "name": "portrait",
+      "width": 390,
+      "height": 844,
+      "controls": 15,
+      "probes": 90,
+      "disabledProbed": 7,
+      "edgeCapturesByNeighbour": 3,
+      "edgeCapturesByContainer": 17,
+      "findings": [],
+      "perControl": [
+        {
+          "id": "dispatch-0",
+          "described": "Home",
+          "testId": "surface-tab-landing",
+          "disabled": false,
+          "visual": "95x36 @ (2,6)",
+          "target": "103x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-projects] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-1",
+          "described": "Projects",
+          "testId": "surface-tab-projects",
+          "disabled": false,
+          "visual": "95x36 @ (99,6)",
+          "target": "103x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-workspace] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-2",
+          "described": "Workspace",
+          "testId": "surface-tab-workspace",
+          "disabled": false,
+          "visual": "95x36 @ (196,6)",
+          "target": "103x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-settings] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-3",
+          "described": "Settings",
+          "testId": "surface-tab-settings",
+          "disabled": false,
+          "visual": "95x36 @ (293,6)",
+          "target": "103x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point"
+          ]
+        },
+        {
+          "id": "dispatch-4",
+          "described": "Create",
+          "testId": "landing-composer-submit",
+          "disabled": true,
+          "visual": "91x36 @ (29,505)",
+          "target": "99x44",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → div < div < [landing-composer] < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-5",
+          "described": "SaaS landing page",
+          "testId": "suggestion-saas-landing",
+          "disabled": true,
+          "visual": "133x32 @ (16,564)",
+          "target": "141x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-saas-landing] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-6",
+          "described": "Analytics dashboard",
+          "testId": "suggestion-analytics-dashboard",
+          "disabled": true,
+          "visual": "144x32 @ (155,564)",
+          "target": "152x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-analytics-dashboard] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-7",
+          "described": "E-commerce storefront",
+          "testId": "suggestion-storefront",
+          "disabled": true,
+          "visual": "160x32 @ (16,602)",
+          "target": "168x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-storefront] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-8",
+          "described": "Personal portfolio",
+          "testId": "suggestion-portfolio",
+          "disabled": true,
+          "visual": "127x32 @ (182,602)",
+          "target": "135x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-portfolio] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-9",
+          "described": "Restaurant website",
+          "testId": "suggestion-restaurant",
+          "disabled": true,
+          "visual": "136x32 @ (16,640)",
+          "target": "144x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-restaurant] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-10",
+          "described": "Admin dashboard",
+          "testId": "suggestion-admin-panel",
+          "disabled": true,
+          "visual": "127x32 @ (158,640)",
+          "target": "135x40",
+          "verdict": "disabled (informational)",
+          "notes": [
+            "centre → [suggestion-admin-panel] < [suggested-prompts] < div < div < div (Chrome excludes disabled controls from hit-testing by design)"
+          ]
+        },
+        {
+          "id": "dispatch-11",
+          "described": "Open System Status",
+          "testId": "readiness-action-status",
+          "disabled": false,
+          "visual": "134x28 @ (30,758)",
+          "target": "142x36",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "top edge falls into container chrome ([landing-environment-note] < div < section < [landing-surface] < div) — no control occupies the point",
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "left edge falls into container chrome ([landing-environment-note] < div < section < [landing-surface] < div) — no control occupies the point",
+            "right edge falls into container chrome (div < [landing-environment-note] < div < section < [landing-surface]) — no control occupies the point"
+          ]
+        },
+        {
+          "id": "dispatch-12",
+          "described": "Start from a template↓",
+          "testId": "hero-shortcut-templates",
+          "disabled": false,
+          "visual": "144x28 @ (16,800)",
+          "target": "152x36",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "top edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "left edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge falls into container chrome (p < div < section < [landing-surface] < div) — no control occupies the point"
+          ]
+        },
+        {
+          "id": "dispatch-13",
+          "described": "Your projects→",
+          "testId": "hero-shortcut-projects",
+          "disabled": false,
+          "visual": "101x28 @ (166,706)",
+          "target": "109x36",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "top edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "left edge falls into container chrome ([hero-shortcuts] < div < section < [landing-surface] < div) — no control occupies the point",
+            "right edge falls into container chrome ([hero-shortcuts] < div < section < [landing-surface] < div) — no control occupies the point"
+          ]
+        },
+        {
+          "id": "dispatch-14",
+          "described": "Dismiss this message",
+          "testId": "toast-dismiss-machine",
+          "disabled": false,
+          "visual": "36x36 @ (234,95)",
+          "target": "44x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (span < [discovery-hero-readout] < div < section < [landing-surface]) — no control occupies the point"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "landscape",
+      "width": 844,
+      "height": 390,
+      "controls": 5,
+      "probes": 30,
+      "disabledProbed": 0,
+      "edgeCapturesByNeighbour": 3,
+      "edgeCapturesByContainer": 5,
+      "findings": [],
+      "perControl": [
+        {
+          "id": "dispatch-0",
+          "described": "Home",
+          "testId": "surface-tab-landing",
+          "disabled": false,
+          "visual": "209x36 @ (2,6)",
+          "target": "217x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-projects] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-1",
+          "described": "Projects",
+          "testId": "surface-tab-projects",
+          "disabled": false,
+          "visual": "209x36 @ (213,6)",
+          "target": "217x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-workspace] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-2",
+          "described": "Workspace",
+          "testId": "surface-tab-workspace",
+          "disabled": false,
+          "visual": "209x36 @ (423,6)",
+          "target": "217x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point",
+            "right edge won by a neighbour ([surface-tab-settings] < [surface-switcher] < div < [app-frame] < div) — overlapping margins, still an intended control"
+          ]
+        },
+        {
+          "id": "dispatch-3",
+          "described": "Settings",
+          "testId": "surface-tab-settings",
+          "disabled": false,
+          "visual": "209x36 @ (634,6)",
+          "target": "217x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome (div < section < [landing-surface] < div < div) — no control occupies the point"
+          ]
+        },
+        {
+          "id": "dispatch-4",
+          "described": "Dismiss this message",
+          "testId": "toast-dismiss-machine",
+          "disabled": false,
+          "visual": "36x36 @ (587,95)",
+          "target": "44x44",
+          "verdict": "pass, edges fall into container chrome",
+          "notes": [
+            "bottom edge falls into container chrome ([discovery-hero-readout] < div < section < [landing-surface] < div) — no control occupies the point"
+          ]
+        }
+      ]
+    }
+  ]
+}

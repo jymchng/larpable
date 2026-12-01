@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Landing } from "../src/ui/landing";
+import { readinessNoticeFor } from "../src/ui/readiness";
 import { ProjectCard } from "../src/ui/project-card";
 import { TemplateGallery } from "../src/ui/template-gallery";
 import { templateById, type TemplateDef } from "../src/ui/templates";
@@ -104,10 +105,11 @@ describe("Landing", () => {
 
   it("shows why creation waits when the machine is not ready", () => {
     const html = renderToStaticMarkup(
-      <Landing {...landingProps({ projectsUnavailable: true, environmentNote: "Linux is starting — the agent builds as soon as the environment is ready." })} />,
+      <Landing {...landingProps({ projectsUnavailable: true, readinessNotice: readinessNoticeFor({ machineStatus: "booting", supportOk: true, providerProblem: null }) })} />,
     );
     expect(html).toContain("Available when Linux is ready");
     expect(html).toContain("Linux is starting");
+    expect(html).toContain("your prompt is kept");
   });
 
   it("prints an action failure instead of swallowing it", () => {
@@ -115,6 +117,44 @@ describe("Landing", () => {
       <Landing {...landingProps({ projects: [metadata("p1", "x")], projectsError: "A project name cannot contain a slash." })} />,
     );
     expect(html).toContain("A project name cannot contain a slash.");
+  });
+
+  it("offers early access to templates and projects from the hero", () => {
+    let projectsOpened = false;
+    mount(
+      <Landing
+        {...landingProps({
+          onViewAllProjects: () => {
+            projectsOpened = true;
+          },
+        })}
+      />,
+    );
+    // The shortcuts exist before the fold, are real buttons, and neither duplicates a
+    // manager: templates jumps in-page, projects hands off to the canonical directory.
+    const templates = container!.querySelector<HTMLButtonElement>('[data-testid="hero-shortcut-templates"]');
+    const projects = container!.querySelector<HTMLButtonElement>('[data-testid="hero-shortcut-projects"]');
+    expect(templates).not.toBeNull();
+    expect(projects).not.toBeNull();
+    act(() => {
+      templates?.click();
+      projects?.click();
+    });
+    expect(projectsOpened).toBe(true);
+    // The in-page jump is perceivable: the gallery section itself takes focus, so a
+    // keyboard user's next Tab starts at the gallery (audit PRD §6 P2).
+    const section = document.getElementById("templates");
+    expect(section?.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(section);
+  });
+
+  it("keeps the templates shortcut always available and the projects shortcut caller-gated", () => {
+    // The template jump is internal to the page, so it renders regardless; the projects
+    // shortcut hands off to the canonical directory and appears only when the caller
+    // provides that navigation.
+    const html = renderToStaticMarkup(<Landing {...landingProps()} />);
+    expect(html).toContain("hero-shortcut-templates");
+    expect(html).not.toContain("hero-shortcut-projects");
   });
 });
 

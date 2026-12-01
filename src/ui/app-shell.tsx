@@ -114,7 +114,12 @@ export function SurfaceSwitcher({
       data-testid="surface-switcher"
       role="group"
       aria-label="Which surface to show"
-      className="bg-card/60 flex items-stretch gap-0.5 border-b p-0.5 pt-[max(0.35rem,var(--safe-top))] lg:hidden"
+      // Above the panes (`relative z-10`): each tab's invisible hit margin (`tap-target`'s
+      // ::after) extends 4 px past its box, and the pane container below is painted later —
+      // without the elevation the pane's own boxes would win those 2–4 px and the tab's
+      // inflated target would be dispatch-short at its bottom edge (found by
+      // `scripts/touch-dispatch-evidence.ts`, which probes where presses actually land).
+      className="bg-card/60 relative z-10 flex items-stretch gap-0.5 border-b p-0.5 pt-[max(0.35rem,var(--safe-top))] lg:hidden"
     >
       {items.map((item) => {
         const selected = item.kind === surface;

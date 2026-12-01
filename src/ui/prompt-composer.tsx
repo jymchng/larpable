@@ -14,6 +14,11 @@
  * - **No attachments, no model picker.** §4.3 is explicit that the initial implementation
  *   must not advertise attachment types the agent cannot process, and model selection is
  *   the settings page's job (§13.1). The composer therefore shows exactly what it does.
+ * - **Disabled gates submission, not composition** (audit PRD §4.1: "the user's prompt is
+ *   preserved through setup and can be resumed"). While the machine boots or a provider
+ *   is missing, the send control is disabled and Enter refuses — but the textarea stays
+ *   writable, so a prompt typed before the machine is ready is still sitting there when
+ *   it is. A greyed-out box would force the user to wait, then retype from memory.
  */
 
 import { ArrowUp, Loader2 } from "lucide-react";
@@ -130,13 +135,13 @@ export function PromptComposer({
           onKeyDown={onKeyDown}
           autoFocus={autoFocus}
           rows={hero ? 3 : 1}
-          disabled={disabled}
+          // Editable even when submission is gated: the prompt outlives the wait. The
+          // send control (below) is where "not available yet" is enforced and explained.
           enterKeyHint="send"
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          placeholder={disabled && disabledReason !== null ? "Not available yet." : placeholder}
-          aria-disabled={disabled || undefined}
+          placeholder={placeholder}
           className={cn(
             "placeholder:text-muted-foreground w-full resize-none bg-transparent outline-none",
             hero ? "min-h-[72px] text-[15px] leading-relaxed" : "min-h-[32px] text-[13px]",

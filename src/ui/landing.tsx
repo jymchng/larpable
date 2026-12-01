@@ -25,6 +25,7 @@ import { ProjectCard } from "@/ui/project-card";
 import { TemplateGallery } from "@/ui/template-gallery";
 import type { TemplateDef } from "@/ui/templates";
 import type { ProjectMetadata } from "@/projects/store";
+import type { ReadinessNotice } from "@/ui/readiness";
 import {
   AssemblyStage,
   ClosingBand,
@@ -57,7 +58,10 @@ export interface LandingProps {
   /** The last action's failure, printed once under the grid. */
   projectsError?: string | null;
   /** The machine's one-line state for the composer's context line, or null to print nothing. */
-  environmentNote?: string | null;
+  readinessNotice?: ReadinessNotice | null;
+  /** The canonical destinations a readiness notice's actions navigate to. */
+  onOpenSystemStatus?: () => void;
+  onOpenProviderSettings?: () => void;
   autoFocusComposer?: boolean;
   composerBusy?: boolean;
 }
@@ -65,6 +69,19 @@ export interface LandingProps {
 /** Projects newest-first, the dashboard's own order (§5.3's default sort). */
 export function byRecentlyUpdated(a: ProjectMetadata, b: ProjectMetadata): number {
   return b.updatedAt - a.updatedAt;
+}
+
+/**
+ * Hand a keyboard user to an in-page section: scroll it in (unless the user asked for
+ * less motion), then focus it, so the jump is announced — not only painted. Environments
+ * without `scrollIntoView` (jsdom's harness, the tests) still get the focus half, which
+ * is the perceivable one.
+ */
+function revealSection(section: HTMLElement, reduced: boolean): void {
+  if (typeof section.scrollIntoView === "function") {
+    section.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  }
+  section.focus({ preventScroll: true });
 }
 
 export function Landing({
@@ -80,13 +97,16 @@ export function Landing({
   projectsBusy = false,
   projectsUnavailable = false,
   projectsError = null,
-  environmentNote = null,
+  readinessNotice = null,
+  onOpenSystemStatus,
+  onOpenProviderSettings,
   autoFocusComposer = false,
   composerBusy = false,
 }: LandingProps): ReactNode {
   const recent = [...projects].sort(byRecentlyUpdated).slice(0, 6);
   const scroll = useRef<HTMLDivElement | null>(null);
   const composerArea = useRef<HTMLTextAreaElement | null>(null);
+  const templatesSection = useRef<HTMLElement | null>(null);
   const revealsRef = useReveals<HTMLDivElement>();
 
   // The page's one rAF loop; every stage subscribes through `drive` and stops
@@ -103,6 +123,21 @@ export function Landing({
         : false;
     if (c !== null) scrollToWithin(c, 0, reduced);
     composerArea.current?.focus();
+  };
+
+  // The hero's early template shortcut (audit PRD §6 P2): an additive in-page jump to the
+  // gallery, so a first-run visitor does not have to scroll the whole story to learn that
+  // templates exist. The jump is perceivable, not just visual: the section is focused
+  // after the scroll, so a keyboard user's next Tab starts *at* the gallery and a screen
+  // reader announces where the jump landed. The scroll honours reduced motion.
+  const browseTemplates = (): void => {
+    const section = templatesSection.current;
+    if (section === null) return;
+    const reduced =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        : false;
+    revealSection(section, reduced);
   };
 
   return (
@@ -122,7 +157,11 @@ export function Landing({
         projectsUnavailable={projectsUnavailable}
         composerBusy={composerBusy}
         autoFocusComposer={autoFocusComposer}
-        environmentNote={environmentNote}
+        readinessNotice={readinessNotice}
+        onOpenSystemStatus={onOpenSystemStatus}
+        onOpenProviderSettings={onOpenProviderSettings}
+        onBrowseTemplates={browseTemplates}
+        onBrowseProjects={onViewAllProjects}
         composerFocusRef={(el) => {
           composerArea.current = el;
         }}
@@ -138,8 +177,15 @@ export function Landing({
        */}
       <section
         id="templates"
+        ref={(el) => {
+          templatesSection.current = el;
+        }}
+        // Focusable so the hero's template shortcut (and the sidebar's Templates action)
+        // can hand a keyboard user to the gallery itself — the jump announces where it
+        // landed instead of only moving the pixels.
+        tabIndex={-1}
         aria-label="Start from a template"
-        className="mx-auto w-full max-w-5xl px-4 pb-4"
+        className="mx-auto w-full max-w-5xl px-4 pb-4 outline-none"
         data-reveal
       >
         <div className="mb-6">

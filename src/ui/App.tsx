@@ -6,6 +6,7 @@ import { DEFAULT_WORKSPACE_PATH } from "@/env/default-project";
 import { summarizeDistro } from "@/env/distro";
 import { distroAssetsQueryOptions } from "@/env/queries";
 import { applySupportSimulation, detectSupport } from "@/env/support";
+import { settingsProblem } from "@/llm/settings";
 import { AppShell } from "@/ui/app-shell";
 import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
@@ -28,6 +29,7 @@ import {
 import { deriveProjectName, uniqueName } from "@/ui/project-naming";
 import { ProjectsPage } from "@/ui/projects-page";
 import { presetByKind, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
+import { readinessNoticeFor } from "@/ui/readiness";
 import { DEFAULT_STAGE, stageFromSearch } from "@/ui/stage";
 import { Dashboard } from "@/ui/dashboard";
 import {
@@ -255,14 +257,22 @@ export function App() {
 
   // Templates navigation: the landing page, scrolled to the gallery. The scroll respects
   // reduced motion by asking the media query first (§14.7). The gallery's section carries
-  // `id="templates"` (landing.tsx) — the id the old code guessed at, which matched nothing.
+  // `id="templates"` and `tabIndex={-1}` (landing.tsx) — the id the old code guessed at,
+  // which matched nothing — and the jump hands focus to the section, so a keyboard user's
+  // next Tab starts at the gallery and a screen reader announces where the jump landed
+  // (audit PRD §6 P2: orientation after an anchor jump is perceivable, not only visual).
   const navigateToTemplates = useCallback(() => {
     setSurface("landing");
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.requestAnimationFrame(() => {
-      document
-        .getElementById("templates")
-        ?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      const section = document.getElementById("templates");
+      if (section === null) return;
+      // Same contract as the landing's own hero shortcut: scroll (where the API exists)
+      // and hand the section focus, so the jump is announced, not only painted.
+      if (typeof section.scrollIntoView === "function") {
+        section.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      }
+      section.focus({ preventScroll: true });
     });
   }, []);
 
@@ -425,11 +435,17 @@ export function App() {
   // ---------------------------------------------------------------------------
   const machineReady = environment.snapshot.status === "ready";
   const environmentSummaryText = describeEnvironment(environment.snapshot);
-  const environmentNote = machineReady
-    ? null
-    : support.ok
-      ? "Linux is starting — the agent builds as soon as the environment is ready."
-      : "This browser cannot boot the Linux environment; the agent needs it to build anything.";
+
+  // The landing's first-run notice (audit PRD §4.1): Linux readiness and provider
+  // readiness are separate prerequisites with separate destinations, so the sentence is
+  // computed from both, and every action it offers navigates to the canonical owner —
+  // System Status for the machine, AI settings for the provider. Nothing here duplicates
+  // what those pages do; the notice only describes and points.
+  const readinessNotice = readinessNoticeFor({
+    machineStatus: environment.snapshot.status,
+    supportOk: support.ok,
+    providerProblem: settingsProblem(settings.settings),
+  });
 
   // Every segment is derived from an object that owns the fact: the environment snapshot,
   // the build status the build hook publishes, the Netlify verdict the Netlify port
@@ -541,7 +557,9 @@ export function App() {
       projectsBusy={projects.busy}
       projectsUnavailable={!machineReady}
       projectsError={projects.error}
-      environmentNote={environmentNote}
+      readinessNotice={readinessNotice}
+      onOpenSystemStatus={navigateToStatus}
+      onOpenProviderSettings={() => navigateToSettings("ai")}
       composerBusy={chat.state.running}
     />
   );

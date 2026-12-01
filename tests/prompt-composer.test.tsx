@@ -5,7 +5,7 @@
  * the composer's contract is keyboard behaviour.
  */
 
-import { act } from "react";
+import { act, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -105,6 +105,41 @@ describe("PromptComposer", () => {
       submit.click();
     });
     expect(sent).toHaveLength(0);
+  });
+
+  it("keeps the textarea writable while submission is gated, so the prompt survives setup", () => {
+    const sent: string[] = [];
+    function Held(): React.ReactNode {
+      const [draft, setDraft] = useState("");
+      return (
+        <PromptComposer
+          value={draft}
+          onValueChange={setDraft}
+          onSubmit={(text) => sent.push(text)}
+          disabled
+          disabledReason="The machine is not ready."
+        />
+      );
+    }
+    mount(<Held />);
+    const inputElement = container!.querySelector('[data-testid="prompt-composer-input"]') as HTMLTextAreaElement;
+    // The audit PRD's §4.1 contract: a prompt typed before the machine is ready is still
+    // sitting in the box when the machine arrives. The gate lives on the send control.
+    expect(inputElement.disabled).toBe(false);
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      setter.call(inputElement, "A portfolio for my ceramics studio.");
+      inputElement.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(inputElement.value).toContain("ceramics");
+    // Enter refuses while gated: nothing is sent, and the draft stays for later.
+    act(() => {
+      inputElement.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(sent).toHaveLength(0);
+    expect(inputElement.value).toContain("ceramics");
   });
 
   it("shows a working state while a run is in flight", () => {
