@@ -1,0 +1,565 @@
+{
+  "generated": "2026-11-28T15:50:22Z",
+  "packages": [
+    {
+      "name": "@hookform/resolvers",
+      "version": "^7.0.9",
+      "role": "dependency: validation adapter",
+      "docs_url": "https://github.com/react-hook-form/resolvers",
+      "registry_url": "https://www.npmjs.com/package/@hookform/resolvers",
+      "notes": "Bridges zod schemas into react-hook-form validation; resolves to 7.0.9. Peer: react-hook-form ^7.55.0, which the pinned 7.92.0 satisfies."
+    },
+    {
+      "name": "@radix-ui/react-avatar",
+      "version": "^1.3.1",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/avatar",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-avatar",
+      "notes": "Unstyled, accessible avatar primitive behind the shadcn-style Avatar; resolves to 1.3.1. Peers react/react-dom ^19."
+    },
+    {
+      "name": "@radix-ui/react-dialog",
+      "version": "^1.3.1",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/dialog",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-dialog",
+      "notes": "Focus-trapped modal primitive used by Dialog/Sheet/Command palette shells; resolves to 1.3.1. Peers react/react-dom ^19."
+    },
+    {
+      "name": "@radix-ui/react-dropdown-menu",
+      "version": "^2.2.1",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/dropdown-menu",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-dropdown-menu",
+      "notes": "Keyboard-navigable menu primitive behind the account/user menus; resolves to 2.2.1. Peers react/react-dom ^19."
+    },
+    {
+      "name": "@radix-ui/react-label",
+      "version": "^2.1.17",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/label",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-label",
+      "notes": "Label primitive that wires htmlFor/id to form controls; resolves to 2.1.17. Pairs with react-hook-form field ids."
+    },
+    {
+      "name": "@radix-ui/react-select",
+      "version": "^2.4.1",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/select",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-select",
+      "notes": "Listbox-style select replacing the native control inside forms; resolves to 2.4.1. Peers react/react-dom ^19."
+    },
+    {
+      "name": "@radix-ui/react-separator",
+      "version": "^1.2.0",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/components/separator",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-separator",
+      "notes": "Semantic <hr>/divider primitive with orientation semantics; resolves to 1.2.0."
+    },
+    {
+      "name": "@radix-ui/react-slot",
+      "version": "^1.5.0",
+      "role": "dependency: ui primitive",
+      "docs_url": "https://www.radix-ui.com/primitives/docs/utilities/slot",
+      "registry_url": "https://www.npmjs.com/package/@radix-ui/react-slot",
+      "notes": "asChild composition primitive that lets Button-style components render as <a>/Link without wrapper divs; resolves to 1.5.0. Required by the shadcn Button pattern."
+    },
+    {
+      "name": "@sentry/nextjs",
+      "version": "^11.20.0",
+      "role": "dependency: observability",
+      "docs_url": "https://docs.sentry.io/platforms/javascript/guides/nextjs/",
+      "registry_url": "https://www.npmjs.com/package/@sentry/nextjs",
+      "notes": "Error and performance monitoring for App Router, wired through instrumentation.ts; resolves to 11.20.0. Peer: next ^14 || ^15 || ^16, so the pinned Next 15.5.29 is in range."
+    },
+    {
+      "name": "@t3-oss/env-nextjs",
+      "version": "^0.13.11",
+      "role": "dependency: configuration",
+      "docs_url": "https://env.t3.gg/docs/nextjs",
+      "registry_url": "https://www.npmjs.com/package/@t3-oss/env-nextjs",
+      "notes": "Type-safe env parsing used by src/lib/env.ts; resolves to 0.13.11. Peers: zod ^3.24.0 || ^4.0.0 (zod 4.6.7 satisfies) and typescript >=5.0.0. Validates at import time and is bypassable with SKIP_ENV_VALIDATION."
+    },
+    {
+      "name": "@tanstack/react-query",
+      "version": "^5.108.4",
+      "role": "dependency: data fetching",
+      "docs_url": "https://tanstack.com/query/latest/docs/framework/react/overview",
+      "registry_url": "https://www.npmjs.com/package/@tanstack/react-query",
+      "notes": "Client-side server-state cache; resolves to 5.108.4. Peer: react ^18 || ^19. QueryClient defaults live in src/lib/query-client.ts and keys in src/lib/query-keys.ts."
+    },
+    {
+      "name": "better-auth",
+      "version": "^1.7.28",
+      "role": "dependency: auth",
+      "docs_url": "https://www.better-auth.com/docs",
+      "registry_url": "https://www.npmjs.com/package/better-auth",
+      "notes": "Session/cookie auth with social OAuth providers and organisation support; resolves to 1.7.28. Peers verified: next ^14 || ^15 || ^16, react ^18 || ^19, drizzle-orm ^0.45.2 || >=1.0.0-rc.1 <2.0.0, drizzle-kit >=0.31.4 || >=1.0.0-beta.1, vitest ^2 || ^3 || ^4 || ^5 - the whole declared set is in range."
+    },
+    {
+      "name": "class-variance-authority",
+      "version": "^0.7.1",
+      "role": "dependency: styling",
+      "docs_url": "https://cva.style/docs",
+      "registry_url": "https://www.npmjs.com/package/class-variance-authority",
+      "notes": "Variant-to-class composition used by the Button/Badge primitives; resolves to 0.7.1. Peer typescript is optional."
+    },
+    {
+      "name": "clsx",
+      "version": "^2.1.1",
+      "role": "dependency: styling",
+      "docs_url": "https://github.com/lukeed/clsx",
+      "registry_url": "https://www.npmjs.com/package/clsx",
+      "notes": "Conditional className joining; resolves to 2.1.1. Consumed by the cn() helper in src/lib/utils.ts together with tailwind-merge."
+    },
+    {
+      "name": "drizzle-orm",
+      "version": "^0.45.4",
+      "role": "dependency: database",
+      "docs_url": "https://orm.drizzle.team/docs/overview",
+      "registry_url": "https://www.npmjs.com/package/drizzle-orm",
+      "notes": "Typed SQL query builder and schema DSL over Postgres; resolves to 0.45.4. Peer: postgres >=3 (postgres 4.1.1 satisfies). Must stay inside better-auth's drizzle range (^0.45.2 || 1.x pre-releases)."
+    },
+    {
+      "name": "lucide-react",
+      "version": "^1.83.0",
+      "role": "dependency: icons",
+      "docs_url": "https://lucide.dev/guide",
+      "registry_url": "https://www.npmjs.com/package/lucide-react",
+      "notes": "Tree-shakeable SVG icon set used across the UI shell; resolves to 1.83.0. Peer: react ^16.5.1 || ^17 || ^18 || ^19."
+    },
+    {
+      "name": "next",
+      "version": "15.5.29",
+      "role": "dependency: framework",
+      "docs_url": "https://nextjs.org/docs",
+      "registry_url": "https://www.npmjs.com/package/next",
+      "notes": "Pinned exactly to 15.5.29 (no range) so framework, eslint plugin and bundle analyzer can never drift apart; registry latest for this snapshot is 16.4.6, an upgrade the template deliberately defers to Renovate. Peers: react/react-dom ^18.2 || ^19, @playwright/test ^1.51.1 (optional), sass (optional)."
+    },
+    {
+      "name": "next-themes",
+      "version": "^0.4.6",
+      "role": "dependency: styling",
+      "docs_url": "https://github.com/pacocoursey/next-themes",
+      "registry_url": "https://www.npmjs.com/package/next-themes",
+      "notes": "Class-based dark/light/system theming without hydration flashes; resolves to 0.4.6. Peer: react ^16.8 || ^17 || ^18 || ^19."
+    },
+    {
+      "name": "postgres",
+      "version": "^4.1.1",
+      "role": "dependency: database",
+      "docs_url": "https://github.com/porsager/postgres",
+      "registry_url": "https://www.npmjs.com/package/postgres",
+      "notes": "Postgres.js driver, the single DB client under drizzle-orm; resolves to 4.1.1."
+    },
+    {
+      "name": "react",
+      "version": "^19.3.1",
+      "role": "dependency: framework",
+      "docs_url": "https://react.dev",
+      "registry_url": "https://www.npmjs.com/package/react",
+      "notes": "React 19 runtime (server components + actions); resolves to 19.3.1, the registry latest. Peer of react-dom, next, radix, tanstack and testing-library entries."
+    },
+    {
+      "name": "react-dom",
+      "version": "^19.3.1",
+      "role": "dependency: framework",
+      "docs_url": "https://react.dev",
+      "registry_url": "https://www.npmjs.com/package/react-dom",
+      "notes": "DOM renderer paired 1:1 with react; resolves to 19.3.1. Peer: @types/react (optional) and react ^19."
+    },
+    {
+      "name": "react-hook-form",
+      "version": "^7.92.0",
+      "role": "dependency: forms",
+      "docs_url": "https://react-hook-form.com/docs",
+      "registry_url": "https://www.npmjs.com/package/react-hook-form",
+      "notes": "Uncontrolled-first form state with zod resolvers; resolves to 7.92.0. Peer: react ^16.8 || ^17 || ^18 || ^19."
+    },
+    {
+      "name": "server-only",
+      "version": "^0.0.1",
+      "role": "dependency: boundary guard",
+      "docs_url": "https://www.npmjs.com/package/server-only",
+      "registry_url": "https://www.npmjs.com/package/server-only",
+      "notes": "Import-time tripwire that fails the build if a server module leaks into a client bundle; resolves to 0.0.1. It ships no documentation site, so the npm page is the authoritative reference."
+    },
+    {
+      "name": "sonner",
+      "version": "^2.0.8",
+      "role": "dependency: ui feedback",
+      "docs_url": "https://sonner.emilkowal.ski",
+      "registry_url": "https://www.npmjs.com/package/sonner",
+      "notes": "Toasts/notifications with RSC-safe mounting; resolves to 2.0.8. Peer: react ^18 || ^19."
+    },
+    {
+      "name": "stripe",
+      "version": "^23.2.0",
+      "role": "dependency: payments",
+      "docs_url": "https://docs.stripe.com/api",
+      "registry_url": "https://www.npmjs.com/package/stripe",
+      "notes": "Server-side billing SDK (checkout sessions, subscriptions, webhooks); resolves to 23.2.0. Peer: @types/node >=20 (optional), satisfied by @types/node 26.6.11."
+    },
+    {
+      "name": "tailwind-merge",
+      "version": "^3.7.1",
+      "role": "dependency: styling",
+      "docs_url": "https://github.com/dcastil/tailwind-merge",
+      "registry_url": "https://www.npmjs.com/package/tailwind-merge",
+      "notes": "Deduplicates conflicting Tailwind classes so overrides win; resolves to 3.7.1. Version 3 is required to understand Tailwind 3.4 class names in cn()."
+    },
+    {
+      "name": "zod",
+      "version": "^4.6.7",
+      "role": "dependency: validation",
+      "docs_url": "https://zod.dev",
+      "registry_url": "https://www.npmjs.com/package/zod",
+      "notes": "Single source of truth for runtime validation: env (src/lib/env.ts), form schemas and API payloads; resolves to 4.6.7, matching both @t3-oss/env-nextjs (^3.24 || ^4) and @hookform/resolvers."
+    },
+    {
+      "name": "@commitlint/cli",
+      "version": "^21.3.0",
+      "role": "devDependency: release hygiene",
+      "docs_url": "https://commitlint.js.org",
+      "registry_url": "https://www.npmjs.com/package/@commitlint/cli",
+      "notes": "Enforces Conventional Commits through .husky/commit-msg; resolves to 21.3.0, the registry latest. Paired with @commitlint/config-conventional at the same version."
+    },
+    {
+      "name": "@commitlint/config-conventional",
+      "version": "^21.3.0",
+      "role": "devDependency: release hygiene",
+      "docs_url": "https://commitlint.js.org",
+      "registry_url": "https://www.npmjs.com/package/@commitlint/config-conventional",
+      "notes": "The Conventional Commits ruleset loaded by commitlint.config.mjs; resolves to 21.3.0. Must be kept in lockstep with @commitlint/cli."
+    },
+    {
+      "name": "@eslint/eslintrc",
+      "version": "^3.3.7",
+      "role": "devDependency: lint",
+      "docs_url": "https://eslint.org/docs/latest/use/configure/configuration-files",
+      "registry_url": "https://www.npmjs.com/package/@eslint/eslintrc",
+      "notes": "FlatCompat shim that lets flat eslint.config.mjs extend the still-eslintrc-style eslint-config-next preset; resolves to 3.3.7. Remove once Next ships a native flat preset."
+    },
+    {
+      "name": "@eslint/js",
+      "version": "^9.39.5",
+      "role": "devDependency: lint",
+      "docs_url": "https://eslint.org/docs/latest/",
+      "registry_url": "https://www.npmjs.com/package/@eslint/js",
+      "notes": "eslint:recommended as an importable flat preset; resolves to 9.39.5. It tracks eslint itself: the 10.x line is deliberately not used because eslint-config-next@15.5.29 peers eslint ^7.23 || ^8 || ^9."
+    },
+    {
+      "name": "@next/bundle-analyzer",
+      "version": "^15.5.29",
+      "role": "devDependency: build tooling",
+      "docs_url": "https://nextjs.org/docs/app/guides/package-bundling",
+      "registry_url": "https://www.npmjs.com/package/@next/bundle-analyzer",
+      "notes": "Webpack bundle treemap behind ANALYZE=true; resolves to 15.5.29 and is pinned to the same version as next so the plugin always matches the framework internals."
+    },
+    {
+      "name": "@playwright/test",
+      "version": "^1.65.1",
+      "role": "devDependency: e2e testing",
+      "docs_url": "https://playwright.dev/docs/intro",
+      "registry_url": "https://www.npmjs.com/package/@playwright/test",
+      "notes": "Browser e2e runner over ./e2e (chromium + Pixel 7 mobile projects); resolves to 1.65.1. Satisfies next@15.5.29's optional peer @playwright/test ^1.51.1."
+    },
+    {
+      "name": "@storybook/addon-a11y",
+      "version": "^10.6.9",
+      "role": "devDependency: component docs",
+      "docs_url": "https://storybook.js.org/docs/writing-tests/accessibility-testing",
+      "registry_url": "https://www.npmjs.com/package/@storybook/addon-a11y",
+      "notes": "axe-core accessibility panel in Storybook; resolves to 10.6.9. Must stay on the same major/minor as storybook."
+    },
+    {
+      "name": "@storybook/addon-themes",
+      "version": "^10.6.9",
+      "role": "devDependency: component docs",
+      "docs_url": "https://storybook.js.org/addons/@storybook/addon-themes",
+      "registry_url": "https://www.npmjs.com/package/@storybook/addon-themes",
+      "notes": "Theme switcher that drives the next-themes class strategy in stories; resolves to 10.6.9."
+    },
+    {
+      "name": "@storybook/nextjs",
+      "version": "^10.6.9",
+      "role": "devDependency: component docs",
+      "docs_url": "https://storybook.js.org/docs/get-started/frameworks/nextjs",
+      "registry_url": "https://www.npmjs.com/package/@storybook/nextjs",
+      "notes": "Next.js framework integration for Storybook 10 (App Router, next/image, next/font mocking, RSC); resolves to 10.6.9. Peer: next ^14.1 || ^15 || ^16, so Next 15.5.29 is supported."
+    },
+    {
+      "name": "@tanstack/react-query-devtools",
+      "version": "^5.108.4",
+      "role": "devDependency: dev tooling",
+      "docs_url": "https://tanstack.com/query/latest/docs/framework/react/devtools",
+      "registry_url": "https://www.npmjs.com/package/@tanstack/react-query-devtools",
+      "notes": "In-app query cache inspector, mounted only in development; resolves to 5.108.4 and must track @tanstack/react-query exactly."
+    },
+    {
+      "name": "@testing-library/dom",
+      "version": "^10.4.2",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://testing-library.com/docs/dom-testing-library/intro/",
+      "registry_url": "https://www.npmjs.com/package/@testing-library/dom",
+      "notes": "Declared explicitly (not just transitively) because @testing-library/react@16 made it a peer; resolves to 10.4.2, satisfying the ^10 peer of both react-testing-library and jest-dom."
+    },
+    {
+      "name": "@testing-library/jest-dom",
+      "version": "^8.0.0",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://testing-library.com/docs/ecosystem-jest-dom/",
+      "registry_url": "https://www.npmjs.com/package/@testing-library/jest-dom",
+      "notes": "DOM matchers (toBeInTheDocument and friends) registered in tests/setup.ts; resolves to 8.0.0. Its optional peer declares vitest >=5 <6 while the template runs vitest 3.2.7 - tolerated only because .npmrc sets strict-peer-dependencies=false; verify the matcher typings on the next vitest upgrade."
+    },
+    {
+      "name": "@testing-library/react",
+      "version": "^16.3.3",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://testing-library.com/docs/react-testing-library/intro/",
+      "registry_url": "https://www.npmjs.com/package/@testing-library/react",
+      "notes": "React 19 render helpers under jsdom; resolves to 16.3.3. Peer: @testing-library/dom ^10, which is declared directly."
+    },
+    {
+      "name": "@testing-library/user-event",
+      "version": "^14.6.13",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://testing-library.com/docs/user-event/intro/",
+      "registry_url": "https://www.npmjs.com/package/@testing-library/user-event",
+      "notes": "Realistic user interaction simulation (typing, clicking, tabbing) layered on @testing-library/dom; resolves to 14.6.13."
+    },
+    {
+      "name": "@types/node",
+      "version": "^26.6.11",
+      "role": "devDependency: types",
+      "docs_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "registry_url": "https://www.npmjs.com/package/@types/node",
+      "notes": "Node typings for scripts, configs and server code; resolves to 26.6.11 and satisfies the engines floor node >=22.12.0 as well as vitest's >=22 peer. stripe's optional peer asks for >=20."
+    },
+    {
+      "name": "@types/react",
+      "version": "^19.3.3",
+      "role": "devDependency: types",
+      "docs_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "registry_url": "https://www.npmjs.com/package/@types/react",
+      "notes": "React 19 typings; resolves to 19.3.3. Must track the react major exactly."
+    },
+    {
+      "name": "@types/react-dom",
+      "version": "^19.3.0",
+      "role": "devDependency: types",
+      "docs_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+      "registry_url": "https://www.npmjs.com/package/@types/react-dom",
+      "notes": "react-dom typings; resolves to 19.3.0. Peer: @types/react ^19."
+    },
+    {
+      "name": "@vitejs/plugin-react",
+      "version": "^6.3.0",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://github.com/vitejs/vite-plugin-react",
+      "registry_url": "https://www.npmjs.com/package/@vitejs/plugin-react",
+      "notes": "React transform/JSX runtime plugin loaded by vitest.config.ts; resolves to 6.3.0. KNOWN DEVIATION: 6.3.0 peers vite ^8.0.0 while vitest 3.2.7 ships vite ^5 || ^6 || ^7, so the peer graph is unsatisfied at install time - accepted because .npmrc sets strict-peer-dependencies=false and auto-install-peers=true. Pin to the 5.x line (vite ^4.2 || ^5 || ^6 || ^7) if a strict peer check is ever re-enabled."
+    },
+    {
+      "name": "@vitest/coverage-v8",
+      "version": "^3.2.7",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://vitest.dev/guide/coverage",
+      "registry_url": "https://www.npmjs.com/package/@vitest/coverage-v8",
+      "notes": "V8 coverage provider enforcing the 81% line/function/branch/statement gate; resolves to 3.2.7. Peer: vitest exactly 3.2.7, so this package, not vitest, is what actually pins the test runner version."
+    },
+    {
+      "name": "autoprefixer",
+      "version": "^10.7.1",
+      "role": "devDependency: styling",
+      "docs_url": "https://autoprefixer.github.io",
+      "registry_url": "https://www.npmjs.com/package/autoprefixer",
+      "notes": "PostCSS plugin adding vendor prefixes, listed last in postcss.config.mjs so it runs after Tailwind; resolves to 10.7.1. Peer: postcss ^8.1.0."
+    },
+    {
+      "name": "dotenv",
+      "version": "^18.0.10",
+      "role": "devDependency: configuration",
+      "docs_url": "https://github.com/motdotla/dotenv",
+      "registry_url": "https://www.npmjs.com/package/dotenv",
+      "notes": "Loads .env for drizzle-kit and node scripts that run outside Next's built-in env loading; resolves to 18.0.10."
+    },
+    {
+      "name": "drizzle-kit",
+      "version": "^0.31.11",
+      "role": "devDependency: database tooling",
+      "docs_url": "https://orm.drizzle.team/docs/kit-overview",
+      "registry_url": "https://www.npmjs.com/package/drizzle-kit",
+      "notes": "Schema migration/studio CLI behind db:generate, db:migrate, db:push and db:drop; resolves to 0.31.11, inside better-auth's >=0.31.4 peer range."
+    },
+    {
+      "name": "eslint",
+      "version": "^9.39.5",
+      "role": "devDependency: lint",
+      "docs_url": "https://eslint.org/docs/latest/",
+      "registry_url": "https://www.npmjs.com/package/eslint",
+      "notes": "Flat-config linter behind `pnpm lint`; resolves to 9.39.5. The 10.x line is excluded by two peers: eslint-config-next@15.5.29 (^7.23 || ^8 || ^9) and eslint-plugin-jsx-a11y@6.10.2 (^3 ... ^9)."
+    },
+    {
+      "name": "eslint-config-next",
+      "version": "15.5.29",
+      "role": "devDependency: lint",
+      "docs_url": "https://nextjs.org/docs/app/api-reference/config/eslint",
+      "registry_url": "https://www.npmjs.com/package/eslint-config-next",
+      "notes": "React/Next rule set plus the Next-specific plugin set; resolves to 15.5.29 and is pinned exactly to the next version. Peer: eslint ^7.23 || ^8 || ^9 - this is the constraint that keeps eslint on 9.x."
+    },
+    {
+      "name": "eslint-config-prettier",
+      "version": "^10.1.9",
+      "role": "devDependency: lint",
+      "docs_url": "https://github.com/prettier/eslint-config-prettier",
+      "registry_url": "https://www.npmjs.com/package/eslint-config-prettier",
+      "notes": "Disables stylistic rules that would fight Prettier; resolves to 10.1.9 and is applied last in eslint.config.mjs."
+    },
+    {
+      "name": "eslint-plugin-jsx-a11y",
+      "version": "^6.10.2",
+      "role": "devDependency: lint",
+      "docs_url": "https://github.com/jsx-eslint/eslint-plugin-jsx-a11y",
+      "registry_url": "https://www.npmjs.com/package/eslint-plugin-jsx-a11y",
+      "notes": "Accessibility lint rules for JSX; resolves to 6.10.2. Peer: eslint ^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9 - a second hard block on eslint 10."
+    },
+    {
+      "name": "globals",
+      "version": "^17.14.0",
+      "role": "devDependency: lint",
+      "docs_url": "https://github.com/sindresorhus/globals",
+      "registry_url": "https://www.npmjs.com/package/globals",
+      "notes": "Browser/node/test global identifier maps used when composing the flat ESLint config; resolves to 17.14.0."
+    },
+    {
+      "name": "husky",
+      "version": "^9.1.7",
+      "role": "devDependency: release hygiene",
+      "docs_url": "https://typicode.github.io/husky",
+      "registry_url": "https://www.npmjs.com/package/husky",
+      "notes": "Git hook manager installing .husky/pre-commit, pre-push and commit-msg; resolves to 9.1.7."
+    },
+    {
+      "name": "jsdom",
+      "version": "^31.0.1",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://github.com/jsdom/jsdom",
+      "registry_url": "https://www.npmjs.com/package/jsdom",
+      "notes": "DOM implementation used as vitest's test environment; resolves to 31.0.1. Engine floor takes priority over vitest's jsdom * peer."
+    },
+    {
+      "name": "knip",
+      "version": "^6.49.0",
+      "role": "devDependency: dependency hygiene",
+      "docs_url": "https://knip.dev",
+      "registry_url": "https://www.npmjs.com/package/knip",
+      "notes": "Detects unused files, exports and dependencies against knip.json entry/project globs; resolves to 6.49.0, the registry latest, and declares no peer dependencies."
+    },
+    {
+      "name": "lint-staged",
+      "version": "^17.6.3",
+      "role": "devDependency: release hygiene",
+      "docs_url": "https://github.com/lint-staged/lint-staged",
+      "registry_url": "https://www.npmjs.com/package/lint-staged",
+      "notes": "Runs eslint --fix and prettier only on staged files from .lintstagedrc.json; resolves to 17.6.3, invoked by the pre-commit hook."
+    },
+    {
+      "name": "msw",
+      "version": "^3.0.8",
+      "role": "devDependency: test infrastructure",
+      "docs_url": "https://mswjs.io/docs/",
+      "registry_url": "https://www.npmjs.com/package/msw",
+      "notes": "Request mocking for unit and Storybook-level tests; resolves to 3.0.8. Peers: typescript >=5.9.x (satisfied by 5.9.3) plus optional vite >=6 and graphql >=16."
+    },
+    {
+      "name": "postcss",
+      "version": "^8.5.34",
+      "role": "devDependency: styling",
+      "docs_url": "https://postcss.org",
+      "registry_url": "https://www.npmjs.com/package/postcss",
+      "notes": "CSS transform pipeline that Next runs over globals.css; resolves to 8.5.34. Required as a direct dependency because tailwindcss and autoprefixer are PostCSS plugins."
+    },
+    {
+      "name": "prettier",
+      "version": "^3.10.1",
+      "role": "devDependency: format",
+      "docs_url": "https://prettier.io/docs/",
+      "registry_url": "https://www.npmjs.com/package/prettier",
+      "notes": "Single formatter behind `pnpm format` / `format:check`; resolves to 3.10.1, the registry latest. Options live in prettier.config.mjs with the Tailwind plugin registered last."
+    },
+    {
+      "name": "prettier-plugin-tailwindcss",
+      "version": "^0.8.1",
+      "role": "devDependency: format",
+      "docs_url": "https://github.com/tailwindlabs/prettier-plugin-tailwindcss",
+      "registry_url": "https://www.npmjs.com/package/prettier-plugin-tailwindcss",
+      "notes": "Sorts utility classes into canonical Tailwind order; resolves to 0.8.1. Peer: prettier ^3.0."
+    },
+    {
+      "name": "storybook",
+      "version": "^10.6.9",
+      "role": "devDependency: component docs",
+      "docs_url": "https://storybook.js.org/docs",
+      "registry_url": "https://www.npmjs.com/package/storybook",
+      "notes": "Component workshop/server; resolves to 10.6.9, the registry latest. Must be upgraded together with @storybook/nextjs and both addons."
+    },
+    {
+      "name": "tailwindcss",
+      "version": "^3.4.19",
+      "role": "devDependency: styling",
+      "docs_url": "https://tailwindcss.com/docs",
+      "registry_url": "https://www.npmjs.com/package/tailwindcss",
+      "notes": "Utility CSS engine; resolves to 3.4.19. Deliberately kept on the v3 line: tailwindcss-animate 1.0.7 peers ^3 >=3.0.0 || insiders only, and the shadcn components.json + tailwind.config.ts setup is the v3 file-based workflow, whereas the registry latest is 4.3.5."
+    },
+    {
+      "name": "tailwindcss-animate",
+      "version": "^1.0.7",
+      "role": "devDependency: styling",
+      "docs_url": "https://github.com/jamiebuilds/tailwindcss-animate",
+      "registry_url": "https://www.npmjs.com/package/tailwindcss-animate",
+      "notes": "Radix-compatible enter/exit animation utilities registered as a Tailwind plugin; resolves to 1.0.7. Peer: tailwindcss >=3.0.0 || insiders, which is the reason the template cannot jump to Tailwind 4 yet."
+    },
+    {
+      "name": "tsx",
+      "version": "^4.23.15",
+      "role": "devDependency: build tooling",
+      "docs_url": "https://github.com/privatenumber/tsx",
+      "registry_url": "https://www.npmjs.com/package/tsx",
+      "notes": "TypeScript executor for scripts such as db:seed; resolves to 4.23.15."
+    },
+    {
+      "name": "typescript",
+      "version": "5.9.3",
+      "role": "devDependency: types",
+      "docs_url": "https://www.typescriptlang.org/docs",
+      "registry_url": "https://www.npmjs.com/package/typescript",
+      "notes": "Pinned exactly to 5.9.3 rather than the 7.0.2 registry latest: typescript-eslint@8.74.0 peers typescript >=4.8.4 <6.1.0 and @t3-oss/env-nextjs peers >=5.0.0, so the whole type-aware lint stack requires the 5.x line."
+    },
+    {
+      "name": "typescript-eslint",
+      "version": "^8.74.0",
+      "role": "devDependency: lint",
+      "docs_url": "https://typescript-eslint.io",
+      "registry_url": "https://www.npmjs.com/package/typescript-eslint",
+      "notes": "Parser plus type-aware rule sets powering the flat config; resolves to 8.74.0. Peers verified: eslint ^8.57 || ^9 || ^10 and typescript >=4.8.4 <6.1.0 - which is the constraint that keeps typescript on 5.9.x."
+    },
+    {
+      "name": "vite-tsconfig-paths",
+      "version": "^6.1.1",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://github.com/aleclarson/vite-tsconfig-paths",
+      "registry_url": "https://www.npmjs.com/package/vite-tsconfig-paths",
+      "notes": "Teaches vitest the tsconfig path aliases so tests import through the same @/* specifiers as app code; resolves to 6.1.1. Peer: vite *, satisfied by the vite instance vitest installs."
+    },
+    {
+      "name": "vitest",
+      "version": "^3.2.7",
+      "role": "devDependency: unit testing",
+      "docs_url": "https://vitest.dev/guide/",
+      "registry_url": "https://www.npmjs.com/package/vitest",
+      "notes": "Test runner behind `pnpm test` / `test:coverage` (jsdom, globals, setup file, 81% coverage gate); resolves to 3.2.7 even though the registry latest is 5.1.2, because @vitest/coverage-v8@3.2.7 peers vitest exactly 3.2.7. Verified peer set of 3.2.7 covers jsdom, happy-dom, @types/node >=22, @vitest/ui and @types/debug; vite is a direct dependency (^5 || ^6 || ^7), not a peer."
+    }
+  ]
+}

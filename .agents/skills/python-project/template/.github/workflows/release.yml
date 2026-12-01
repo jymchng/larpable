@@ -1,0 +1,114 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Safety net against publishing a mislabelled wheel: a tag that does not match
+  # project.version would ship a distribution whose name disagrees with the release.
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Assert the tag matches project.version
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import tomllib
+
+          with open("pyproject.toml", "rb") as handle:
+              version = tomllib.load(handle)["project"]["version"]
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          tag_version = tag[1:] if tag.startswith("v") else tag
+
+          if tag_version != version:
+              print(
+                  f"::error::tag {tag} does not match project.version {version}; "
+                  f"expected tag v{version}"
+              )
+              print(
+                  "Bump project.version in pyproject.toml and re-tag, or delete the tag "
+                  "and create it from the commit that carries the intended version."
+              )
+              sys.exit(1)
+
+          print(f"Tag {tag} matches project.version {version}.")
+          PY
+
+  # The release re-runs the same gates as CI instead of trusting the branch state that
+  # was tagged, so a tag cannot slip past a check that was bypassed or never ran.
+  tests:
+    needs: verify
+    uses: ./.github/workflows/tests.yml  # local workflow at this commit
+
+  lint:
+    needs: verify
+    uses: ./.github/workflows/lint.yml  # local workflow at this commit
+
+  build:
+    needs: [tests, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+      # build_check cleans dist/, builds, runs `twine check --strict` and validates the
+      # wheel and sdist contents, so the artefacts handed to the publishers are known good.
+      - name: Run the build_check session
+        run: uv run --frozen nox -s build_check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/*
+          if-no-files-found: error
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/{{project_name}}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      # Trusted Publishing: no API token, no secret. The OIDC token is minted for this
+      # one job, which is why `id-token: write` is granted here and nowhere else.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  github-release:
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      # Only after PyPI accepted the upload, so the release never advertises artefacts
+      # that cannot be installed.
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
+        with:
+          generate_release_notes: true
+          files: dist/*

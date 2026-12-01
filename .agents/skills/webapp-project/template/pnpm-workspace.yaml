@@ -1,0 +1,25 @@
+# Single-application repository. The `packages` field is what a monorepo
+# extends (apps/*, packages/*); see references/monorepo.md. It is declared here
+# so `pnpm install` behaves identically before and after a workspace split.
+packages:
+  - "."
+
+# pnpm 11 rejects a lockfile whose entries are younger than `minimumReleaseAge`
+# (default: 1440 minutes). Several of this template's pins were published inside
+# that window when they were chosen (commitlint 21.3.0, @sentry/nextjs 11.20.0,
+# knip, lint-staged, lucide-react …), which makes `pnpm install
+# --frozen-lockfile` fail with ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION in CI.
+# Leaving the cooling-off default on would mean hand-editing a 30-entry
+# `minimumReleaseAgeExclude` list on every dependency bump, so the policy is
+# stated explicitly instead: the committed lockfile is the review surface, and
+# supply-chain checks come from `pnpm audit`, Dependabot and the
+# dependency-review workflow. Raise this value (e.g. 1440) in a fork where
+# cooling off matters more than pinning the newest release.
+minimumReleaseAge: 0
+
+onlyBuiltDependencies:
+  - "@sentry/cli"
+  - "@tailwindcss/oxide"
+  - "esbuild"
+  - "sharp"
+  - "unrs-resolver"

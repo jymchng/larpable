@@ -1,0 +1,31 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/app/**/{page,layout,loading,error,not-found,route,template,default}.{ts,tsx}",
+    "src/instrumentation*.ts",
+    "e2e/**/*.spec.ts",
+    "src/db/seed.ts",
+    "src/db/migrations/**/*.sql",
+    ".storybook/main.ts",
+    "src/**/*.stories.{ts,tsx}"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "e2e/**/*.ts", "tests/**/*.ts"],
+  "ignore": ["src/components/ui/**", "src/db/migrations/**"],
+  "ignoreDependencies": [
+    "tailwindcss-animate",
+    "autoprefixer",
+    "postcss",
+    "@commitlint/config-conventional",
+    "@next/bundle-analyzer",
+    "@testing-library/dom",
+    "pino-pretty"
+  ],
+  "ignoreBinaries": ["docker", "psql"],
+  "rules": {
+    "files": "error",
+    "dependencies": "error",
+    "unlisted": "error",
+    "exports": "warn",
+    "types": "warn"
+  }
+}

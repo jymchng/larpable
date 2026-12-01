@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Fast, staged-only checks. Anything slow (typecheck, coverage) belongs in
+# pre-push or CI, otherwise commits get skipped by impatient humans.
+set -e
+
+pnpm exec lint-staged

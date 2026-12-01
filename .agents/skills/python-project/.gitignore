@@ -1,0 +1,39 @@
+# The template is shipped as source, not as a built project: anything a nox session,
+# a scaffold run or the validator generates is disposable and must never be committed.
+# Keep this file in step with template/.gitignore — the template ignores the generated
+# paths *inside a user's project*, this one ignores them *inside the skill itself*.
+
+# Python bytecode and interpreter state
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Tool caches. .cache/ is the workspace-local uv cache (UV_CACHE_DIR=.cache/uv) used
+# when a session runs in a sandbox or container with a non-durable home directory.
+.cache/
+.nox/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Scratch space for validator and scaffold runs: rendered templates, throwaway
+# projects, archived output. Reproducible from template/ plus the nine tokens, so it
+# is never committed.
+/scratch/
+/tmp/
+/out/
+
+# Build and coverage output produced while testing the skill
+/build/
+/dist/
+/htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# Editor and OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store

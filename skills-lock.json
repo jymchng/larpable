@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "skills": {
+    "python-project": {
+      "source": "../../ai-skills",
+      "sourceType": "local",
+      "computedHash": "1860189814b017a8d93e1ac0791cb8ede4f617c8bc63f3e0b360a5153e332cf9"
+    },
+    "vulnerabilities-scan": {
+      "source": "../../ai-skills",
+      "sourceType": "local",
+      "computedHash": "e8c2ac64d012eaf9bdc8554505a2c323a3eaae41aa8e28bb4cde9228fdecf26c"
+    },
+    "webapp-project": {
+      "source": "../../ai-skills",
+      "sourceType": "local",
+      "computedHash": "b1e43e46d9a57a13bc17900181299b0504042e0dca00c5d106aa0e6f061ea9a6"
+    }
+  }
+}

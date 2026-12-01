@@ -1,0 +1,40 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging and build artefacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+
+# Tool caches
+# .cache/ is the workspace-local uv cache (UV_CACHE_DIR=.cache/uv); it is disposable,
+# large, and excluded from ruff and ty so tree-walking tools never descend into it.
+.cache/
+.nox/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Editors and OS junk
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local environment files; .env.example stays tracked as documentation.
+.env
+.env.*
+!.env.example

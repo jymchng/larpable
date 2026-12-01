@@ -1,0 +1,7 @@
+# Existing responsive implementation
+
+Responsive workspace threshold is 1024px (`STAGE_BREAKPOINT_PX` in `src/ui/stage.ts`; CSS max 1023.98px). On narrower screens workspace panes are CSS-hidden/shown by `data-stage`, avoiding unmounting live chat/terminal. Stages include agent, preview, files, terminal, tools; tools has menu/inspector/build substages. Desktop includes split panes, inspector and bottom panel. Landscape short-height preview has scrolling, non-shrinking rows, hides redundant tab strip, and preserves useful frame height. CSS includes safe-area variables and reduced-motion behavior.
+
+`src/ui/mobile.ts` detects handset/pointer/platform and generates support/resource/backgrounding guidance; System Status receives those facts. `@media (max-width:1023.98px)` hides inspector/bottom except explicit stages, moves toast below phone chrome, adjusts workspace split. `tap-target` utility creates 44px hit areas while retaining compact visual controls.
+
+Existing mobile-focused suites/scripts/docs include `tests/mobile-layout.test.tsx`, `tests/mobile-stage.test.ts`, `tests/mobile-docs.test.ts`, `scripts/mobile-acceptance.ts`, `docs/mobile.md`, and evidence scripts. Responsive behavior exists primarily in workspace; Landing/Projects/Settings/Status and dialogs still require viewport review. No screenshot captured yet; browser preview availability is pending environment/tool capabilities.

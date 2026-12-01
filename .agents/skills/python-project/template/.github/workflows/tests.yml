@@ -1,0 +1,43 @@
+name: tests
+
+# Reusable so release.yml can re-run the exact same gate on a tag instead of trusting
+# whatever state the branch happened to be in.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # setup-uv derives the cache key from uv.lock, so the download cache is reused
+      # until the lockfile changes and never goes stale against a different resolution.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+      # The nox `tests` session runs pytest on every supported Python; uv downloads any
+      # interpreter this runner does not already have, so one job covers the whole matrix.
+      - name: Run the test session
+        run: uv run --frozen nox -s tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: warn
+
+# ADAPT: add a cross-OS matrix if this project ships native extensions.
+# A wheel that compiles on Linux can still fail on macOS or Windows, so those projects
+# need `strategy.matrix.os` plus `runs-on: ${{ matrix.os }}` on the job above. Pure
+# Python projects do not, and would only pay for it in runner minutes.

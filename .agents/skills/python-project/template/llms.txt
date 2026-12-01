@@ -1,0 +1,35 @@
+# {{project_name}}
+
+> {{description}} A typed Python package on a single toolchain: uv for environments and
+> builds, nox for tasks, ruff for lint and format, ty for types, pytest and coverage.py for
+> tests, and GitHub Actions running the same sessions on every push.
+
+## Start here
+
+- [README.md](README.md): what the project is, how to install it, and how to use it.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to set up the environment, run the sessions, and
+  cut a release.
+- [AGENTS.md](AGENTS.md): the rules for anyone — human or model — changing this repository.
+- [CHANGELOG.md](CHANGELOG.md): what changed, and whether it breaks an API.
+- [skills/README.md](skills/README.md): the contract for the project's own skills.
+
+## Reference
+
+- [pyproject.toml](pyproject.toml): metadata, dependencies, and the configuration for every
+  tool. It is the single source of truth; there is no second config file.
+- [noxfile.py](noxfile.py): the twelve sessions that every check runs through.
+- [src/{{package_name}}/](src/{{package_name}}/): the package itself.
+
+## Optional
+
+- [MANIFEST.in](MANIFEST.in): only relevant if the project switches to a setuptools build.
+- [.pre-commit-config.yaml](.pre-commit-config.yaml): the commit and push hooks, run
+  through `prek`.
+- [.github/workflows/](.github/workflows/): lint, tests and the tag-triggered release.
+
+## Use
+
+```bash
+uv add {{project_name}}        # as a dependency
+uv run nox                     # every gate, locally, exactly as CI runs it
+```

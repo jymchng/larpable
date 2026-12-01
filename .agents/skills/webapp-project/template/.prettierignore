@@ -1,0 +1,12 @@
+# Generated and third-party output is never formatted.
+.next/
+node_modules/
+coverage/
+storybook-static/
+playwright-report/
+test-results/
+pnpm-lock.yaml
+src/db/migrations/
+public/
+*.min.js
+*.min.css

@@ -1,0 +1,131 @@
+# Single source of truth for project metadata and every tool: ruff, ty, pytest and
+# coverage read this file, so CI and hooks never need a second config file.
+
+[build-system]
+# hatchling>=1.27 is the first release that accepts an SPDX license string in
+# [project].license, so this pin is a requirement, not a habit.
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "{{project_name}}"
+# Static version on purpose: the release workflow asserts that v<tag> equals this
+# string, and a dynamic version would make that check impossible.
+version = "0.1.0"
+description = "{{description}}"
+readme = "README.md"
+requires-python = ">={{python_floor}}"
+license = "{{license_id}}"
+authors = [{ name = "{{author_name}}", email = "{{author_email}}" }]
+keywords = ["python", "library", "tooling"]
+# License classifiers are omitted: the SPDX string above replaces them (PEP 639).
+classifiers = [
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+# Extras convention: list only runtime dependencies here. If a real end user feature ever
+# needs optional runtime packages, add a named extra for it then; anything that only helps
+# development belongs in [dependency-groups] below, which is never published to users.
+dependencies = []
+
+# ADAPT: replace the OWNER placeholder with the hosting account before the first release.
+[project.urls]
+Homepage = "https://github.com/OWNER/{{project_name}}"
+Repository = "https://github.com/OWNER/{{project_name}}"
+Issues = "https://github.com/OWNER/{{project_name}}/issues"
+Changelog = "https://github.com/OWNER/{{project_name}}/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+# Development tooling lives in a dependency group, not in a "dev" extra: groups are
+# never published, so end users cannot accidentally pull ruff or pytest, and
+# `uv sync` still installs them locally and in CI.
+dev = [
+  "nox>=2025.2.9",
+  "prek>=0.5.3",
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.11",
+  "twine>=6.0",
+  "ty>=0.0.112",
+]
+
+[tool.hatch.build.targets.wheel]
+# src layout: the import name resolves only after an install or an explicit
+# PYTHONPATH, so a stale in-repo copy can never shadow the built package.
+packages = ["src/{{package_name}}"]
+
+[tool.hatch.build.targets.sdist]
+# Declared explicitly instead of relying on VCS listing so the sdist is identical
+# whether it is built from a clone or from an export without .git. LICENSE and
+# CHANGELOG.md are in the list because an sdist a recipient cannot redistribute and
+# cannot read the history of is an incomplete distribution.
+include = [
+  "/src",
+  "/tests",
+  "/README.md",
+  "/LICENSE",
+  "/CHANGELOG.md",
+  "/pyproject.toml",
+  "/uv.lock",
+]
+
+[tool.ruff]
+line-length = 100
+# .cache/ is the workspace-local uv cache (UV_CACHE_DIR=.cache/uv); it holds thousands
+# of unpacked wheels that are not project source, so every tree-walking tool skips it.
+extend-exclude = [".cache"]
+
+[tool.ruff.lint]
+# Curated families only: E4/E7/E9, F and W are the safe core, I/UP/B/SIM/RUF add the
+# high-value bug and modernisation rules without dragging in opinionated style families.
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Extra ignores belong here, keyed by path and scoped to one family at a time,
+# e.g. "tests/**" = ["S101"] once the "S" family is selected. Never exclude tests
+# wholesale: `exclude = ["tests"]` would also switch off format and import checks.
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.ty.src]
+include = ["src", "scripts", "tests"]
+# Same reason as ruff: the workspace-local uv cache must never be type-checked.
+exclude = [".cache"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+# Warnings are errors so deprecations surface at the commit that introduces them.
+filterwarnings = ["error"]
+markers = [
+  "unit: fast, isolated tests with no I/O",
+  "integration: tests that touch the filesystem, network or subprocesses",
+]
+
+[tool.coverage.run]
+branch = true
+# Import name, not "src/{{package_name}}": coverage maps measured files back to module
+# names, and a path here would make every source lookup miss.
+source = ["{{package_name}}"]
+relative_files = true
+
+[tool.coverage.report]
+# The requirement is strictly more than 80 percent at precision = 1, so 80.1 passes but
+# 80.0 does not; 81 is the roundest floor that states that intent unambiguously.
+fail_under = 81
+precision = 1
+show_missing = true
+skip_covered = true
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+  "\\.\\.\\.",
+  "@(abc\\.)?abstractmethod",
+]

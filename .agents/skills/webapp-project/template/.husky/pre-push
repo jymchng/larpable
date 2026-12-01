@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# Catches what staged-file linting cannot see: broken types and failing unit
+# tests across the whole project. Bypass deliberately with `git push --no-verify`.
+set -e
+
+pnpm typecheck
+pnpm test

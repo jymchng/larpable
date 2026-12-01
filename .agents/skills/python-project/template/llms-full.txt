@@ -1,0 +1,97 @@
+# {{project_name}} — full text for language models
+
+`{{description}}`
+
+This file is the whole project in one place: what it is, how it is built, the commands that
+verify a change, and the rules that must not be broken. It is kept in step with
+`README.md`, `AGENTS.md` and `pyproject.toml`; when they disagree, they are the authority
+and this file is the bug.
+
+## What it is
+
+A typed Python package, floor `>={{python_floor}}`, in a `src/` layout, built with
+Hatchling and managed with uv. The import name is `{{package_name}}`; the distribution name
+is `{{project_name}}`.
+
+## Install and use
+
+```bash
+uv add {{project_name}}
+```
+
+```python
+import {{package_name}}
+```
+
+## Develop
+
+```bash
+uv sync --frozen --group dev    # after the first `uv lock`
+uv run nox                      # lint, typecheck, tests, build_check, prek
+uv run prek install             # wire the hooks into this clone
+```
+
+`--frozen` is not optional: it is what makes a local run reproduce CI. If a dependency
+changed, run `uv lock` and commit the lockfile.
+
+## The sessions
+
+| Session | Does | In the default gate |
+|---|---|---|
+| `lint` | `ruff check` + `ruff format --check`, never fixing | yes |
+| `format` | `ruff format` + `ruff check --fix`, mutating | no |
+| `format_check` | `ruff format --check` alone, for hooks | no |
+| `typecheck` | `ty check` | yes |
+| `tests` | full suite with the coverage floor | yes |
+| `tests_unit` / `tests_integration` | one directory only, no coverage | no |
+| `coverage` | full suite, floor, terminal + XML + HTML reports | no |
+| `build` / `build_check` | build into a clean `dist/`; then `twine check --strict` and archive assertions | `build_check` yes |
+| `prek` | `prek run --all-files` | yes |
+| `clean` | remove build, coverage and cache artefacts | no |
+
+## The standard
+
+- **Coverage floor 81, branch coverage on**, enforced twice: `fail_under` in
+  `[tool.coverage.report]` and `--cov-fail-under` on the `coverage` session. A failing
+  coverage run is a missing test, not a number to lower.
+- **Warnings are errors.** `filterwarnings = ["error"]` in `[tool.pytest.ini_options]`.
+- **Types are checked, not suggested.** `ty` is in the `dev` group, in the `typecheck`
+  session, in the pre-push hook, in CI, and configured in `[tool.ty]`.
+- **One source of truth per fact.** `requires-python` owns the Python floor; `ruff` and `ty`
+  derive their target from it instead of pinning it again; `noxfile.py` owns the session
+  list.
+- **Nothing installed globally.** Every tool is in the `dev` dependency group and runs
+  through `uv run`, so a session never passes because of a tool that only exists on one
+  machine.
+- **`.cache/` is not source.** It is the workspace-local uv cache, ignored by git, ruff,
+  pytest and the sdist guard.
+
+## Layout
+
+```
+src/{{package_name}}/     the package; public names are typed and exported on purpose
+tests/unit/               fast, no I/O
+tests/integration/        slower, real wiring
+scripts/check_dist.py     asserts what build_check expects in the wheel and sdist
+noxfile.py                the sessions
+pyproject.toml            metadata, dependencies, every tool's configuration
+AGENTS.md                 the rules for changing this repository
+CLAUDE.md                 Claude-specific companion to AGENTS.md
+CONTRIBUTING.md           how to run, test and release
+CHANGELOG.md              what changed, and whether it breaks an API
+skills/README.md          the contract for the project's own skills/
+llms.txt / llms-full.txt  the project, for models without file access
+```
+
+## Releasing
+
+Set the version in `pyproject.toml` and add the matching `CHANGELOG.md` entry, then push a
+`v<version>` tag. The `release` workflow builds once, verifies the archives, publishes to
+PyPI through OIDC Trusted Publishing, and attaches the artefacts to a GitHub release. The
+tag must equal `project.version`; the workflow refuses the release otherwise.
+
+## What this file cannot tell you
+
+Whether your change works. Only `uv run nox` can. Nothing here is a substitute for running
+the gates, and a check that could not run — no network, a missing interpreter, no PyPI
+token — is reported as not run, never as passed.

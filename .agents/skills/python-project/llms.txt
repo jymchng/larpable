@@ -1,0 +1,46 @@
+# python-project
+
+> An Agent Skill that inspects a Python repository, classifies it, and leaves behind a
+> runnable toolchain — uv, nox, ruff, ty, pytest with branch coverage, prek hooks, three
+> GitHub workflows and a tag-triggered release — with every check behind one command.
+
+The skill ships a complete template project, a scaffolder that renders it, and a validator
+that fails when the template drifts. It is invoked as `/python-project` in Claude Code, or
+discovered from its description when a request amounts to "set this project up properly".
+
+## Start here
+
+- [SKILL.md](SKILL.md): the workflow an agent follows, stage by stage, with the manifest
+  responsibility table and the project-type adaptations.
+- [README.md](README.md): what the skill is, how to install and invoke it, the file map,
+  and how to run the validator.
+- [AGENTS.md](AGENTS.md): the invariants to preserve when changing the skill itself.
+- [CHANGELOG.md](CHANGELOG.md): what changed, and which rendered file each change touched.
+
+## Reference
+
+- [references/tooling.md](references/tooling.md): why each tool, what is core and what is
+  optional, with the official links.
+- [references/project-types.md](references/project-types.md): library, application, CLI,
+  async service, web API, framework, native extension — the deltas for each, plus per-OS
+  CI matrices.
+- [references/coverage.md](references/coverage.md): branch coverage, the 81% floor,
+  exclusions, and how to read a gap.
+- [references/manifests.md](references/manifests.md): field-by-field ownership, so a value
+  lives in exactly one file.
+
+## Machinery
+
+- [scripts/validate_template.py](scripts/validate_template.py): the structural checks, in
+  skill mode and project mode.
+- [scripts/scaffold.py](scripts/scaffold.py): renders `template/` into a target project and
+  validates the result.
+- [template/](template/): the project that gets rendered — manifests, sessions, hooks,
+  workflows, a working `src/` and `tests/`, and the discovery artefacts.
+- [skills/README.md](skills/README.md): the contract for the project's own `skills/`
+  directory.
+
+## Optional
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): not shipped here; rendered projects get one, and its
+  session table is cross-checked against `noxfile.py` like every other table.

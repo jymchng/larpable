@@ -1,0 +1,26 @@
+# Local PostgreSQL only. The application itself is not containerised here: the
+# Next.js dev server runs on the host so hot reload and debugging stay simple.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: webapp-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: webapp
+      # A second database is created by the init script for test runs.
+      POSTGRES_MULTIPLE_DATABASES: webapp,webapp_test
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/10-init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d webapp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

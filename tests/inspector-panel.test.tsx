@@ -73,23 +73,20 @@ describe("InspectorPanel", () => {
     expect(html).toMatch(/role="tablist"/);
   });
 
-  it("switches tabs from a press, and the close control closes", () => {
+  it("switches tabs and has no inspector-close icon", () => {
     const events: string[] = [];
     mount(
       <InspectorPanel
         tab="files"
         onTabChange={(tab) => events.push(tab)}
         bodies={bodies}
-        onClose={() => events.push("close")}
       />,
     );
     act(() => {
       (container!.querySelector('[data-testid="inspector-tab-changes"]') as HTMLButtonElement).click();
     });
-    act(() => {
-      (container!.querySelector('[data-testid="inspector-close"]') as HTMLButtonElement).click();
-    });
-    expect(events).toEqual(["changes", "close"]);
+    expect(events).toEqual(["changes"]);
+    expect(container!.querySelector('[data-testid="inspector-close"]')).toBeNull();
   });
 });
 

@@ -18,10 +18,7 @@
  * persists through the preferences, within and across sessions (§9.1).
  */
 
-import { PanelRightClose } from "lucide-react";
 import type { ReactNode } from "react";
-
-import { IconButton } from "@/ui/components/icon-button";
 import type { InspectorTabKind } from "@/ui/preferences";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +32,6 @@ export interface InspectorPanelProps {
   onTabChange: (tab: InspectorTabKind) => void;
   /** One body per tab. The inspector renders the active one and no other. */
   bodies: Record<InspectorTabKind, ReactNode>;
-  onClose?: () => void;
   className?: string;
 }
 

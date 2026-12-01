@@ -1,0 +1,16 @@
+# CONDITIONAL FILE — keep it only when this project builds with setuptools.
+# The template's default backend is Hatchling, and Hatchling ignores MANIFEST.in:
+# sdist contents come from [tool.hatch.build.targets.sdist] in pyproject.toml.
+# Keep this file if the project switches to setuptools (native extensions, plugins
+# that only work with setuptools), and delete it otherwise so there is exactly one
+# source of packaging truth.
+
+include README.md
+include pyproject.toml
+include uv.lock
+
+recursive-include src *.py
+recursive-include tests *.py
+recursive-include scripts *.py
+
+global-exclude __pycache__ *.py[cod] .DS_Store

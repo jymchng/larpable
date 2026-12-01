@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Message format is validated before the commit object exists, so a malformed
+# subject never reaches the remote history.
+set -e
+
+pnpm exec commitlint --edit "$1"

@@ -671,7 +671,6 @@ export function App() {
           tab={preferences.inspectorTab}
           onTabChange={(tab) => updatePreferences({ inspectorTab: tab })}
           bodies={inspectorBodies}
-          onClose={() => updatePreferences({ inspectorOpen: false })}
         />
       }
       inspectorVisible={preferences.inspectorOpen}

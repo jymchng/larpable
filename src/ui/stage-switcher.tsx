@@ -29,7 +29,7 @@
  *   noise.
  */
 
-import { MessagesSquare, MonitorPlay, Wrench } from "lucide-react";
+import { Files, MessagesSquare, MonitorPlay, Terminal, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { StatusDot } from "@/ui/components/status-dot";
@@ -45,6 +45,8 @@ import { cn } from "@/lib/utils";
 const STAGE_ICON: Record<PaneStage, ReactNode> = {
   agent: <MessagesSquare aria-hidden="true" className="size-4" />,
   preview: <MonitorPlay aria-hidden="true" className="size-4" />,
+  files: <Files aria-hidden="true" className="size-4" />,
+  terminal: <Terminal aria-hidden="true" className="size-4" />,
   tools: <Wrench aria-hidden="true" className="size-4" />,
 };
 
@@ -52,6 +54,8 @@ const STAGE_ICON: Record<PaneStage, ReactNode> = {
 const STAGE_PANEL_ID: Record<PaneStage, string> = {
   agent: "agent-pane",
   preview: "preview-pane",
+  files: "inspector-pane",
+  terminal: "agent-pane",
   tools: "inspector-pane",
 };
 

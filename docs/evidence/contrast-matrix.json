@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-01T01:45:35.598Z",
+  "generatedAt": "2026-12-01T04:34:06.417Z",
   "appVersion": "0.5.0",
-  "sourceRevision": "ca419f5",
+  "sourceRevision": "1d2f041",
   "method": "oklch → oklab → linear sRGB → gamma sRGB (CSS Color 4); alpha composited over the pair's real ground in gamma space; WCAG 2.2 relative luminance; thresholds 4.5:1 normal text, 3:1 large text and non-text indicators",
-  "tokens": "/home/z/my-project/larpable/src/ui/globals.css",
+  "tokens": "/root/.agenthicc/worktrees/larpable/d9a1318b648c4b24/src/ui/globals.css",
   "rows": [
     {
       "pair": "--foreground on --background",
