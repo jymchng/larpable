@@ -99,6 +99,26 @@ The guest has no raw sockets; the browser does not offer them. Traffic goes thro
 **What that means for trust:** the proxy operator can observe the plaintext of any
 non-TLS traffic the guest sends, including registry requests. If that matters, host your own.
 
+### Inbound: the port gateway (PRD 07)
+
+The host reaches guest servers with `kernel.connect(port)` (`src/env/guest-connect.ts`), which
+unkernel only ever dials on the **guest's own** `127.0.0.1` over vsock — there is no host
+parameter, so the gateway cannot be turned into a proxy to host services, the LAN or a metadata
+endpoint. On top of that:
+
+- the port is validated (integer 1–65535) before the kernel sees it, and the route handler
+  accepts an `isPortAllowed` policy so only discovered/approved ports are dialled;
+- request headers are filtered: hop-by-hop headers, `Host`, `Cookie` (the Larpable origin's
+  cookies), `Content-Length`, `Expect` and any `x-larpable-*` header never reach the guest, and a
+  header containing CR/LF is refused rather than sent (no header injection); the request target
+  must be an origin-form path;
+- limits bound memory and time: response head 64 KiB, request body 32 MiB, 30 s to the head,
+  5 min of silence mid-body; a cancelled frame closes the guest socket;
+- the guest's cookies are kept per port on the page, never in the browser's cookie jar.
+
+The preview frame for a port is still served on this app's origin (limitation 1 below); the
+isolated preview origin is Phase 2 of PRD 07.
+
 ## 8. Tool argument validation
 
 Every tool declares a JSON-schema-shaped contract and arguments are validated before the tool

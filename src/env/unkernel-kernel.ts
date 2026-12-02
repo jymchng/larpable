@@ -25,6 +25,7 @@
 
 import type { MountsOption } from "unkernel/web";
 
+import type { GuestSocketLike } from "./guest-connect";
 import { EnvironmentError } from "./environment-errors";
 import type { WorkspaceFs } from "./workspace-fs";
 
@@ -92,16 +93,24 @@ export interface KernelPtyOptions extends KernelSpawnOptions {
  * HTTP/1.1 to a server on the guest's loopback.
  *
  * unkernel provides this as `kernel.fetch()` (`fetchOver()` over `connect()`): the URL's
- * port picks the guest port, the host only goes into the `Host` header. It is the *only*
- * way the host can reach a port inside the machine, which is why the preview's transport is
- * built on it and why the environment — not the agent — owns it.
+ * port picks the guest port, the host only goes into the `Host` header. It is a convenience on
+ * top of `connect()` (raw TCP to the guest's loopback, see `guest-connect.ts`), not the only
+ * way in: it always sends `Connection: close` and refuses `101 Switching Protocols`. The
+ * static preview's transport uses it; the port gateway (`src/gateway/http.ts`) speaks HTTP over
+ * `connect()` itself. The environment — not the agent — owns both.
  *
  * Declared structurally, with a narrower `init` than the DOM's `RequestInit`, so callers
  * (and tests) do not depend on unkernel's types and a fake kernel satisfies it.
  */
 export type GuestHttpFetch = (
   input: string,
-  init?: { method?: string; signal?: AbortSignal },
+  init?: {
+    method?: string;
+    signal?: AbortSignal;
+    /** Request headers (already filtered of hop-by-hop and gateway-owned names by the caller). */
+    headers?: Array<[string, string]>;
+    body?: ArrayBuffer | Uint8Array | null;
+  },
 ) => Promise<Response>;
 
 /** A booted kernel: only the parts the adapter calls. */
@@ -128,6 +137,13 @@ export interface KernelLike {
    * speak HTTP: `UnkernelEnvironment.guestHttp()` reports the absence instead of guessing.
    */
   fetch?(input: string, init?: RequestInit): Promise<Response>;
+  /**
+   * A raw TCP byte stream to `127.0.0.1:<port>` inside the guest (unkernel's
+   * `KernelHandle.connect` / `WorkerKernel.connect`, over vsock through the guest's kwtty).
+   * Rejects with a `PtyError` (`ECONNREFUSED` when nothing listens). Optional for the same
+   * reason as `fetch`: `UnkernelEnvironment.guestConnect()` reports the absence as a typed error.
+   */
+  connect?(port: number, opts?: { timeout?: number; signal?: AbortSignal }): Promise<GuestSocketLike>;
 }
 
 /**
