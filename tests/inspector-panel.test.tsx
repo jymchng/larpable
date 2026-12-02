@@ -167,7 +167,7 @@ describe("FileExplorer", () => {
     expect(renderToStaticMarkup(<FileViewer path="a.txt" text={null} note="This file is not text (12 bytes)." />)).toContain(
       "not text",
     );
-    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).toContain("const x = 1");
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).toContain("TypeScript");
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} sizeBytes={12} />)).toContain("TypeScript");
     const md = renderToStaticMarkup(<FileViewer path="README.md" text="# Hello" note={null} />);
     expect(md).toContain("Preview");

@@ -79,6 +79,11 @@ import type { WorkspacePresetKind } from "@/ui/preferences";
  * and a mobile Tools stage. The surfaces stay mounted in the shell, so navigation never
  * drops a streaming reply, a build in flight or the terminal.
  */
+function imageMime(path: string): string | null {
+  const ext = path.split(".").pop()?.toLowerCase();
+  return ({ png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", bmp: "image/bmp" } as Record<string, string>)[ext ?? ""] ?? null;
+}
+
 export function App() {
   const support = useMemo(
     () => applySupportSimulation(detectSupport(), window.location.search, import.meta.env.DEV),
@@ -320,6 +325,12 @@ export function App() {
             });
             return;
           }
+      const mime = imageMime(path);
+      if (mime !== null) {
+        const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
+        setViewer({ text: null, note: null, loading: false, sizeBytes: bytes.byteLength, imageUrl: `data:${mime};base64,${btoa(binary)}` });
+        return;
+      }
           // A strict decoder refuses invalid UTF-8, which is the honest way to say
           // "this is not text": an image or a font renders as mangled characters.
           try {
@@ -492,6 +503,7 @@ export function App() {
         changedPaths={new Set(files.changes.map((change) => change.path))}
         selectedPath={selectedPath}
         onSelect={openFile}
+        onBackToTree={() => setSelectedPath(null)}
         unavailable={files.unavailable}
         error={files.error}
         onRefresh={files.refresh}
@@ -511,6 +523,7 @@ export function App() {
             text={viewer.text}
             note={viewer.note}
             sizeBytes={viewer.sizeBytes}
+            imageUrl={viewer.imageUrl}
             loading={viewer.loading}
             onDownload={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
             onSave={async (path, expectedText, content) => { await files.saveText(path, expectedText, content); setManualEditedPaths((paths) => new Set([...paths, path])); openFile(path); }}

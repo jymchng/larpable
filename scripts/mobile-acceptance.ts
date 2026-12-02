@@ -118,7 +118,11 @@ function findChromium(): string {
 
 async function reachable(url: string): Promise<boolean> {
   try {
-    return (await fetch(url, { signal: AbortSignal.timeout(5_000) })).ok;
+    const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return false;
+    const html = await response.text();
+    // Do not mistake an unrelated server or an HTTP error page for our Vite app.
+    return html.includes('<div id="root"></div>') && html.includes('src="/src/main.tsx"');
   } catch {
     return false;
   }
@@ -522,6 +526,53 @@ try {
     toolRows >= 1,
     `${String(toolRows)} tool row(s) after ${String(Date.now() - bootStartedAt)} ms`,
   );
+
+  // Files is a distinct phone stage: exercise the tree -> viewer -> tree flow with
+  // the real files produced above, including the context-menu interaction.
+  await page.locator("[data-testid=nav-tab-files]").click();
+  await page.waitForTimeout(300);
+  expect(
+    "portrait: Files stage shows the file tree",
+    await page.locator("[data-stage]").getAttribute("data-stage") === "files" &&
+      await page.locator("[data-testid=file-tree]").isVisible(),
+  );
+  checkLayout(await audit(page), "portrait live, Files tree");
+  expect(
+    "portrait: Files stage preserves visible bottom navigation",
+    await page.locator("[data-testid=workspace-bottom-nav]").isVisible() &&
+      await page.locator("[data-testid=nav-tab-files]").isVisible(),
+  );
+  const file = page.locator("[data-testid=file-tree-file]").first();
+  if (await file.count()) {
+    await file.click();
+    await page.waitForTimeout(250);
+    expect(
+      "portrait: selecting a file opens the viewer",
+      await page.locator("[data-testid=file-viewer]").isVisible() &&
+        !(await page.locator("[data-testid=file-tree]").isVisible()) &&
+        await page.locator("[data-testid=file-viewer-back]").isVisible(),
+      await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") ?? "missing explorer",
+    );
+    checkLayout(await audit(page), "portrait live, Files viewer");
+    await page.locator("[data-testid=file-viewer-back]").click();
+    expect(
+      "portrait: All files returns to the tree",
+      await page.locator("[data-testid=file-tree]").isVisible() &&
+        !(await page.locator("[data-testid=file-viewer]").isVisible()) &&
+        await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") === "tree",
+    );
+    // Chromium's right-click generates the same contextmenu event used by the touch
+    // long-press path without initiating any destructive action.
+    await file.click({ button: "right" });
+    const contextMenu = page.locator("[data-testid=file-context-menu]");
+    expect("portrait: file context menu opens", await contextMenu.isVisible());
+    if (await contextMenu.isVisible()) {
+      await contextMenu.locator("[role=menuitem]").last().click();
+    }
+  } else {
+    expect("portrait: Files tree contains a selectable file", false, "no file rows produced by the demo prompt");
+  }
+  await page.locator("[data-testid=nav-tab-agent]").click();
 
   // The transcript is content now; this is the layout that matters.
   const portrait = await audit(page);

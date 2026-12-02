@@ -23,7 +23,7 @@
  * heading list works as the page's own table of contents.
  */
 
-import { Activity, Cpu, Layers, MonitorPlay, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { Activity, Check, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
@@ -158,20 +158,49 @@ export function SettingsPage({
           highlighted={section === "ai"}
         >
           <SettingsPanel settings={settings} onChange={onSettingsChange} problem={null} />
-          <div data-testid="settings-harness-tools" className="mt-4 border-t pt-3">
-            <h3 className="text-foreground mb-1 text-[12px] font-semibold">Harness</h3>
-            <p className="text-muted-foreground mb-2 text-[11px]">Choose which available tools the agent may use in this project session.</p>
-            {toolOptions.length > 0 && onToolsChange !== undefined ? (
-              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                {toolOptions.map((tool) => (
-                  <label key={tool.name} className="flex min-h-8 items-center gap-2 text-[11.5px]" title={tool.description}>
-                    <input type="checkbox" checked={selectedTools.includes(tool.name)} onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
-                    <span className="font-mono">{tool.name}</span>
-                    <span className="text-muted-foreground truncate">{tool.description}</span>
-                  </label>
-                ))}
+          <div data-testid="settings-harness-tools" className="mt-5 border-t border-border pt-4">
+            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-foreground flex items-center gap-2 text-sm font-semibold">
+                  <Terminal aria-hidden="true" className="size-4 text-primary" /> Harness tools
+                </h3>
+                <p className="text-muted-foreground mt-1 text-xs">Choose which available tools the agent may use in this project session.</p>
               </div>
-            ) : <p className="text-muted-foreground text-[11px]">Tools are available when a project session is ready.</p>}
+              {toolOptions.length > 0 && onToolsChange !== undefined ? (
+                <span data-testid="settings-tools-count" className="text-muted-foreground rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium">
+                  {selectedTools.filter((name) => toolOptions.some((tool) => tool.name === name)).length} of {toolOptions.length} enabled
+                </span>
+              ) : null}
+            </div>
+            {toolOptions.length > 0 && onToolsChange !== undefined ? (
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="Available harness tools">
+                {toolOptions.map((tool) => {
+                  const enabled = selectedTools.includes(tool.name);
+                  const ToolIcon = /read|search|list/i.test(tool.name) ? Search : /write|edit|file/i.test(tool.name) ? File : Terminal;
+                  const inputId = `settings-tool-${tool.name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+                  return (
+                    <li key={tool.name}>
+                      <label htmlFor={inputId} title={tool.description} className={cn(
+                        "flex min-h-[76px] cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40 focus-within:ring-[3px] focus-within:ring-ring/50",
+                        enabled ? "border-primary/40 bg-primary/[0.04]" : "border-border bg-background/40",
+                      )}>
+                        <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+                          <ToolIcon aria-hidden="true" className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span>
+                          <span className="text-muted-foreground mt-1 block line-clamp-2 text-[11px] leading-snug">{tool.description}</span>
+                        </span>
+                        <span aria-hidden="true" className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", enabled ? "bg-primary text-primary-foreground" : "border border-border text-transparent")}>
+                          {enabled ? <Check className="size-3.5" /> : null}
+                        </span>
+                        <input id={inputId} type="checkbox" checked={enabled} aria-label={`${tool.name}: ${tool.description}`} className="sr-only" onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="text-muted-foreground rounded-lg border border-dashed border-border px-3 py-4 text-xs">Tools are available when a project session is ready.</p>}
           </div>
         </SettingsSection>
 

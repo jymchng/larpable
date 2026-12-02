@@ -383,5 +383,7 @@ describe("the touch floor the components apply", () => {
     expect(source).toContain("size-8 max-lg:size-9 tap-target");
     expect(TOUCH_TARGET_ICON).toContain("tap-target");
     expect(TOUCH_TARGET_BLOCK).toContain("tap-target");
+    const styles = readFileSync(resolve(root, "src/ui/globals.css"), "utf8");
+    expect(styles).toContain("@utility tap-target {\n  position: relative;\n  /* Keep the control's own box above nearby text when expanded hit regions overlap. */\n  z-index: 1;");
   });
 });

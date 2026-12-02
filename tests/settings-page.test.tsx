@@ -75,8 +75,11 @@ describe("SettingsPage", () => {
     expect(container!.querySelector('[data-testid="settings-harness-tools"]')?.textContent).toContain("Harness");
     const write = Array.from(container!.querySelectorAll('input[type="checkbox"]')).find((input) => (input as HTMLInputElement).parentElement?.textContent?.includes("write_file")) as HTMLInputElement;
     expect(write.checked).toBe(false);
+    expect(container!.querySelector('[data-testid="settings-tools-count"]')?.textContent).toContain("1 of 2 enabled");
+    expect(write.getAttribute("aria-label")).toBe("write_file: Write project files");
     act(() => write.click());
     expect(selected).toEqual(["read_file", "write_file"]);
+    expect(container!.querySelector('[data-testid="settings-tools-count"]')?.textContent).toContain("2 of 2 enabled");
   });
 
   it("does not render browser diagnostics in Settings", () => {

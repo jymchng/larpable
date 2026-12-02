@@ -405,6 +405,8 @@
  */
 @utility tap-target {
   position: relative;
+  /* Keep the control's own box above nearby text when expanded hit regions overlap. */
+  z-index: 1;
 
   &::after {
     content: "";

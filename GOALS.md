@@ -12,9 +12,9 @@ Workflow goal list snapshot; the live workflow goal list remains authoritative.
 8. **[verified] Browser-level composer verification.** Responsive action bar and overflow behavior across desktop/mobile, including safe-area fit.
 9. **[verified] Backend-discovered AI settings models.** Include loading/error/fallback handling and settings UI coverage.
 10. **[verified] Slash-command behavior.** Implement the promised behavior for all 20 commands, including ZIP export, terminal and help behavior; add per-command dispatch coverage.
-11. **[active] File explorer operations.** Create files/directories; rename, delete, duplicate, move, and copy paths/content; download files and directory ZIPs; upload files/directories. Confirm destructive operations.
-12. **[pending] Read-only file viewer enhancements.** Syntax highlighting, line numbers, wrapping, copy/download and metadata; Markdown and JSON views; image/asset previews.
-13. **[pending] Optional manual file editor.** Preserve read-only default; explicit enablement, dirty state, save/revert, clear manual-vs-agent changes, and conflict protection.
+11. **[postponed] File explorer operations.** Create files/directories; rename, delete, duplicate, move, and copy paths/content; download files and directory ZIPs; upload files/directories. Confirm destructive operations.
+12. **[active] Read-only file viewer enhancements.** Syntax highlighting, line numbers, wrapping, copy/download and metadata; Markdown and JSON views; common image previews. Implementation is in progress; see `PROGRESS.md`.
+13. **[verified] Optional manual file editor.** Preserve read-only default; explicit enablement, dirty state, save/revert, clear manual-vs-agent changes, and conflict protection.
 14. **[pending] Changes tab improvements.** Group added/modified/deleted/renamed files, Git-style indicators and counts, inspect highlighted diffs in unified/side-by-side modes, and show empty state.
 15. **[pending] Editor-style file tabs.** Keep multiple files open, switch without losing context, show filename/type and modified state, close one/all, persist across Workspace sections, and horizontally scroll on mobile.
 16. **[pending] Desktop IDE layout.** Resizable/collapsible explorer beside viewer, draggable resizing, shortcuts, and multiple file tabs.
@@ -29,3 +29,6 @@ Workflow goal list snapshot; the live workflow goal list remains authoritative.
 - Tool permissions are per-session enable/disable, with current tools enabled initially.
 - The 20 slash commands are `/clear`, `/stop`, `/help`, `/new`, `/model`, `/tools`, `/status`, `/settings`, `/preview`, `/agent`, `/files`, `/changes`, `/build`, `/terminal`, `/theme`, `/export`, `/retry`, `/undo`, `/compact`, and `/explain`.
 - `@mentions` are not required by the current authoritative composer goal unless explicitly added later.
+
+22. **[pending] Mobile Harness tool descriptions.** Fix truncation in Settings → Harness → Tools and verify responsive layout.
+23. **[pending] File editor header controls.** Use accessible icon-only buttons instead of text buttons and verify labels/actions.
