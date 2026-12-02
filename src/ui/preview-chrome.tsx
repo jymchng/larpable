@@ -267,7 +267,9 @@ export function PreviewBrowserBar({
               data-testid="preview-address-origin"
               // An origin plus a path does not fit in a 390 px omnibox; the path is the part that
               // changes, so the origin is the part that goes.
-              className="text-muted-foreground hidden shrink-0 font-mono text-[11px] sm:inline max-lg:text-xs"
+              // It yields to the input: in a narrow pane (desktop with the inspector open) a fixed
+              // origin squeezed the field to zero width, so nothing could be typed.
+              className="text-muted-foreground hidden max-w-[45%] min-w-0 shrink truncate font-mono text-[11px] sm:inline max-lg:text-xs"
             >
               {origin}
             </span>
@@ -291,7 +293,7 @@ export function PreviewBrowserBar({
             // 16 px below `lg` and on a coarse pointer: the address is typed into, and iOS zooms
             // the whole app into any field with smaller text. `self-stretch` makes the whole pill
             // height (44 px on a phone) the field's own hit area.
-            className="min-w-0 flex-1 self-stretch bg-transparent font-mono text-[11.5px] outline-none max-lg:text-base pointer-coarse:text-base"
+            className="min-w-16 flex-1 self-stretch bg-transparent font-mono text-[11.5px] outline-none max-lg:text-base pointer-coarse:text-base"
           />
         </div>
 

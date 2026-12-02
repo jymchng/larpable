@@ -7,6 +7,9 @@
  * - `revealDirectory` — show the Explorer at this directory.
  * - `attach` — add these workspace paths to the Composer's context.
  * - `focusComposer` — move focus to the Composer (e.g. after "Ask AI").
+ * - `openPreview` — show the preview (a phone switches to its Preview stage), e.g. after a port
+ *   was opened from the Ports panel or a terminal link (PRD 07).
+ * - `openPorts` — show the preview and open its Ports panel.
  */
 
 import { createContext, useContext } from "react";
@@ -15,7 +18,9 @@ export type WorkspaceIntent =
   | { type: "openFile"; path: string; line?: number }
   | { type: "revealDirectory"; path: string }
   | { type: "attach"; items: readonly { path: string; kind: "file" | "directory" }[] }
-  | { type: "focusComposer" };
+  | { type: "focusComposer" }
+  | { type: "openPreview" }
+  | { type: "openPorts" };
 
 export interface WorkspaceIntents {
   dispatch(intent: WorkspaceIntent): void;

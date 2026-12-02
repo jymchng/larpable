@@ -43,6 +43,9 @@ import {
   type SurfaceKind,
 } from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
+import { usePortBrowser } from "@/ui/port-browser";
+import { localUrlFor, newlyReadyHttpPort, PortNotice, PortsMenu } from "@/ui/ports-panel";
+import { useWorkspacePorts } from "@/ui/use-workspace-ports";
 import { SettingsPage } from "@/ui/settings-page";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
@@ -216,6 +219,52 @@ export function App() {
     app: appPreview.state,
     netlify: netlify.status,
   });
+
+  // PRD 07: the workspace's listening ports (one discovery per machine and project) and the
+  // gateway that lets the preview reach them as `localhost:<port>`. `portBrowser` is what the
+  // address bar, the Ports panel, terminal links and the new-port notice all open ports through.
+  const [portNotice, setPortNotice] = useState<number | null>(null);
+  const workspacePorts = useWorkspacePorts({
+    environment: environment.environment,
+    workspaceId: projects.state.active?.id ?? "default",
+    onEvents: (events) => {
+      const ready = newlyReadyHttpPort(events);
+      if (ready !== null) setPortNotice(ready.port);
+      // A notice for a port that went away would open an error page.
+      for (const event of events) {
+        if (event.type === "port.closed") setPortNotice((current) => (current === event.port.port ? null : current));
+      }
+    },
+  });
+  const portBrowser = usePortBrowser({
+    resolve: workspacePorts.resolve,
+    gateway: workspacePorts.gateway,
+    unavailableReason:
+      environment.environment === null ? "The Linux machine is not running, so the workspace has no ports to open." : null,
+  });
+  const openPort = useCallback(
+    (port: number, path = "/") => {
+      setPortNotice((current) => (current === port ? null : current));
+      // A phone switches to its Preview stage; a laptop already shows it.
+      workspaceIntents.dispatch({ type: "openPreview" });
+      void portBrowser.open(port, path);
+    },
+    [portBrowser, workspaceIntents],
+  );
+  const copyPortUrl = useCallback(
+    (port: number) => {
+      const url = localUrlFor(port);
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          toast.raise({ id: "port-copy", message: `Copied ${url}`, tone: "success" });
+        } catch {
+          toast.raise({ id: "port-copy", message: `Could not copy ${url}: the browser refused clipboard access.`, tone: "danger" });
+        }
+      })();
+    },
+    [toast],
+  );
 
   const distroQuery = useQuery(distroAssetsQueryOptions);
   const distro = summarizeDistro(
@@ -725,6 +774,8 @@ export function App() {
           cwd={DEFAULT_WORKSPACE_PATH}
           openShell={environment.openShell}
           unavailableReason={environment.error}
+          // PRD 07 §11.2: a printed `http://localhost:3000/` opens in this app's browser.
+          onOpenLocalUrl={({ port, path }) => openPort(port, path)}
         />
       }
       preview={
@@ -748,6 +799,29 @@ export function App() {
           // down to say something the user can read over it.
           onRefuseAddress={(message) =>
             toast.raise({ id: "preview-address", message, tone: "danger" })
+          }
+          // PRD 07 §6.2: `localhost:3000` goes through the workspace's port gateway.
+          guest={portBrowser.view}
+          onOpenGuest={(port, path) => void portBrowser.open(port, path)}
+          onCloseGuest={portBrowser.close}
+          portsMenu={
+            <PortsMenu
+              ports={workspacePorts.ports}
+              onOpen={(port) => openPort(port)}
+              onCopy={copyPortUrl}
+              unavailableReason={
+                environment.environment === null ? "Start the Linux machine to see the servers listening in it." : null
+              }
+            />
+          }
+          notice={
+            portNotice !== null && !(portBrowser.view?.kind === "open" && portBrowser.view.port === portNotice) ? (
+              <PortNotice
+                port={portNotice}
+                onOpen={() => openPort(portNotice)}
+                onDismiss={() => setPortNotice(null)}
+              />
+            ) : null
           }
         />
       }

@@ -35,7 +35,7 @@
  * carries the navigation nonce, so a reload is a fresh document at the URL on screen.
  */
 
-import { Hammer, TriangleAlert } from "lucide-react";
+import { Hammer, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 
@@ -85,7 +85,17 @@ export type PreviewState =
    * (an empty publish directory, a guest with no HTTP door, an unconfirmed publish). A null
    * status is printed as the message alone rather than as a made-up code.
    */
-  | { kind: "error"; status: number | null; message: string };
+  | {
+      kind: "error";
+      status: number | null;
+      message: string;
+      /** The headline, when the failure has a better one than "The preview could not load." */
+      title?: string;
+      /** What the address bar shows, for a failure that has an address (`localhost:3999/`). */
+      address?: string;
+    }
+  /** Checking a workspace port before the frame is pointed at it. */
+  | { kind: "connecting"; address: string };
 
 export interface PreviewFrameProps {
   buildId: string;
@@ -152,7 +162,9 @@ export function PreviewFrame({
       // box it occupies, so a 834-px tablet preview is legible on a 390-px phone instead of
       // forcing the pane to scroll sideways.
       style={zoom === 1 ? (style ?? undefined) : { ...style, zoom }}
-      className={cn("bg-background size-full border-0", className)}
+      // White, like a browser's default canvas: a page that sets no background must not show
+      // the app's dark theme through the (transparent) frame — black text on near-black.
+      className={cn("size-full border-0 bg-white", className)}
     />
   );
 }
@@ -336,7 +348,11 @@ export function PreviewPanel({
   const buildId = state.kind === "ready" ? state.buildId : null;
   const forwarded = state.kind === "ready" ? (state.forwarded ?? null) : null;
   const address =
-    buildId === null
+    state.kind === "connecting"
+      ? state.address
+      : state.kind === "error" && state.address !== undefined
+        ? state.address
+        : buildId === null
       ? ""
       : forwarded === null
         ? addressFor(buildId, path)
@@ -352,7 +368,9 @@ export function PreviewPanel({
 
       <PreviewBrowserBar
         address={address}
-        origin={browserOrigin()}
+        // A workspace port's address (`localhost:3000/`) is the whole URL: prefixing it with this
+        // app's origin would name a host the page is not on.
+        origin={forwarded !== null || state.kind === "connecting" || (state.kind === "error" && state.address !== undefined) ? null : browserOrigin()}
         canGoBack={canGoBack}
         canGoForward={canGoForward}
         onBack={() => onBack?.()}
@@ -422,11 +440,21 @@ export function PreviewPanel({
           {state.kind === "error" ? (
             <>
               <TriangleAlert aria-hidden="true" className="text-destructive/70 size-6" />
-              <p className="text-sm font-medium">The preview could not load.</p>
+              <p data-testid="preview-error-title" className="text-sm font-medium">
+                {state.title ?? "The preview could not load."}
+              </p>
               <p className="text-muted-foreground max-w-[46ch] font-mono text-[12px]">
                 {/* A null status is a failure that never reached HTTP. Printing "null —"
                     would be a number no server sent, so it is the message alone. */}
                 {state.status === null ? state.message : `${String(state.status)} — ${state.message}`}
+              </p>
+            </>
+          ) : state.kind === "connecting" ? (
+            <>
+              <Loader2 aria-hidden="true" className="text-muted-foreground/60 size-6 animate-spin" />
+              <p className="text-sm font-medium">Connecting to {state.address}…</p>
+              <p className="text-muted-foreground max-w-[42ch] text-[13px]">
+                Checking that a server is listening on this port inside the workspace.
               </p>
             </>
           ) : state.kind === "building" ? (

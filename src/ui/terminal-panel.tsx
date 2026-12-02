@@ -65,6 +65,7 @@ import {
   type ClipboardPort,
   type ClipboardResult,
 } from "@/ui/terminal-clipboard";
+import { createLocalUrlLinkProvider, type LocalUrlTarget } from "@/ui/terminal-links";
 import { TranscriptBuffer } from "@/ui/terminal-transcript";
 import type { Connection, TerminalStatus } from "@/ui/terminal-connection";
 import { TOUCH_TARGET_ICON } from "@/ui/touch";
@@ -88,6 +89,12 @@ export interface TerminalPanelProps {
    * tests, an acceptance page) has no popover to feed.
    */
   onConnectionChange?: (status: TerminalStatus) => void;
+  /**
+   * Opens a workspace-local URL the shell printed (`http://localhost:5173/`) in Larpable's
+   * preview (PRD 07 §11.2). Without it, printed URLs are plain text: a new browser tab would
+   * point at the user's machine, not the guest.
+   */
+  onOpenLocalUrl?: (target: { url: string; port: number; path: string }) => void;
 }
 
 const TRANSCRIPT_LIMIT = 12_000;
@@ -163,6 +170,7 @@ export function TerminalPanel({
   openShell,
   unavailableReason,
   onConnectionChange,
+  onOpenLocalUrl,
 }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<ShellTab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -179,6 +187,9 @@ export function TerminalPanel({
   const nextNumberRef = useRef(1);
   const autoOpenedRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Read through a ref so a new callback identity never re-runs a tab's effect (and its pty).
+  const openLocalUrlRef = useRef(onOpenLocalUrl);
+  openLocalUrlRef.current = onOpenLocalUrl;
 
   const applyModifiers = useCallback((next: ModifierState) => {
     modifiersRef.current = next;
@@ -554,6 +565,7 @@ export function TerminalPanel({
             openShell={openShell}
             unavailableReason={unavailableReason ?? null}
             modifiersRef={modifiersRef}
+            openLocalUrlRef={openLocalUrlRef}
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
             register={register}
@@ -588,6 +600,8 @@ interface ShellTabProps {
   unavailableReason: string | null;
   /** The panel's sticky-modifier state, shared by every tab (a ref, so it never re-subscribes). */
   modifiersRef: { current: ModifierState };
+  /** The panel's `onOpenLocalUrl`, latest value; undefined means printed URLs stay plain text. */
+  openLocalUrlRef: { current: ((target: LocalUrlTarget) => void) | undefined };
   onConsumeModifiers(next: ModifierState): void;
   onStatus(id: string, connection: Connection, error: string | null): void;
   register(id: string, handle: TabHandle | null): void;
@@ -609,6 +623,7 @@ function ShellTab({
   openShell,
   unavailableReason,
   modifiersRef,
+  openLocalUrlRef,
   onConsumeModifiers,
   onStatus,
   register,
@@ -649,6 +664,7 @@ function ShellTab({
     let session: TerminalSession | null = null;
     let observer: ResizeObserver | null = null;
     let onData: { dispose: () => void } | null = null;
+    let links: { dispose: () => void } | null = null;
 
     // The transcript is buffered and flushed on a timer, so a command that prints
     // thousands of lines costs a handful of renders instead of thousands. The buffer
@@ -692,6 +708,16 @@ function ShellTab({
         fit.fit();
         terminal.focus();
         term = terminal as unknown as TerminalLike;
+
+        // Always registered, but it offers no links while the panel has no callback, so a
+        // caller without a preview gets plain text rather than underlines that do nothing.
+        const localUrls = createLocalUrlLinkProvider(terminal, (target) =>
+          openLocalUrlRef.current?.(target),
+        );
+        links = terminal.registerLinkProvider({
+          provideLinks: (y, callback) =>
+            openLocalUrlRef.current ? localUrls.provideLinks(y, callback) : callback(undefined),
+        });
 
         session = await openShell({ cwd, cols: terminal.cols, rows: terminal.rows });
         if (disposed) {
@@ -778,12 +804,13 @@ function ShellTab({
       transcriptBuffer.dispose();
       observer?.disconnect();
       onData?.dispose();
+      links?.dispose();
       void session?.close().catch(() => undefined);
       term?.dispose();
       handleRef.current = null;
       register(tab.id, null);
     };
-  }, [ready, openShell, cwd, tab.id, register, modifiersRef, onConsumeModifiers]);
+  }, [ready, openShell, cwd, tab.id, register, modifiersRef, openLocalUrlRef, onConsumeModifiers]);
 
   return (
     <div

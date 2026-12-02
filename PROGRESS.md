@@ -84,16 +84,24 @@ showing attachments/mode. Also: write_file reports `created`, so new agent files
 
 ## In progress: PRD 07 — Browser & port forwarding
 
-Audit (scratchpad prd07-audit.md): the Unkernel SDK has `connect(port)` (raw guest TCP to
-127.0.0.1) — HTTP, SSE and WebSockets to guest servers verified in Node against the real image.
-Phase 1 workers (git worktrees, pushed branches):
-- `worktree-agent-a1f977d1d1dfa3da8` — port discovery (/proc/net/tcp poll + ss enrichment),
-  WorkspacePort registry, terminal URL detection, usePorts. 57 tests, 99% coverage. Done.
-- `worktree-agent-a0e4c9dc70ad70f80` — guestConnect adapter, HTTP/1.1 gateway over guest
-  sockets, streaming service-worker forwarding. In progress.
-Next: merge both, wire address bar `localhost:<port>` → gateway, Ports panel, Playwright
-acceptance with a real Bun server in the guest. Phase 2: WebSocket tunnel/HMR, isolated preview
-origin. Then PRD 08, 09.
+**Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
+guest.** `bun run acceptance:ports` — 12/12 steps at desktop 1280x800 and phone 390x844
+(evidence docs/evidence/ports/): server started from the composer shell appears in the Ports
+panel as ready/HTTP ~1 s later; page, root-absolute `/app.js`, `fetch` POST with query all reach
+the guest; fragment stays browser-side; `localhost:3999` → "Unable to connect"; external URLs are
+never routed into the guest; stopping the server → unavailable → gone.
+
+Pieces: Unkernel SDK `connect(port)` adapter (`guestConnect`), HTTP/1.1 gateway over guest
+sockets with streamed responses through the preview service worker (`port-<n>` route), port
+discovery (/proc/net/tcp + ss) with an HTTP probe and lifecycle registry, gateway access limited
+to discovered ports, Ports panel (preview device row; Tools → Ports on phones), in-pane new-port
+notice, clickable localhost links in the terminal. Unstyled pages render on a white canvas.
+Full suite: 2842 passed, same 24 pre-existing failures.
+
+Next — Phase 2: WebSocket tunnel + HMR (injected WebSocket shim, RFC 6455 over connect),
+isolated preview origin (guest owns `/`, no shared app storage), keep-alive pooling, request
+cancellation/size caps end to end, Ports panel stop/inspect/new tab, HMR + multi-workspace
+acceptance. Then agent browser tools (Phase 5). Then PRD 08, 09.
 
 ## History
 

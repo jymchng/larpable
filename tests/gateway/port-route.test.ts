@@ -328,6 +328,41 @@ describe("port route, worker to guest and back", () => {
     expect(guest.calls).toHaveLength(0);
   });
 
+  it("awaits an async port policy (a re-poll on a miss) before dialling or refusing", async () => {
+    const page = container();
+    const guest = fakeConnect(guestAnswers("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
+    const asked: number[] = [];
+    attachPortGateway({
+      container: page,
+      connect: guest.connect,
+      isPortAllowed: async (port) => {
+        asked.push(port);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return port === 3000;
+      },
+    });
+    const allowed = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/`));
+    expect(allowed.status).toBe(200);
+    expect(await allowed.text()).toBe("ok");
+    const refused = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-4000/`));
+    expect(refused.status).toBe(403);
+    expect(asked).toEqual([3000, 4000]);
+    expect(guest.calls.map((call) => call.port)).toEqual([3000]);
+  });
+
+  it("refuses when the port policy throws", async () => {
+    const page = container();
+    const guest = fakeConnect();
+    attachPortGateway({
+      container: page,
+      connect: guest.connect,
+      isPortAllowed: () => Promise.reject(new Error("discovery gone")),
+    });
+    const response = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/`));
+    expect(response.status).toBe(403);
+    expect(guest.calls).toHaveLength(0);
+  });
+
   it("says no tab serves the port when no page claims the request", async () => {
     const page = container();
     const response = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/`), { ownershipMs: 5 });

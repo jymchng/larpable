@@ -116,6 +116,21 @@ export function parsePreviewAddress(input: string, options: ParseAddressOptions 
   const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\//.exec(text);
   if (scheme !== null) {
     const name = (scheme[1] ?? "").toLowerCase();
+    // An external site (`https://example.com`) is never routed into the workspace (PRD 07 §6.2):
+    // say so in those words, before the scheme rule talks about the guest's server.
+    if (name === "http" || name === "https") {
+      let external: URL | null = null;
+      try {
+        external = new URL(text);
+      } catch {
+        external = null;
+      }
+      if (external !== null && !LOOPBACK_HOSTS.has(external.hostname.toLowerCase())) {
+        return refused(
+          `${external.host} is an external site. The preview opens this workspace's own servers (${example}) and never routes external addresses into the workspace — open it in a browser tab instead.`,
+        );
+      }
+    }
     if (name !== "http") {
       return refused(
         name === "https"

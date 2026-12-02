@@ -418,6 +418,16 @@ What the gateway does to a request and its answer, and nothing more:
 The attached `app-*` sessions keep their buffered answer and their rewriting (above); they now
 also receive the request's headers and body.
 
+### The address bar and the Ports panel
+
+Typing `localhost:3000` (or `127.0.0.1:3000/path?q=1#frag`, or `http://localhost:3000/`) no
+longer attaches an `app-*` session: the pane checks the port against the workspace's discovered
+ports (re-polling once), then points the frame at `/__preview__/port-3000/path?q=1#frag`. A port
+nothing listens on shows "Unable to connect to localhost:3000 — No service is currently
+listening on port 3000 in this workspace." in the pane, never the device's own localhost.
+Reload reloads the port's page (or re-checks a refused one); a newly published build ends the
+port view. The wiring is described in `docs/ports.md` ("In the app").
+
 ### Opening a preview URL on its own
 
 `/__preview__/<id>/…` is answered by the service worker the running app registered, using a

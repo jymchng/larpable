@@ -23,7 +23,7 @@ export interface InstallPortGatewayOptions {
   connect: GuestConnect;
   /** Default: `navigator.serviceWorker`. Null means "no service worker in this browser". */
   container?: PreviewWorkerContainer | null;
-  isPortAllowed?: (port: number) => boolean;
+  isPortAllowed?: (port: number) => boolean | Promise<boolean>;
   limits?: Partial<GuestHttpLimits>;
   jars?: Map<number, CookieJar>;
   onError?: (message: string, port: number) => void;

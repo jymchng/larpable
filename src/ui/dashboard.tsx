@@ -211,6 +211,11 @@ export function Dashboard({
   useEffect(() => {
     if (intents === null) return undefined;
     return intents.subscribe((intent) => {
+      if (intent.type === "openPreview" || intent.type === "openPorts") {
+        // A port opened from the Ports panel or a terminal link: show the browser.
+        setStage("preview");
+        return;
+      }
       if (intent.type === "focusComposer") {
         // "Ask AI" from the Explorer: on a phone the Composer lives on the Agent stage.
         setStage("agent");
@@ -536,6 +541,7 @@ export function Dashboard({
             onTerminal={() => gotoStage("terminal")}
             onChanges={openChanges}
             onBuild={openBuild}
+            {...(intents === null ? {} : { onPorts: () => intents.dispatch({ type: "openPorts" }) })}
           />
         </section>
       </main>

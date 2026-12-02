@@ -100,8 +100,12 @@ export interface PortRequest {
 
 export interface PortGatewayOptions {
   connect: GuestConnect;
-  /** Approved ports (PRD §15: "only route approved workspace-local ports"). Default: any valid port. */
-  isPortAllowed?: (port: number) => boolean;
+  /**
+   * Approved ports (PRD §15: "only route approved workspace-local ports"). Default: any valid port.
+   * May be async, so the app can re-poll discovery once before refusing a server that has just
+   * started listening.
+   */
+  isPortAllowed?: (port: number) => boolean | Promise<boolean>;
   limits?: Partial<GuestHttpLimits>;
   /** Per-port cookie jars. Default: a fresh map (cookies live as long as the gateway). */
   jars?: Map<number, CookieJar>;
@@ -150,7 +154,15 @@ export async function servePortRequest(request: PortRequest, options: PortGatewa
   if (!isValidGuestPort(request.port)) {
     return gatewayErrorAnswer(400, `Port ${String(request.port)} is not a TCP port.`);
   }
-  if (options.isPortAllowed !== undefined && !options.isPortAllowed(request.port)) {
+  let allowed = true;
+  if (options.isPortAllowed !== undefined) {
+    try {
+      allowed = await options.isPortAllowed(request.port);
+    } catch {
+      allowed = false;
+    }
+  }
+  if (!allowed) {
     return gatewayErrorAnswer(
       403,
       `Port ${String(request.port)} is not a forwarded port of this workspace, so the preview will not connect to it.`,

@@ -72,6 +72,16 @@ describe("parsePreviewAddress", () => {
     expect(target.message).toContain("localhost:1234");
   });
 
+  it("refuses an external http(s) site as external, never routing it into the workspace", () => {
+    for (const address of ["https://example.com", "https://github.com/x?y=1", "http://developer.mozilla.org/"]) {
+      const target = parsePreviewAddress(address);
+      expect(target.kind).toBe("refused");
+      if (target.kind !== "refused") continue;
+      expect(target.message).toContain("is an external site");
+      expect(target.message).toContain("never routes external addresses into the workspace");
+    }
+  });
+
   it("refuses https, because the guest's server speaks plain HTTP", () => {
     const target = parsePreviewAddress("https://localhost:1234/");
     expect(target.kind).toBe("refused");
