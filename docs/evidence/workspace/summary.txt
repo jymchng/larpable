@@ -1,0 +1,76 @@
+Workspace acceptance (PRD 06) — 2026-12-02T21:46:13.212Z — http://127.0.0.1:5193
+
+step                                                      desktop  tablet   phone  
+--------------------------------------------------------  -------  -------  -------
+boot the machine                                          PASS     PASS     PASS   
+1a explorer lists the workspace after boot                PASS     PASS     PASS   
+1b create a file and a folder                             PASS     PASS     PASS   
+1c open, edit and save the file                           PASS     PASS     PASS   
+1d rename the file                                        PASS     PASS     PASS   
+1e change log says made in the UI                         PASS     PASS     PASS   
+6a slash menu lists only working commands                 PASS     PASS     PASS   
+6b /files opens the Explorer                              PASS     PASS     PASS   
+4a Explorer 'Ask AI' attaches the file to the Composer    PASS     PASS     PASS   
+4b composer popovers (Mode, Attach) can be used           PASS     PASS     PASS   
+4c Ask mode turn gets no write tools                      PASS     PASS     PASS   
+4d user bubble shows the attachment and the mode          PASS     PASS     PASS   
+2 conflict on save after a change on disk; Reload works   PASS     PASS     PASS   
+7 file link in tool activity opens the file               PASS     PASS     PASS   
+3 shell-made file appears as observed                     PASS     PASS     PASS   
+5 messages sent during a run are queued and run in order  PASS     PASS     PASS   
+8 phone files stage: tree → editor → back, height         N/A      N/A      PASS   
+
+49 passed, 0 failed, 2 n/a
+
+Details:
+  [desktop] PASS boot the machine — already ready in 60 s
+  [desktop] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
+  [desktop] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
+  [desktop] PASS 1c open, edit and save the file — saved and re-read from the guest
+  [desktop] PASS 1d rename the file — acc-note.md → acc-renamed.md
+  [desktop] PASS 1e change log says made in the UI — Created: acc-renamed.md by you in the Explorer | Created: acc-dir/ by you in the Explorer
+  [desktop] PASS 6a slash menu lists only working commands — /plan /ask /agent /edit /review /fix /explain /test /build /files /terminal /preview /settings /connectors /clear
+  [desktop] PASS 6b /files opens the Explorer — Explorer visible; draft left: ""
+  [desktop] PASS 4a Explorer 'Ask AI' attaches the file to the Composer — chip: acc-renamed.md MD; composer shown by Ask AI itself: true
+  [desktop] PASS 4b composer popovers (Mode, Attach) can be used — Mode menu and Attach picker are on top and pressable
+  [desktop] PASS 4c Ask mode turn gets no write tools — mode set by mode menu; write_file rows: ["failed","failed","failed"] (none ok); no dist/
+  [desktop] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
+  [desktop] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
+  [desktop] PASS 7 file link in tool activity opens the file — dist/index.html open (inspector Files tab)
+  [desktop] PASS 3 shell-made file appears as observed — in the tree 0.6 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [desktop] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
+  [desktop] N/A 8 phone files stage: tree → editor → back, height — phone only
+  [tablet] PASS boot the machine — already ready in 23 s
+  [tablet] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
+  [tablet] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
+  [tablet] PASS 1c open, edit and save the file — saved and re-read from the guest
+  [tablet] PASS 1d rename the file — acc-note.md → acc-renamed.md
+  [tablet] PASS 1e change log says made in the UI — Created: acc-renamed.md by you in the Explorer | Created: acc-dir/ by you in the Explorer
+  [tablet] PASS 6a slash menu lists only working commands — /plan /ask /agent /edit /review /fix /explain /test /build /files /terminal /preview /settings /connectors /clear
+  [tablet] PASS 6b /files opens the Explorer — Explorer visible; draft left: ""
+  [tablet] PASS 4a Explorer 'Ask AI' attaches the file to the Composer — chip: acc-renamed.md MD; composer shown by Ask AI itself: true
+  [tablet] PASS 4b composer popovers (Mode, Attach) can be used — Mode menu and Attach picker are on top and pressable
+  [tablet] PASS 4c Ask mode turn gets no write tools — mode set by mode menu; write_file rows: ["failed","failed","failed"] (none ok); no dist/
+  [tablet] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
+  [tablet] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
+  [tablet] PASS 7 file link in tool activity opens the file — dist/index.html open (Files stage pressed: true)
+  [tablet] PASS 3 shell-made file appears as observed — in the tree 0.8 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [tablet] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
+  [tablet] N/A 8 phone files stage: tree → editor → back, height — phone only
+  [phone] PASS boot the machine — already ready in 22 s
+  [phone] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
+  [phone] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
+  [phone] PASS 1c open, edit and save the file — saved and re-read from the guest
+  [phone] PASS 1d rename the file — acc-note.md → acc-renamed.md
+  [phone] PASS 1e change log says made in the UI — Created: acc-renamed.md by you in the Explorer | Created: acc-dir/ by you in the Explorer
+  [phone] PASS 6a slash menu lists only working commands — /plan /ask /agent /edit /review /fix /explain /test /build /files /terminal /preview /settings /connectors /clear
+  [phone] PASS 6b /files opens the Explorer — Explorer visible; draft left: ""
+  [phone] PASS 4a Explorer 'Ask AI' attaches the file to the Composer — chip: acc-renamed.md MD; composer shown by Ask AI itself: true
+  [phone] PASS 4b composer popovers (Mode, Attach) can be used — Mode menu and Attach picker are on top and pressable
+  [phone] PASS 4c Ask mode turn gets no write tools — mode set by mode menu; write_file rows: ["failed","failed","failed"] (none ok); no dist/
+  [phone] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
+  [phone] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
+  [phone] PASS 7 file link in tool activity opens the file — dist/index.html open (Files stage pressed: true)
+  [phone] PASS 3 shell-made file appears as observed — in the tree 1.5 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [phone] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
+  [phone] PASS 8 phone files stage: tree → editor → back, height — editor stage full height (844 = 844 px); Back → list

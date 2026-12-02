@@ -301,11 +301,13 @@ export function toChatSubmission(submission: ComposerSubmission): ChatSubmission
  */
 export function attributeAgentChange(workspace: WorkspaceService, event: AgentEvent): void {
   if (event.type !== "tool-end" || !event.execution.ok) return;
-  const data = event.execution.data as { path?: unknown } | undefined;
+  const data = event.execution.data as { path?: unknown; created?: unknown } | undefined;
   const path = typeof data?.path === "string" ? data.path : null;
   if (path === null) return;
   switch (event.execution.name) {
     case "write_file":
+      workspace.noteAgentChange({ type: data?.created === true ? "file.created" : "file.updated", path });
+      return;
     case "edit_file":
       workspace.noteAgentChange({ type: "file.updated", path });
       return;

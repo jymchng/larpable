@@ -811,7 +811,9 @@ export function Composer({
             )}
           />
           <div className="flex items-center justify-between gap-1.5 px-0.5 pt-1">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {/* Wraps instead of scrolling: an `overflow-x` container also clips vertically, which hid
+                the Mode menu and Attach picker that open above this row. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
               {withAttachments ? (
                 <div ref={pickerAnchor} className="relative shrink-0">
                   <IconButton

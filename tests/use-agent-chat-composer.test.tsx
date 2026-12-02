@@ -101,6 +101,13 @@ describe("attributeAgentChange", () => {
     expect(noteAgentChange.mock.calls).toEqual([[{ type, path: "src/a.ts" }]]);
   });
 
+  it("reports a write_file that created the file as file.created", () => {
+    const { workspace, noteAgentChange } = spyWorkspace();
+    attributeAgentChange(workspace, toolEnd("write_file", true, { path: "src/new.ts", created: true }));
+    attributeAgentChange(workspace, toolEnd("write_file", true, { path: "src/old.ts", created: false }));
+    expect(noteAgentChange.mock.calls).toEqual([[{ type: "file.created", path: "src/new.ts" }], [{ type: "file.updated", path: "src/old.ts" }]]);
+  });
+
   it("ignores failed tool ends, other tools, missing or non-string paths, and non tool-end events", () => {
     const { workspace, noteAgentChange } = spyWorkspace();
     attributeAgentChange(workspace, toolEnd("write_file", false, { path: "src/a.ts" }));
@@ -304,7 +311,7 @@ describe("useAgentChat submit", () => {
     await submit(submission({ text: "write a file" }));
     await settle();
 
-    expect(seen).toContainEqual(expect.objectContaining({ type: "file.updated", path: "src/new.ts", origin: "agent" }));
+    expect(seen).toContainEqual(expect.objectContaining({ type: "file.created", path: "src/new.ts", origin: "agent" }));
     expect(reconcile).toHaveBeenCalled();
   });
 

@@ -69,6 +69,9 @@ export default defineConfig(({ mode }) => {
     server: {
       ...resolveDevAccess(process.env, 5173),
       proxy: { [OPENROUTER_PROXY]: openRouter },
+      // Agents' git worktrees and recorded evidence live inside the repo; a change there must
+      // not reload a running dev session (it reboots the in-browser machine).
+      watch: { ignored: ["**/.claude/**", "**/.worktrees/**", "**/docs/evidence/**"] },
     },
     preview: {
       ...resolveDevAccess(process.env, 4173),

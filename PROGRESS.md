@@ -76,7 +76,24 @@ pre-existing failures.
 Remaining phone nits: Settings → Diagnostics summaries 38 px and 10–11.5 px status text; 11 px
 sheet titles (`text-role-meta`); toasts can cover the top of the preview bar.
 
-Next: PRD 06 Playwright acceptance (desktop/tablet/mobile), then PRD 07, 08, 09.
+PRD 06 browser acceptance: `bun run acceptance:workspace` (scripts/workspace-acceptance.ts) —
+66/66 steps pass at desktop 1280x800, tablet 820x1180 and phone 390x844 (evidence in
+docs/evidence/workspace/). Its first run found 3 bugs, now fixed: Mode/Attach popovers clipped by
+the composer toolbar; /files and Ask-AI not switching the phone/tablet stage; user bubble not
+showing attachments/mode. Also: write_file reports `created`, so new agent files log as created.
+
+## In progress: PRD 07 — Browser & port forwarding
+
+Audit (scratchpad prd07-audit.md): the Unkernel SDK has `connect(port)` (raw guest TCP to
+127.0.0.1) — HTTP, SSE and WebSockets to guest servers verified in Node against the real image.
+Phase 1 workers (git worktrees, pushed branches):
+- `worktree-agent-a1f977d1d1dfa3da8` — port discovery (/proc/net/tcp poll + ss enrichment),
+  WorkspacePort registry, terminal URL detection, usePorts. 57 tests, 99% coverage. Done.
+- `worktree-agent-a0e4c9dc70ad70f80` — guestConnect adapter, HTTP/1.1 gateway over guest
+  sockets, streaming service-worker forwarding. In progress.
+Next: merge both, wire address bar `localhost:<port>` → gateway, Ports panel, Playwright
+acceptance with a real Bun server in the guest. Phase 2: WebSocket tunnel/HMR, isolated preview
+origin. Then PRD 08, 09.
 
 ## History
 

@@ -96,3 +96,40 @@ describe("file links in the agent's tool activity", () => {
     expect(container!.querySelector('[data-testid="chat-tool-open-file"]')).toBeNull();
   });
 });
+
+describe("the user's bubble shows what was attached and the mode (PRD 06 §5.4, §5.8)", () => {
+  const userEntry = {
+    kind: "user" as const,
+    id: "u1",
+    text: "Explain this",
+    mode: "ask" as const,
+    attachments: [
+      { name: "App.tsx", path: "src/App.tsx", kind: "workspace-file" as const },
+      { name: "lib", path: "src/lib", kind: "workspace-directory" as const },
+      { name: "notes.txt", kind: "local-file" as const },
+    ],
+  };
+
+  it("renders the mode and every attachment; a workspace file opens in the Explorer", () => {
+    const intents = createWorkspaceIntents();
+    const seen: WorkspaceIntent[] = [];
+    intents.subscribe((intent) => seen.push(intent));
+    mount(
+      <WorkspaceIntentsContext.Provider value={intents}>
+        <ChatPanel {...base} state={{ ...initialChat(), entries: [userEntry] }} />
+      </WorkspaceIntentsContext.Provider>,
+    );
+    expect(container!.querySelector('[data-testid="chat-user-mode"]')?.textContent).toBe("Ask mode");
+    const chips = Array.from(container!.querySelectorAll('[data-testid="chat-user-attachment"]')).map((chip) => chip.textContent);
+    expect(chips).toEqual(["src/App.tsx", "src/lib/", "notes.txt (local)"]);
+    act(() => (container!.querySelector('button[data-testid="chat-user-attachment"]') as HTMLButtonElement).click());
+    expect(seen).toEqual([{ type: "openFile", path: "src/App.tsx" }]);
+  });
+
+  it("renders no meta row for a plain message, and no buttons without an intents provider", () => {
+    mount(<ChatPanel {...base} state={{ ...initialChat(), entries: [{ kind: "user", id: "u0", text: "hi" }, { ...userEntry, mode: "plan" }] }} />);
+    expect(container!.querySelectorAll('[data-testid="chat-user-meta"]')).toHaveLength(1);
+    expect(container!.querySelector('[data-testid="chat-user-mode"]')?.textContent).toBe("Plan mode");
+    expect(container!.querySelector('button[data-testid="chat-user-attachment"]')).toBeNull();
+  });
+});

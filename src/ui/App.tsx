@@ -537,6 +537,8 @@ export function App() {
     openFiles: () => {
       updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
       setSurface("workspace");
+      // Through the intents bus too, so a phone or tablet switches to its Files stage.
+      workspaceIntents.dispatch({ type: "revealDirectory", path: "" });
     },
     openTerminal: () => {
       setTerminalRequest((request) => request + 1);

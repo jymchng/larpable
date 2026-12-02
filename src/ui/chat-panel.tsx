@@ -309,10 +309,11 @@ function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolR
   switch (entry.kind) {
     case "user":
       return (
-        <li data-testid="chat-user" className="flex justify-end">
+        <li data-testid="chat-user" className="flex flex-col items-end gap-1">
           <p className="bg-primary text-primary-foreground max-w-[85%] rounded-lg px-2 py-1 text-[13px] break-words whitespace-pre-wrap">
             {entry.text}
           </p>
+          {entry.mode !== undefined || (entry.attachments?.length ?? 0) > 0 ? <UserEntryMeta entry={entry} /> : null}
         </li>
       );
 
@@ -419,6 +420,41 @@ function ToolRow({ entry, connector = null }: { entry: ChatToolEntry; connector?
         </div>
       </details>
     </li>
+  );
+}
+
+/** PRD 06 §5.4/§5.8: what was attached and which mode the message ran in, under the bubble. */
+function UserEntryMeta({ entry }: { entry: Extract<ChatEntry, { kind: "user" }> }): ReactNode {
+  const intents = useWorkspaceIntents();
+  return (
+    <div data-testid="chat-user-meta" className="flex max-w-[85%] flex-wrap justify-end gap-1 text-[11px] max-lg:text-xs">
+      {entry.mode !== undefined ? (
+        <span data-testid="chat-user-mode" className="border-border text-muted-foreground rounded-full border px-1.5 py-0.5">
+          {entry.mode === "plan" ? "Plan mode" : "Ask mode"}
+        </span>
+      ) : null}
+      {(entry.attachments ?? []).map((attachment, index) => {
+        const label = attachment.kind === "workspace-directory" ? `${attachment.path ?? attachment.name}/` : (attachment.path ?? attachment.name);
+        const openable = attachment.kind === "workspace-file" && attachment.path !== undefined && intents !== null;
+        return openable ? (
+          <button
+            key={`${label}-${String(index)}`}
+            type="button"
+            data-testid="chat-user-attachment"
+            title={`Open ${label} in the Explorer`}
+            onClick={() => intents.dispatch({ type: "openFile", path: attachment.path as string })}
+            className="border-border text-foreground/80 hover:text-foreground max-w-full truncate rounded-full border px-1.5 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:tap-target"
+          >
+            {label}
+          </button>
+        ) : (
+          <span key={`${label}-${String(index)}`} data-testid="chat-user-attachment" className="border-border text-muted-foreground max-w-full truncate rounded-full border px-1.5 py-0.5">
+            {label}
+            {attachment.kind === "local-file" ? " (local)" : ""}
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
