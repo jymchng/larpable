@@ -96,7 +96,45 @@ describe("SettingsPage", () => {
     expect(write.getAttribute("aria-label")).toBe("write_file: Write project files");
     act(() => write.click());
     expect(selected).toEqual(["read_file", "write_file"]);
+    act(() => root!.render(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: selected, onToolsChange: (next) => { selected = next; } })} />));
     expect(container!.querySelector('[data-testid="settings-tools-count"]')?.textContent).toContain("2 of 2 enabled");
+  });
+
+  it("groups tools into scannable categories and exposes enabled states as accessible switches", () => {
+    const tools = [
+      { name: "read_file", description: "Read files" },
+      { name: "write_file", description: "Write files" },
+      { name: "run_command", description: "Run a command" },
+      { name: "custom_action", description: "Other action" },
+    ];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: ["read_file"], onToolsChange: () => undefined })} />);
+    expect(container!.querySelector('[data-testid="settings-tool-category-read-inspect"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="settings-tool-category-file-operations"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="settings-tool-category-terminal"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="settings-tool-category-other-tools"]')).not.toBeNull();
+    const read = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="read_file: Read files"]')!;
+    const write = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="write_file: Write files"]')!;
+    expect(read.checked).toBe(true);
+    expect(write.checked).toBe(false);
+    expect(read.parentElement?.textContent).toContain("Enabled");
+    expect(write.parentElement?.textContent).toContain("Disabled");
+  });
+
+  it("keeps labels uniquely associated when tool names sanitize to the same id", () => {
+    const tools = [{ name: "custom.action", description: "First action" }, { name: "custom/action", description: "Second action" }];
+    let selected: string[] = [];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: selected, onToolsChange: (next) => { selected = next; } })} />);
+    const inputs = Array.from(container!.querySelectorAll<HTMLInputElement>('input[role="switch"]'));
+    expect(new Set(inputs.map((input) => input.id)).size).toBe(2);
+    expect(inputs.map((input) => input.labels?.[0]?.getAttribute("title"))).toEqual(["First action", "Second action"]);
+    act(() => inputs[1]!.labels![0]!.click());
+    expect(selected).toEqual(["custom/action"]);
+  });
+
+  it("explains when tool management is unavailable", () => {
+    const html = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
+    expect(html).toContain('data-testid="settings-tools-unavailable"');
+    expect(html).toContain("start or connect a project session");
   });
 
   it("does not render browser diagnostics in Settings", () => {

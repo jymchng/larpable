@@ -533,8 +533,16 @@ try {
   // Files is a distinct phone stage: exercise the tree -> viewer -> tree flow with
   // the real files produced above, including the context-menu interaction.
   await page.locator("[data-testid=nav-tab-files]").click();
+  await page.setViewportSize({ width: 320, height: 700 });
   await page.locator("[data-stage=files]").waitFor({ state: "visible", timeout: 10_000 });
   await page.locator("[data-testid=file-tree]").waitFor({ state: "visible", timeout: 10_000 });
+  const initialTreeVisible = await page.locator("[data-testid=file-tree]").isVisible();
+  const initialViewerVisible = await page.locator("[data-testid=file-viewer]").isVisible();
+  expect(
+    "320 px Files tree mode displays only the tree, not the viewer",
+    initialTreeVisible && !initialViewerVisible,
+    `tree=${String(initialTreeVisible)}, viewer=${String(initialViewerVisible)}`,
+  );
   const file = page.locator("[data-testid=file-tree-file]").first();
   const fileCount = await page.locator("[data-testid=file-tree-file]").count();
   expect(
@@ -543,7 +551,13 @@ try {
     `${String(fileCount)} selectable file row(s)`,
   );
   if (fileCount === 0) throw new Error("Files stage produced no selectable file; viewer and context actions cannot be tested");
-  checkLayout(await audit(page), "portrait live, Files tree");
+  checkLayout(await audit(page), "portrait live, Files tree at 320 px");
+  const treeNavRect = await page.locator("[data-testid=workspace-bottom-nav]").boundingBox();
+  expect(
+    "320 px Files tree: bottom navigation stays within viewport",
+    treeNavRect !== null && treeNavRect.y >= 0 && treeNavRect.y + treeNavRect.height <= 700,
+    treeNavRect === null ? "navigation has no rendered rectangle" : `bottom=${String(treeNavRect.y + treeNavRect.height)}`,
+  );
   expect(
     "portrait: Files stage preserves visible bottom navigation",
     await page.locator("[data-testid=workspace-bottom-nav]").isVisible() &&
@@ -551,20 +565,56 @@ try {
   );
   if (fileCount > 0) {
     await file.click();
-    await page.locator("[data-testid=file-viewer]").waitFor({ state: "visible", timeout: 10_000 });
-    await page.locator("[data-testid=file-tree]").waitFor({ state: "hidden", timeout: 10_000 });
+    const viewer = page.locator("[data-testid=file-viewer]");
+    const tree = page.locator("[data-testid=file-tree]");
+    try {
+      await viewer.waitFor({ state: "visible", timeout: 10_000 });
+    } catch {
+      // Record the explicit mode assertion below rather than leaking a locator timeout.
+    }
+    const viewerVisible = await viewer.isVisible();
+    const treeVisible = await tree.isVisible();
     expect(
-      "portrait: selecting a file opens the viewer",
-      await page.locator("[data-testid=file-viewer-back]").isVisible(),
-      await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") ?? "missing explorer",
+      "portrait: selecting a file shows the viewer and hides the tree",
+      viewerVisible && !treeVisible,
+      `viewer=${String(viewerVisible)}, tree=${String(treeVisible)}`,
     );
     checkLayout(await audit(page), "portrait live, Files viewer");
-    await page.locator("[data-testid=file-viewer-back]").click();
-    await page.locator("[data-testid=file-tree]").waitFor({ state: "visible", timeout: 10_000 });
-    await page.locator("[data-testid=file-viewer]").waitFor({ state: "hidden", timeout: 10_000 });
+    const filesTab = page.locator("[data-testid=nav-tab-files]");
+    const navRect = await page.locator("[data-testid=workspace-bottom-nav]").boundingBox();
     expect(
-      "portrait: All files returns to the tree",
-      await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") === "tree",
+      "portrait: Files bottom navigation remains visible and selected in viewer",
+      await filesTab.isVisible() && await filesTab.getAttribute("aria-pressed") === "true",
+    );
+    expect(
+      "portrait: bottom navigation stays within viewport while viewer is open",
+      navRect !== null && navRect.y >= 0 && navRect.y + navRect.height <= (page.viewportSize()?.height ?? 0),
+      navRect === null ? "navigation has no rendered rectangle" : `bottom=${String(navRect.y + navRect.height)}`,
+    );
+    await page.locator("[data-testid=file-viewer-back]").click();
+    try {
+      await tree.waitFor({ state: "visible", timeout: 10_000 });
+    } catch {
+      // Record the explicit mode assertion below rather than leaking a locator timeout.
+    }
+    const treeVisibleAfterBack = await tree.isVisible();
+    const viewerVisibleAfterBack = await viewer.isVisible();
+    expect(
+      "portrait: All files shows the tree and hides the viewer",
+      treeVisibleAfterBack && !viewerVisibleAfterBack,
+      `tree=${String(treeVisibleAfterBack)}, viewer=${String(viewerVisibleAfterBack)}`,
+    );
+    expect(
+      "portrait: Files bottom navigation remains visible and selected in tree",
+      await page.locator("[data-testid=workspace-bottom-nav]").isVisible() &&
+        await page.locator("[data-testid=nav-tab-files]").getAttribute("aria-pressed") === "true",
+    );
+    checkLayout(await audit(page), "portrait live, Files tree after returning from viewer at 320 px");
+    const returnedTreeNavRect = await page.locator("[data-testid=workspace-bottom-nav]").boundingBox();
+    expect(
+      "320 px Files tree after return: bottom navigation stays within viewport",
+      returnedTreeNavRect !== null && returnedTreeNavRect.y >= 0 && returnedTreeNavRect.y + returnedTreeNavRect.height <= 700,
+      returnedTreeNavRect === null ? "navigation has no rendered rectangle" : `bottom=${String(returnedTreeNavRect.y + returnedTreeNavRect.height)}`,
     );
     // Send a real browser touch sequence through Chromium's input pipeline. Holding
     // touchStart past the UI's 550 ms threshold exercises hit-testing and pointer synthesis.
@@ -578,9 +628,19 @@ try {
       });
       await page.waitForTimeout(600); // implementation's long-press threshold is 550 ms
       const contextMenu = page.locator("[data-testid=file-context-menu]");
-      const contextMenuOpened = await contextMenu.isVisible();
-      expect("portrait: touch long-press opens file context menu", contextMenuOpened);
-      if (!contextMenuOpened) throw new Error("Touch long-press did not open the file context menu");
+      let contextMenuOpened = false;
+      try {
+        await contextMenu.waitFor({ state: "visible", timeout: 2_000 });
+        contextMenuOpened = true;
+      } catch {
+        // The named check below records why the context action failed.
+      }
+      expect(
+        "portrait: touch long-press opens file context menu",
+        contextMenuOpened,
+        contextMenuOpened ? "" : "file context menu did not appear within 2 s after long-press",
+      );
+      if (!contextMenuOpened) throw new Error("File context menu did not appear after long-press");
       await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       const downloadAction = contextMenu.getByRole("menuitem", { name: "Download", exact: true });
       const hasDownload = await downloadAction.isVisible();
@@ -594,10 +654,54 @@ try {
         downloadedFile.suggestedFilename().length > 0,
         downloadedFile.suggestedFilename(),
       );
+      const directoryCount = await page.locator("[data-testid=file-tree-dir]").count();
+      expect(
+        "portrait: Files tree contains a directory for long-press action coverage",
+        directoryCount > 0,
+        `${String(directoryCount)} directory row(s)`,
+      );
+      if (directoryCount === 0) throw new Error("Files stage produced no directory row; directory long-press action cannot be tested");
+      const directory = page.locator("[data-testid=file-tree-dir]").first();
+      await directory.waitFor({ state: "visible", timeout: 10_000 });
+      const directoryBox = await directory.boundingBox();
+      if (directoryBox === null) throw new Error("Visible directory row has no rendered bounding box");
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: directoryBox.x + directoryBox.width / 2, y: directoryBox.y + directoryBox.height / 2, id: 8 }],
+      });
+      await page.waitForTimeout(600);
+      const directoryMenu = page.locator("[data-testid=file-context-menu]");
+      let directoryMenuOpened = false;
+      try {
+        await directoryMenu.waitFor({ state: "visible", timeout: 2_000 });
+        directoryMenuOpened = true;
+      } catch {
+        // The named check below records why the context action failed.
+      }
+      expect(
+        "portrait: touch long-press opens directory context menu",
+        directoryMenuOpened,
+        directoryMenuOpened ? "" : "directory context menu did not appear within 2 s after long-press",
+      );
+      if (!directoryMenuOpened) throw new Error("Directory context menu did not appear after long-press");
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const zipAction = directoryMenu.getByRole("menuitem", { name: "Download ZIP", exact: true });
+      const hasZipAction = await zipAction.isVisible();
+      expect("portrait: directory context menu exposes Download ZIP", hasZipAction);
+      if (!hasZipAction) throw new Error("Directory context menu did not expose Download ZIP");
+      const zipDownload = page.waitForEvent("download", { timeout: 10_000 });
+      await zipAction.click();
+      const downloadedZip = await zipDownload;
+      expect(
+        "portrait: directory Download ZIP action starts a download",
+        downloadedZip.suggestedFilename().endsWith(".zip"),
+        downloadedZip.suggestedFilename(),
+      );
     } finally {
       await touch.detach();
     }
   }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("[data-testid=nav-tab-agent]").click();
 
   // The transcript is content now; this is the layout that matters.

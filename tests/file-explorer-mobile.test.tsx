@@ -139,7 +139,9 @@ describe("mobile file explorer", () => {
     const pointerDown = new Event("pointerdown", { bubbles: true });
     Object.defineProperty(pointerDown, "pointerType", { value: "touch" });
     act(() => directory.dispatchEvent(pointerDown));
-    act(() => vi.advanceTimersByTime(600));
+    act(() => vi.advanceTimersByTime(549));
+    expect(container!.querySelector('[aria-label="Delete selected"]')).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
     const deleteButton = container!.querySelector<HTMLButtonElement>('[aria-label="Delete selected"]');
     expect(deleteButton).not.toBeNull();
     expect(deleteButton!.className).toContain("min-h-11");
@@ -158,6 +160,8 @@ describe("mobile file explorer", () => {
     act(() => vi.advanceTimersByTime(600));
     expect(container!.querySelector('[data-testid="file-context-menu"]')).not.toBeNull();
     expect(onSelect).toHaveBeenCalledWith("src/App.tsx");
+    act(() => file.click());
+    expect(onSelect).toHaveBeenCalledOnce();
     act(() => container!.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click());
     expect(onDuplicate).toHaveBeenCalledWith("src/App.tsx");
     vi.useRealTimers();
@@ -176,6 +180,35 @@ describe("mobile file explorer", () => {
     act(() => vi.advanceTimersByTime(600));
     expect(onSelect).toHaveBeenCalledOnce();
     expect(onSelect).toHaveBeenCalledWith("src/App.tsx");
+    expect(container!.querySelector('[data-testid="file-context-menu"]')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("keeps a short touch on a directory as expand/collapse, not a context action", () => {
+    vi.useFakeTimers();
+    mount(<FileExplorer tree={tree} changedPaths={new Set()} selectedPath={null} onSelect={vi.fn()} onDelete={vi.fn()} viewer={null} />);
+    const directory = container!.querySelector<HTMLButtonElement>('[data-testid="file-tree-dir"][data-path="src"]')!;
+    expect(directory.getAttribute("aria-expanded")).toBe("true");
+    const pointerDown = new Event("pointerdown", { bubbles: true });
+    Object.defineProperty(pointerDown, "pointerType", { value: "touch" });
+    act(() => directory.dispatchEvent(pointerDown));
+    act(() => directory.dispatchEvent(new Event("pointerup", { bubbles: true })));
+    act(() => directory.click());
+    act(() => vi.advanceTimersByTime(600));
+    expect(container!.querySelector('[data-path="src"][aria-expanded="false"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="file-context-menu"]')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("cancels a touch long-press when the pointer moves away", () => {
+    vi.useFakeTimers();
+    mount(<FileExplorer tree={tree} changedPaths={new Set()} selectedPath={null} onSelect={vi.fn()} onDelete={vi.fn()} viewer={null} />);
+    const file = container!.querySelector<HTMLButtonElement>('[data-testid="file-tree-file"][data-path="src/App.tsx"]')!;
+    const pointerDown = new Event("pointerdown", { bubbles: true });
+    Object.defineProperty(pointerDown, "pointerType", { value: "touch" });
+    act(() => file.dispatchEvent(pointerDown));
+    act(() => file.dispatchEvent(new Event("pointermove", { bubbles: true })));
+    act(() => vi.advanceTimersByTime(600));
     expect(container!.querySelector('[data-testid="file-context-menu"]')).toBeNull();
     vi.useRealTimers();
   });

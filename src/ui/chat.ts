@@ -50,6 +50,8 @@ export interface ChatToolEntry {
   name: string;
   label: string;
   summary: string;
+  /** Exact model-provided argument JSON, retained for the expandable call history. */
+  argumentsJson?: string;
   parallel: boolean;
   status: ChatToolStatus;
   error: string | null;
@@ -241,6 +243,7 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
         name: event.call.name,
         label,
         summary,
+        argumentsJson: event.call.arguments,
         parallel: event.parallel,
         status: "running",
         error: null,

@@ -23,7 +23,7 @@
  * heading list works as the page's own table of contents.
  */
 
-import { Activity, Check, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal } from "lucide-react";
+import { Activity, Check, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
@@ -173,34 +173,45 @@ export function SettingsPage({
               ) : null}
             </div>
             {toolOptions.length > 0 && onToolsChange !== undefined ? (
-              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="Available harness tools">
-                {toolOptions.map((tool) => {
-                  const enabled = selectedTools.includes(tool.name);
-                  const ToolIcon = /read|search|list/i.test(tool.name) ? Search : /write|edit|file/i.test(tool.name) ? File : Terminal;
-                  const inputId = `settings-tool-${tool.name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-                  return (
-                    <li key={tool.name}>
-                      <label htmlFor={inputId} title={tool.description} className={cn(
-                        "flex min-h-[76px] cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/40 focus-within:ring-[3px] focus-within:ring-ring/50",
-                        enabled ? "border-primary/40 bg-primary/[0.04]" : "border-border bg-background/40",
-                      )}>
-                        <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
-                          <ToolIcon aria-hidden="true" className="size-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span>
-                          <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] leading-snug sm:line-clamp-2">{tool.description}</span>
-                        </span>
-                        <span aria-hidden="true" className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", enabled ? "bg-primary text-primary-foreground" : "border border-border text-transparent")}>
-                          {enabled ? <Check className="size-3.5" /> : null}
-                        </span>
-                        <input id={inputId} type="checkbox" checked={enabled} aria-label={`${tool.name}: ${tool.description}`} className="sr-only" onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : <p className="text-muted-foreground rounded-lg border border-dashed border-border px-3 py-4 text-xs">Tools are available when a project session is ready.</p>}
+              <div className="space-y-4" aria-label="Available harness tools">
+                {groupTools(toolOptions).map(({ category, tools }) => (
+                  <section key={category} data-testid={`settings-tool-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} aria-label={`${category} tools`}>
+                    <h4 className="text-muted-foreground mb-2 flex items-center gap-2 text-[10px] font-semibold tracking-[0.12em] uppercase">
+                      <span>{category}</span><span className="h-px flex-1 bg-border" /><span className="font-normal tracking-normal normal-case">{tools.length}</span>
+                    </h4>
+                    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {tools.map((tool, index) => {
+                        const enabled = selectedTools.includes(tool.name);
+                        const ToolIcon = /read|list|stat|metadata/i.test(tool.name) ? Search : /search|grep|find/i.test(tool.name) ? Search : /write|edit|file/i.test(tool.name) ? File : /terminal|bash|command|shell/i.test(tool.name) ? Terminal : Wrench;
+                        const inputId = `settings-tool-${tool.name.replace(/[^a-zA-Z0-9_-]/g, "-")}-${index}`;
+                        return (
+                          <li key={tool.name}>
+                            <label htmlFor={inputId} title={tool.description} className={cn(
+                              "group flex min-h-[88px] cursor-pointer items-center gap-3 rounded-xl border p-3 shadow-sm transition-all hover:-translate-y-px hover:shadow-md focus-within:ring-[3px] focus-within:ring-ring/50",
+                              enabled ? "border-primary/35 bg-primary/[0.045]" : "border-border bg-background/30 hover:border-muted-foreground/30",
+                            )}>
+                              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset", enabled ? "bg-primary/10 text-primary ring-primary/15" : "bg-muted/70 text-muted-foreground ring-border")}>
+                                <ToolIcon aria-hidden="true" className="size-[18px]" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex min-w-0 items-center gap-2"><span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span><span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{enabled ? "Enabled" : "Disabled"}</span></span>
+                                <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] leading-snug sm:line-clamp-2">{tool.description}</span>
+                              </span>
+                              <span aria-hidden="true" className={cn("relative flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors", enabled ? "bg-primary" : "bg-muted-foreground/25")}>
+                                <span className={cn("flex size-5 items-center justify-center rounded-full bg-background shadow-sm transition-transform", enabled && "translate-x-4")}>
+                                  {enabled ? <Check className="size-3 text-primary" /> : null}
+                                </span>
+                              </span>
+                              <input id={inputId} type="checkbox" role="switch" checked={enabled} aria-label={`${tool.name}: ${tool.description}`} className="sr-only" onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            ) : <p data-testid="settings-tools-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs"><Wrench aria-hidden="true" className="size-4 shrink-0" /> Tools unavailable — start or connect a project session to manage harness tools.</p>}
           </div>
         </SettingsSection>
 
@@ -252,6 +263,15 @@ export function SettingsPage({
       </div>
     </div>
   );
+}
+
+function groupTools(tools: readonly { name: string; description: string }[]): { category: string; tools: typeof tools[number][] }[] {
+  const categories = new Map<string, typeof tools[number][]>();
+  for (const tool of tools) {
+    const category = /read|list|stat|metadata/i.test(tool.name) ? "Read & inspect" : /search|grep|find/i.test(tool.name) ? "Search" : /write|edit|delete|move|copy|rename|upload|download|file|directory/i.test(tool.name) ? "File operations" : /terminal|bash|command|shell/i.test(tool.name) ? "Terminal" : "Other tools";
+    categories.set(category, [...(categories.get(category) ?? []), tool]);
+  }
+  return [...categories].map(([category, grouped]) => ({ category, tools: grouped }));
 }
 
 function SettingsSection({
