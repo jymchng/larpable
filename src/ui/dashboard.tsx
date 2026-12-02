@@ -13,6 +13,7 @@ import { ToolsBackBar, ToolsMenu } from "@/ui/tools-menu";
 import { ProjectSelector } from "@/ui/project-selector";
 import type { InspectorTabKind } from "@/ui/preferences";
 import { useAppHeight } from "@/ui/use-app-height";
+import { useWorkspaceIntents } from "@/workspace/intents";
 import { cn } from "@/lib/utils";
 
 export interface DashboardProps {
@@ -182,6 +183,19 @@ export function Dashboard({
     setStage(next);
   };
 
+  // An `openFile` / `revealDirectory` intent (a file link in the chat, a Composer chip) means
+  // "show me the Explorer": on a phone that is the Files stage (PRD 06 §7.4).
+  const intents = useWorkspaceIntents();
+  const onInspectorTabRef = useRef(onInspectorTab);
+  onInspectorTabRef.current = onInspectorTab;
+  useEffect(() => {
+    if (intents === null) return undefined;
+    return intents.subscribe((intent) => {
+      if (intent.type !== "openFile" && intent.type !== "revealDirectory") return;
+      onInspectorTabRef.current?.("files");
+      setStage("files");
+    });
+  }, [intents]);
   const previousTerminalRequest = useRef(terminalRequest);
   useEffect(() => {
     if (terminalRequest === previousTerminalRequest.current) return;

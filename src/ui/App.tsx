@@ -317,6 +317,18 @@ export function App() {
     setSurface("connectors");
   }, []);
 
+  // On a wide screen "open this file" means: the inspector, on its Files tab, in the workspace.
+  // (Phones switch to the Files stage in the Dashboard.)
+  useEffect(
+    () =>
+      workspaceIntents.subscribe((intent) => {
+        if (intent.type !== "openFile" && intent.type !== "revealDirectory") return;
+        updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+        setSurface("workspace");
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- both setters are stable
+    [workspaceIntents],
+  );
   // The draft the landing page and the chat composer share (text, attachments, mode), one per
   // project and persisted (PRD 06 §5.12): a prompt typed on the landing page is already in the
   // chat's composer when the workspace opens (§12.3).

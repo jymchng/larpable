@@ -25,6 +25,8 @@ import { useConnectorUi, useOptionalConnectorService } from "@/connectors/ui/con
 import { ConversationConnectorCards } from "@/connectors/ui/conversation-cards";
 
 import { Composer } from "@/ui/composer/composer";
+import { useWorkspaceIntents } from "@/workspace/intents";
+import { useWorkspaceService } from "@/workspace/react";
 import type { ComposerBinding } from "@/ui/prompt-composer";
 import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/agent-activity";
 import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
@@ -347,6 +349,7 @@ function ToolRow({ entry, connector = null }: { entry: ChatToolEntry; connector?
             <ConnectorIcon id={connector.connectorId} name={connector.connectorName} icon={connector.icon} size="xs" />
           ) : null}
           <span className="min-w-0 flex-1 truncate" data-testid="chat-tool-label">{label}</span>
+          {connector === null && entry.status !== "running" ? <ToolFileLink entry={entry} /> : null}
           {connector !== null && entry.durationMs !== null ? (
             <span className="shrink-0 tabular-nums">{entry.durationMs} ms</span>
           ) : null}
@@ -369,6 +372,48 @@ function ToolRow({ entry, connector = null }: { entry: ChatToolEntry; connector?
         </div>
       </details>
     </li>
+  );
+}
+
+/** The fs tools whose `path` argument names a file that exists after a successful call. */
+const FILE_TOOLS: ReadonlySet<string> = new Set(["read_file", "write_file", "edit_file"]);
+
+/** The workspace-relative path a file tool touched, or null (PRD 06 §5.13: clickable references). */
+export function toolFilePath(entry: Pick<ChatToolEntry, "name" | "status" | "argumentsJson">, root: string): string | null {
+  if (!FILE_TOOLS.has(entry.name) || entry.status !== "ok" || entry.argumentsJson === undefined) return null;
+  let path: unknown;
+  try {
+    path = (JSON.parse(entry.argumentsJson) as { path?: unknown }).path;
+  } catch {
+    return null;
+  }
+  if (typeof path !== "string" || path.trim() === "") return null;
+  const prefix = `${root.replace(/\/+$/, "")}/`;
+  const relative = path.startsWith(prefix) ? path.slice(prefix.length) : path.startsWith("/") ? null : path.replace(/^\.\//, "");
+  return relative === null || relative === "" ? null : relative;
+}
+
+function ToolFileLink({ entry }: { entry: ChatToolEntry }): ReactNode {
+  const intents = useWorkspaceIntents();
+  const service = useWorkspaceService();
+  if (intents === null) return null;
+  const path = toolFilePath(entry, service?.root ?? "/workspace");
+  if (path === null) return null;
+  return (
+    <button
+      type="button"
+      data-testid="chat-tool-open-file"
+      title={`Open ${path} in the Explorer`}
+      onClick={(event) => {
+        // Inside <summary>: opening the file must not also toggle the details.
+        event.preventDefault();
+        event.stopPropagation();
+        intents.dispatch({ type: "openFile", path });
+      }}
+      className="text-foreground/80 hover:text-foreground max-w-[45%] shrink truncate rounded px-1 underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {path}
+    </button>
   );
 }
 
