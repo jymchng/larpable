@@ -291,17 +291,20 @@ export function App() {
   // The viewer's content, for the selected file. Read on selection, not cached: the
   // agent may rewrite the file between two selections.
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [viewer, setViewer] = useState<{ text: string | null; note: string | null; loading: boolean }>({
+  const [manualEditedPaths, setManualEditedPaths] = useState<ReadonlySet<string>>(() => new Set());
+  const [viewer, setViewer] = useState<{ text: string | null; note: string | null; loading: boolean; sizeBytes: number | null; imageUrl?: string | null }>({
     text: null,
     note: null,
     loading: false,
+    sizeBytes: null,
+    imageUrl: null,
   });
   const readToken = useRef(0);
 
   const openFile = useCallback(
     (path: string) => {
       setSelectedPath(path);
-      setViewer({ text: null, note: null, loading: true });
+      setViewer({ text: null, note: null, loading: true, sizeBytes: null });
       const token = readToken.current + 1;
       readToken.current = token;
       void (async () => {
@@ -313,6 +316,7 @@ export function App() {
               text: null,
               note: `This file is ${(bytes.byteLength / 1024).toFixed(0)} KB — too large for the read-only viewer. Read it in the terminal instead.`,
               loading: false,
+              sizeBytes: bytes.byteLength,
             });
             return;
           }
@@ -321,13 +325,14 @@ export function App() {
           try {
             const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
             if (readToken.current !== token) return;
-            setViewer({ text, note: looksLikeText(path) ? null : "Read as text.", loading: false });
+            setViewer({ text, note: looksLikeText(path) ? null : "Read as text.", loading: false, sizeBytes: bytes.byteLength });
           } catch {
             if (readToken.current !== token) return;
             setViewer({
               text: null,
               note: `This file is not text (${String(bytes.byteLength)} bytes). The viewer shows text files only.`,
               loading: false,
+              sizeBytes: bytes.byteLength,
             });
           }
         } catch (cause) {
@@ -336,6 +341,7 @@ export function App() {
             text: null,
             note: `The file could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
             loading: false,
+            sizeBytes: null,
           });
         }
       })();
@@ -504,9 +510,12 @@ export function App() {
             path={selectedPath}
             text={viewer.text}
             note={viewer.note}
+            sizeBytes={viewer.sizeBytes}
             loading={viewer.loading}
-            onSave={(path, expectedText, content) => files.saveText(path, expectedText, content).then(() => openFile(path))}
+            onDownload={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
+            onSave={async (path, expectedText, content) => { await files.saveText(path, expectedText, content); setManualEditedPaths((paths) => new Set([...paths, path])); openFile(path); }}
             onReload={openFile}
+            manualChange={selectedPath !== null && manualEditedPaths.has(selectedPath)}
           />
         }
       />

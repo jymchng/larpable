@@ -5,6 +5,13 @@
 
 import { ChevronRight, File, FileCode, FileJson, FolderClosed, RefreshCw, Upload, Pencil, Trash2, Copy, Move, Download, FolderPlus, FilePlus } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
+import { css } from "@codemirror/lang-css";
+import { html } from "@codemirror/lang-html";
+import { python } from "@codemirror/lang-python";
 
 import { IconButton } from "@/ui/components/icon-button";
 import { looksLikeText, type FileTreeNode } from "@/ui/files-tree";
@@ -111,15 +118,20 @@ export interface FileViewerProps {
   path: string | null;
   text: string | null;
   note: string | null;
+  sizeBytes?: number | null;
   loading?: boolean;
   onCopy?: () => void;
+  onDownload?: (path: string) => void;
   onSave?: (path: string, expectedText: string, content: string) => Promise<void>;
   onReload?: (path: string) => void;
   manualChange?: boolean;
 }
 export const FILE_VIEWER_LIMIT_BYTES = 512 * 1024;
-export function FileViewer({ path, text, note, loading = false, onSave, onReload, manualChange = false }: FileViewerProps): ReactNode {
+export function FileViewer({ path, text, note, sizeBytes = null, loading = false, onSave, onReload, onDownload, manualChange = false }: FileViewerProps): ReactNode {
   const [editing, setEditing] = useState(false);
+  const [wrap, setWrap] = useState(true);
+  const [markdownRendered, setMarkdownRendered] = useState(false);
+  const [jsonTree, setJsonTree] = useState(false);
   const [draft, setDraft] = useState("");
   const [baseText, setBaseText] = useState("");
   const [saving, setSaving] = useState(false);
@@ -147,36 +159,58 @@ export function FileViewer({ path, text, note, loading = false, onSave, onReload
   const revert = (): void => { setDraft(baseText); setSaveError(null); };
   return <div data-testid="file-viewer" className="flex min-h-[7rem] flex-col overflow-hidden rounded-lg border">
     <div className="bg-muted/50 flex items-center justify-between gap-2 border-b px-2 py-1">
-      <span className="truncate font-mono text-[11px]" title={path}>{path}</span>
+      <div className="min-w-0 flex-1"><span className="block truncate font-mono text-[11px]" title={path}>{path}</span><span className="text-muted-foreground block truncate text-[9px]">{languageForPath(path)}{sizeBytes === null ? "" : ` · ${formatBytes(sizeBytes)}`} · {path}</span></div>
       {manualChange ? <span data-testid="manual-change-badge" className="text-[10px] text-sky-700">Manual change</span> : null}
       <div className="flex shrink-0 items-center gap-2">
         {dirty ? <span data-testid="file-editor-dirty" className="text-amber-700 text-[10px]">Unsaved changes</span> : null}
         {!editing && text !== null && onSave ? <button type="button" data-testid="file-editor-enable" onClick={() => { setDraft(text); setBaseText(text); setEditing(true); }}>Enable editing</button> : null}
-        {editing ? <><button type="button" data-testid="file-editor-revert" disabled={!dirty || saving} onClick={revert}>Revert</button><button type="button" data-testid="file-editor-save" disabled={!dirty || saving} onClick={() => { void save(); }}>{saving ? "Saving…" : "Save"}</button><button type="button" onClick={() => { setDraft(baseText); setEditing(false); setSaveError(null); }}>Cancel</button></> : <CopyButton text={text} />}
+        {editing ? <><button type="button" data-testid="file-editor-revert" disabled={!dirty || saving} onClick={revert}>Revert</button><button type="button" data-testid="file-editor-save" disabled={!dirty || saving} onClick={() => { void save(); }}>{saving ? "Saving…" : "Save"}</button><button type="button" onClick={() => { setDraft(baseText); setEditing(false); setSaveError(null); }}>Cancel</button></> : <><button type="button" aria-label={wrap ? "Disable line wrapping" : "Enable line wrapping"} onClick={() => setWrap((value) => !value)}>{wrap ? "No wrap" : "Wrap"}</button>{/\.md$/i.test(path) && text !== null ? <button type="button" onClick={() => setMarkdownRendered((value) => !value)}>{markdownRendered ? "Source" : "Preview"}</button> : null}{/\.json$/i.test(path) && text !== null ? <button type="button" onClick={() => setJsonTree((value) => !value)}>{jsonTree ? "Source" : "Tree"}</button> : null}<CopyButton text={text} />{onDownload ? <button type="button" aria-label="Download file" onClick={() => onDownload(path)}>Download</button> : null}</>}
       </div>
     </div>
-    {loading ? <p className="text-muted-foreground px-2 py-2 font-mono text-[11.5px]">Reading…</p> : note !== null ? <p data-testid="file-viewer-note" className="text-muted-foreground px-2 py-2 text-[11.5px]">{note}</p> : editing ? <div className="relative min-h-[10rem] flex-1">
-      <pre aria-hidden="true" className="pointer-events-none absolute inset-0 m-0 overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-[11px] leading-relaxed"><code>{highlightSource(draft)}</code></pre>
-      <textarea aria-label={`Edit ${path}`} data-testid="file-editor-input" spellCheck={false} value={draft} onChange={(event) => { setDraft(event.currentTarget.value); setSaveError(null); }} className="relative min-h-[10rem] w-full resize-y overflow-auto bg-transparent p-2 font-mono text-[11px] leading-relaxed text-transparent caret-foreground selection:bg-primary/25 focus-visible:outline-none" />
-      <p className="text-muted-foreground border-t px-2 py-1 text-[10px]">Basic editor · syntax colors are approximate; manual editing is explicitly enabled.</p>
+    {loading ? <p className="text-muted-foreground px-2 py-2 font-mono text-[11.5px]">Reading…</p> : note !== null ? <p data-testid="file-viewer-note" className="text-muted-foreground px-2 py-2 text-[11.5px]">{note}</p> : editing ? <div className="min-h-[10rem] flex-1" data-testid="file-editor">
+      <CodeMirror
+        aria-label={`Edit ${path}`}
+        value={draft}
+        height="10rem"
+        extensions={[javascript()]}
+        basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: true }}
+        onChange={(value) => { setDraft(value); setSaveError(null); }}
+        className="text-[11px]"
+      />
+      <p className="text-muted-foreground border-t px-2 py-1 text-[10px]">CodeMirror editor · manual editing is explicitly enabled.</p>
       {saveError ? <div role="alert" data-testid="file-editor-conflict" className="border-t bg-destructive/10 px-2 py-2 text-[11px]">{saveError}{onReload ? <button type="button" className="ml-2 underline" onClick={() => onReload(path)}>Reload latest</button> : null}</div> : null}
-    </div> : <pre className="bg-muted/30 max-h-56 overflow-auto p-2 font-mono text-[11px] leading-relaxed"><code>{text ?? ""}</code></pre>}
+    </div> : markdownRendered && text !== null ? <MarkdownPreview source={text} /> : jsonTree && text !== null ? <JsonTree source={text} /> : <CodeMirror value={text ?? ""} readOnly editable={false} height="14rem" extensions={languageExtensions(path)} basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: false }} className={cn("text-[11px]", wrap ? "[&_.cm-content]:whitespace-pre-wrap" : "[&_.cm-content]:whitespace-pre")} />}
   </div>;
 }
-function highlightSource(source: string): ReactNode {
-  const token = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:const|let|var|function|return|if|else|class|export|import|from|async|await|true|false|null|undefined)\b|\b\d+(?:\.\d+)?\b)/g;
-  const pieces: ReactNode[] = [];
-  let last = 0;
-  for (const match of source.matchAll(token)) {
-    const index = match.index ?? 0;
-    if (index > last) pieces.push(source.slice(last, index));
-    const value = match[0];
-    const color = value.startsWith("//") || value.startsWith("/*") ? "text-emerald-700" : /^["'`]/.test(value) ? "text-amber-700" : /^\d/.test(value) ? "text-violet-700" : "text-sky-700";
-    pieces.push(<span key={index} className={color}>{value}</span>);
-    last = index + value.length;
-  }
-  if (last < source.length) pieces.push(source.slice(last));
-  return pieces;
+function languageForPath(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase();
+  return ({ ts: "TypeScript", tsx: "TypeScript JSX", js: "JavaScript", jsx: "JavaScript JSX", json: "JSON", md: "Markdown", css: "CSS", html: "HTML", py: "Python" } as Record<string, string>)[ext ?? ""] ?? "Plain text";
+}
+function languageExtensions(path: string) {
+  const ext = path.split(".").pop()?.toLowerCase();
+  if (ext === "json") return [json()];
+  if (ext === "md" || ext === "markdown") return [markdown()];
+  if (ext === "css") return [css()];
+  if (ext === "html" || ext === "htm") return [html()];
+  if (ext === "py") return [python()];
+  if (["js", "jsx", "ts", "tsx", "mjs", "cjs"].includes(ext ?? "")) return [javascript({ typescript: ["ts", "tsx"].includes(ext ?? ""), jsx: ["jsx", "tsx"].includes(ext ?? "") })];
+  return [];
+}
+function formatBytes(bytes: number): string { return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`; }
+function MarkdownPreview({ source }: { source: string }): ReactNode {
+  return <article data-testid="markdown-preview" className="max-h-56 overflow-auto p-3 text-[12px] leading-relaxed">{source.split(/\n\s*\n/).map((block, index) => {
+    const heading = /^(#{1,6})\s+(.+)$/.exec(block);
+    if (heading) { const Tag = `h${heading[1]!.length}` as "h1"; return <Tag key={index} className="my-2 font-semibold">{heading[2]}</Tag>; }
+    return <p key={index} className="my-2 whitespace-pre-wrap">{block.replace(/^[-*] /gm, "• ")}</p>;
+  })}</article>;
+}
+function JsonTree({ source }: { source: string }): ReactNode {
+  try { return <pre data-testid="json-tree" className="max-h-56 overflow-auto p-2 font-mono text-[11px]">{renderJson(JSON.parse(source), "root")}</pre>; }
+  catch { return <p role="alert" className="p-2 text-[11px]">Invalid JSON; switch to Source to inspect it.</p>; }
+}
+function renderJson(value: unknown, key: string): ReactNode {
+  if (value !== null && typeof value === "object") return <details key={key} open><summary>{key} {Array.isArray(value) ? `[${value.length}]` : `{${Object.keys(value).length}}`}</summary><div className="pl-4">{Object.entries(value).map(([k, v]) => renderJson(v, k))}</div></details>;
+  return <div key={key}><strong>{key}: </strong>{JSON.stringify(value)}</div>;
 }
 function CopyButton({ text }: { text: string | null }): ReactNode {
   const [copied, setCopied] = useState(false);

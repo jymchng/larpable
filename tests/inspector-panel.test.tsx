@@ -168,6 +168,13 @@ describe("FileExplorer", () => {
       "not text",
     );
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).toContain("const x = 1");
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} sizeBytes={12} />)).toContain("TypeScript");
+    const md = renderToStaticMarkup(<FileViewer path="README.md" text="# Hello" note={null} />);
+    expect(md).toContain("Preview");
+    const json = renderToStaticMarkup(<FileViewer path="data.json" text="{&quot;x&quot;:1}" note={null} />);
+    expect(json).toContain("Tree");
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).not.toContain("Enable editing");
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} onSave={async () => undefined} />)).toContain("Enable editing");
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text={null} note={null} loading />)).toContain("Reading");
   });
 });

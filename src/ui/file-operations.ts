@@ -174,6 +174,12 @@ export async function uploadWorkspaceFiles(fs: WorkspaceFileSystem, directory: s
   }
 }
 
+export async function saveWorkspaceText(fs: WorkspaceFileSystem, path: string, expectedText: string, content: string): Promise<void> {
+  const current = new TextDecoder("utf-8", { fatal: true }).decode(await fs.readFile(path));
+  if (current !== expectedText) throw new Error("This file changed outside the editor. Your draft is preserved; reload before saving.");
+  await fs.writeFile(path, new TextEncoder().encode(content));
+}
+
 export async function readWorkspaceDirectory(fs: WorkspaceFileSystem, path: string): Promise<{ path: string; bytes: Uint8Array }[]> {
   const root = normalizeWorkspacePath(path);
   const result: { path: string; bytes: Uint8Array }[] = [];

@@ -24,7 +24,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExecutionEnvironment } from "@/env/execution";
 import { joinGuestPath, relativeToWorkspace } from "@/env/paths";
 import { buildFileTree, FILE_EXPLORER_IGNORED, FILE_TREE_MAX_NODES, type FlatEntry, type FileTreeNode } from "@/ui/files-tree";
-import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, renameWorkspacePath, uploadWorkspaceFiles, readWorkspaceDirectory, type WorkspaceFileSystem } from "@/ui/file-operations";
+import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, renameWorkspacePath, uploadWorkspaceFiles, readWorkspaceDirectory, saveWorkspaceText, type WorkspaceFileSystem } from "@/ui/file-operations";
 
 /** One observed change between two listings, newest first in the control's list. */
 export interface FileChange {
@@ -253,11 +253,7 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
     copyPath: (source, destination) => runOperation((fs) => copyWorkspacePath(fs, source, destination)),
     movePath: (source, destination) => runOperation((fs) => moveWorkspacePath(fs, source, destination)),
     uploadFiles: (directory, upload) => runOperation((fs) => uploadWorkspaceFiles(fs, directory, upload)),
-    saveText: (path, expectedText, content) => runOperation(async (fs) => {
-      const current = new TextDecoder("utf-8", { fatal: true }).decode(await fs.readFile(path));
-      if (current !== expectedText) throw new Error("This file changed outside the editor. Your draft is preserved; reload before saving.");
-      await fs.writeFile(path, new TextEncoder().encode(content));
-    }),
+    saveText: (path, expectedText, content) => runOperation((fs) => saveWorkspaceText(fs, path, expectedText, content)),
     readDirectory: (path) => readWorkspaceDirectory(operationFs(), path),
   };
 }

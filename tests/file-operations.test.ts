@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, normalizeWorkspacePath, readWorkspaceDirectory, renameWorkspacePath, uploadWorkspaceFiles } from "@/ui/file-operations";
+import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, normalizeWorkspacePath, readWorkspaceDirectory, renameWorkspacePath, uploadWorkspaceFiles, saveWorkspaceText } from "@/ui/file-operations";
 
 class MemoryFs {
   files = new Map<string, Uint8Array>();
@@ -52,6 +52,14 @@ describe("workspace file operations", () => {
     const fs = new MemoryFs();
     await uploadWorkspaceFiles(fs, "uploads", [{ path: "nested/data.bin", bytes: new Uint8Array([0, 255]) }]);
     expect([...await fs.readFile("uploads/nested/data.bin")]).toEqual([0, 255]);
+  });
+  it("saves manual edits only when the loaded version is still current", async () => {
+    const fs = new MemoryFs();
+    await createWorkspaceFile(fs, "src/a.ts", "const a = 1;");
+    await expect(saveWorkspaceText(fs, "src/a.ts", "const a = 1;", "const a = 2;")).resolves.toBeUndefined();
+    expect(new TextDecoder().decode(await fs.readFile("src/a.ts"))).toBe("const a = 2;");
+    await expect(saveWorkspaceText(fs, "src/a.ts", "const a = 1;", "const a = 3;")).rejects.toThrow("changed outside the editor");
+    expect(new TextDecoder().decode(await fs.readFile("src/a.ts"))).toBe("const a = 2;");
   });
   it("refuses overwrite collisions", async () => {
     const fs = new MemoryFs();
