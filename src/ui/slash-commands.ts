@@ -1,4 +1,11 @@
-/** Standalone slash-command catalog, matching, and dispatch helpers (no UI dependencies). */
+/**
+ * LEGACY. The old slash-command catalog, kept only so App's `onSlashCommand(command: SlashCommand)`
+ * keeps compiling until it is rewired to the Composer's host capabilities. The Composer no longer
+ * reads this list: its menu comes from the registry in `src/composer/commands.ts` (PRD 06 §5.7),
+ * which advertises only commands with a working implementation. ChatPanel's text-only path maps
+ * registry actions onto these ids (`legacyHost`). Delete this file and its test once App no longer
+ * imports `SlashCommand`.
+ */
 
 export type SlashCommandId =
   | "clear" | "stop" | "help" | "new" | "model" | "tools" | "status" | "settings"

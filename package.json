@@ -11,6 +11,9 @@
   "scripts": {
     "dev": "vite",
     "acceptance:connectors": "bun scripts/connectors-acceptance.ts",
+    "acceptance:workspace": "bun scripts/workspace-acceptance.ts",
+    "acceptance:ports": "bun scripts/ports-acceptance.ts",
+    "acceptance:hmr": "bun scripts/hmr-acceptance.ts",
     "prebuild": "bun run fetch:distros",
     "build": "vite build",
     "preview": "vite preview",

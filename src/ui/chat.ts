@@ -32,6 +32,10 @@ export interface ChatUserEntry {
   kind: "user";
   id: string;
   text: string;
+  /** What the user attached (PRD 06 §5.4), shown as chips under the message. References only. */
+  attachments?: readonly { name: string; path?: string; kind: "workspace-file" | "workspace-directory" | "local-file" }[];
+  /** Set for Plan / Ask turns, so the transcript says which mode a message ran in. */
+  mode?: "plan" | "ask";
 }
 
 export interface ChatAssistantEntry {
@@ -191,12 +195,20 @@ function toolCompleted(entries: readonly ChatEntry[]): number {
  * Start a turn: the user's words go into the transcript before any work begins, so the pane
  * never shows an agent "thinking" about a prompt the user cannot see.
  */
-export function beginTurn(state: ChatState, text: string, id: string): ChatState {
-  return {
-    ...state,
-    running: true,
-    entries: [...state.entries, { kind: "user", id, text }],
+export function beginTurn(
+  state: ChatState,
+  text: string,
+  id: string,
+  meta: Pick<ChatUserEntry, "attachments" | "mode"> = {},
+): ChatState {
+  const entry: ChatUserEntry = {
+    kind: "user",
+    id,
+    text,
+    ...(meta.attachments !== undefined && meta.attachments.length > 0 ? { attachments: meta.attachments } : {}),
+    ...(meta.mode === undefined ? {} : { mode: meta.mode }),
   };
+  return { ...state, running: true, entries: [...state.entries, entry] };
 }
 
 /**

@@ -90,21 +90,49 @@ export interface WorkspaceBottomNavProps {
    * the preview stage: a dot on the item you are already looking at says nothing.
    */
   previewReady?: boolean;
+  /**
+   * A short viewport (a landscape phone): the items lay their icon and word side by side in
+   * one 44 px row instead of stacking them, which gives the panes ~12 px back.
+   */
+  compact?: boolean;
+  /**
+   * Put the bar away — the dashboard sets this while the phone keyboard is up, because every
+   * row of chrome is then a row the field being typed in cannot use.
+   * Still mounted (`hidden`), so the bar's state and focus order survive.
+   */
+  concealed?: boolean;
+}
+
+/**
+ * Which bar item a stage lights up. The terminal is not one of the four — it is reached
+ * through Tools — so on the terminal stage the Tools item is the one that says "you are here".
+ */
+export function navItemForStage(stage: PaneStage): PaneStage {
+  return stage === "terminal" ? "tools" : stage;
 }
 
 export function WorkspaceBottomNav({
   stage,
   onChange,
   previewReady = false,
+  compact = false,
+  concealed = false,
 }: WorkspaceBottomNavProps): ReactNode {
+  const current = navItemForStage(stage);
   return (
     <nav
       data-testid="workspace-bottom-nav"
+      data-compact={compact ? "true" : "false"}
+      data-concealed={concealed ? "true" : "false"}
       aria-label="Workspace sections"
-      className="bg-background/95 flex items-stretch gap-0 border-t pt-0.5 pb-[max(0.25rem,var(--safe-bottom))] lg:hidden"
+      className={cn(
+        "bg-background/95 flex shrink-0 items-stretch gap-0 border-t lg:hidden",
+        compact ? "pt-0 pb-[var(--safe-bottom)]" : "pt-0.5 pb-[max(0.25rem,var(--safe-bottom))]",
+        concealed && "hidden",
+      )}
     >
         {WORKSPACE_NAV_STAGES.map((item) => {
-          const selected = item === stage;
+          const selected = item === current;
           const Icon = STAGE_ICON[item];
           return (
             <button
@@ -117,7 +145,8 @@ export function WorkspaceBottomNav({
               aria-label={STAGE_HINT[item]}
               onClick={() => onChange(item)}
               className={cn(
-                "relative flex min-h-[3rem] flex-1 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1 transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                "relative flex flex-1 items-center justify-center rounded-md px-1 transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                compact ? "min-h-11 flex-row gap-1.5 py-0" : "min-h-[3rem] flex-col gap-0.5 py-1",
                 selected ? "text-primary" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
               )}
             >
@@ -131,7 +160,7 @@ export function WorkspaceBottomNav({
                 )}
               />
               <Icon aria-hidden="true" className="size-[1.15rem]" />
-              <span className="text-[10.5px] font-medium leading-none tracking-[0.01em]">
+              <span className="text-[12px] font-medium leading-none tracking-[0.01em]">
                 {STAGE_LABEL[item]}
               </span>
               {item === "preview" && previewReady && !selected ? (

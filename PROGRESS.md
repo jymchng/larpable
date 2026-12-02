@@ -28,14 +28,89 @@ MCP server the user adds and connects (no auth, API key, or MCP OAuth with a pub
 - Known: 24 UI tests (surface, debug-popover, first-run-readiness, landing TemplateGallery,
   status-dot, dashboard-regions, workspace-sheet) already failed on the previous HEAD and still do.
 
-## In progress: PRD 06 — Composer & Workspace Explorer
+## In progress: PRD 06 — Composer & Workspace Explorer (checkpoint 2026-12-02)
 
-Contracts written: `src/workspace/types.ts` (WorkspaceService, events with origin, versions,
-search), `src/workspace/intents.ts` (Explorer ↔ Composer bus), `src/composer/types.ts` (draft,
-attachments, modes, queue, commands, context resolution), `tests/workspace/memory-service.ts`.
-Workers: workspace service, Explorer/editor, Composer. Lead: agent modes (read-only tool set for
-Plan/Ask), message queue in the chat controller, App wiring, file references in tool activity,
-browser acceptance.
+Done and wired into the app:
+- **Workspace service** (`src/workspace/`): one typed API over the guest FS via the
+  ExecutionEnvironment (stat/mv/cp/rm/find/rg through argv guest commands, with fallbacks);
+  path confinement; SHA-256 versions and `CONFLICT` on stale saves; events with origin
+  `ui`/`agent`/`observed`; `find`-based reconciliation every 5 s (`useReconciliation`); bounded
+  search (rg → grep → scan). 157 tests, ~98% line coverage.
+- **Explorer** (`src/ui/explorer/`, `<WorkspaceExplorer>`): tree, tabs, CodeMirror editor,
+  conflict Compare/Reload/Overwrite, previews, search, change log, upload/ZIP, context menu,
+  mobile list/editor stages, Ask-AI/attach intents. 185 tests, 96% statements. Replaces the old
+  FileExplorer/FileViewer in the inspector's Files tab; inspector bodies now stay mounted so
+  switching tabs keeps unsaved edits; inspector column widened to clamp(19rem,36vw,46rem).
+- **Composer** (`src/composer/`, `src/ui/composer/`): one component on landing and in chat;
+  attachments, @mentions, registered commands (only working ones listed), modes, history,
+  per-project persisted draft (no local bytes stored). 194 tests, ~98–100% lines.
+- **Lead**: Plan/Ask modes really restrict the agent to read-only tools (and the prompt lists
+  only those); FIFO message queue in the chat controller (edit/move/remove/clear; Stop pauses);
+  attachments resolved at turn start with a visible notice when limited; agent fs tool events
+  attributed via `noteAgentChange`, reconcile after each turn; App wiring (service, intents,
+  draft store, host capabilities). 56 new tests (agent-modes, chat-queue,
+  use-agent-chat-composer). Old catalogue tests in chat-panel-interaction rewritten.
+
+Verification: targeted suites green; scoped tsc clean; full-suite result recorded in the commit
+message. Pre-existing failures unchanged (first-run-readiness, TemplateGallery,
+dashboard-regions, workspace-sheet, surface).
+
+Also done: clickable file links in tool activity (`openFile` intent); `docs/workspace.md`.
+
+### Mobile-friendliness pass (user request, 2026-12-02) — done
+
+Audit with Playwright at 375x667, 390x844, 360x740, 844x390 (pre-boot and booted), then fixes:
+- Every phone stage fills exactly the screen (opening a file no longer grows the page to 1557 px
+  with the nav over the code); one header bar in the workspace; bottom nav hides while the soft
+  keyboard is up, compact in landscape; transcript stays pinned to the newest message.
+- No duplicate Files/Changes tab bar; toasts sit below the measured header (`--top-chrome`).
+- Touch palette button; Home/Connectors/palette in the drawer; Terminal lights Tools.
+- All text inputs 16px on phones/coarse pointers (no iOS zoom); shared Button/Input and the
+  audited controls have 44 px hit areas; ≥12px meaningful text; Settings one column; preview
+  frame switch hidden on phones; slash descriptions wrap.
+- Explorer re-lists folders that failed during boot once reconciliation succeeds.
+Desktop (≥1024 px) unchanged apart from slash-row wrapping and hint wording. Evidence:
+scratchpad `mobile-audit/after-layout`, `after-sizing`. Full suite: 2596 passed, same 24
+pre-existing failures.
+
+Remaining phone nits: Settings → Diagnostics summaries 38 px and 10–11.5 px status text; 11 px
+sheet titles (`text-role-meta`); toasts can cover the top of the preview bar.
+
+PRD 06 browser acceptance: `bun run acceptance:workspace` (scripts/workspace-acceptance.ts) —
+66/66 steps pass at desktop 1280x800, tablet 820x1180 and phone 390x844 (evidence in
+docs/evidence/workspace/). Its first run found 3 bugs, now fixed: Mode/Attach popovers clipped by
+the composer toolbar; /files and Ask-AI not switching the phone/tablet stage; user bubble not
+showing attachments/mode. Also: write_file reports `created`, so new agent files log as created.
+
+## In progress: PRD 07 — Browser & port forwarding
+
+**Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
+guest.** `bun run acceptance:ports` — 12/12 steps at desktop 1280x800 and phone 390x844
+(evidence docs/evidence/ports/): server started from the composer shell appears in the Ports
+panel as ready/HTTP ~1 s later; page, root-absolute `/app.js`, `fetch` POST with query all reach
+the guest; fragment stays browser-side; `localhost:3999` → "Unable to connect"; external URLs are
+never routed into the guest; stopping the server → unavailable → gone.
+
+Pieces: Unkernel SDK `connect(port)` adapter (`guestConnect`), HTTP/1.1 gateway over guest
+sockets with streamed responses through the preview service worker (`port-<n>` route), port
+discovery (/proc/net/tcp + ss) with an HTTP probe and lifecycle registry, gateway access limited
+to discovered ports, Ports panel (preview device row; Tools → Ports on phones), in-pane new-port
+notice, clickable localhost links in the terminal. Unstyled pages render on a white canvas.
+Full suite: 2842 passed, same 24 pre-existing failures.
+
+**Phase 2 in progress (2026-12-03): WebSocket tunnel.** Landed: RFC 6455 frame parser/writer and
+message reader (`websocket-frames.ts`), client handshake (`websocket-handshake.ts`), guest
+WebSocket client over `connect` (`websocket.ts`), top-window bridge with per-frame/total socket
+limits and shared per-port cookie jars (`ws-bridge.ts`, wired in `install.ts`), streamed HTML
+`<head>` injection of `/preview-ws-shim.js` into guest documents (`html-inject.ts`, port route +
+service worker), shim replacing `window.WebSocket` in preview frames. Verified: `bun run test --
+tests/gateway` 430/430. Not yet run: `bun run acceptance:hmr` (scripts/hmr-acceptance.ts — WS
+echo, relative WS, SSE, Bun HMR JS/CSS at desktop + phone).
+
+Remaining Phase 2: WebSocket tunnel + HMR (injected WebSocket shim, RFC 6455 over connect),
+isolated preview origin (guest owns `/`, no shared app storage), keep-alive pooling, request
+cancellation/size caps end to end, Ports panel stop/inspect/new tab, HMR + multi-workspace
+acceptance. Then agent browser tools (Phase 5). Then PRD 08, 09.
 
 ## History
 

@@ -17,14 +17,24 @@
  *
  * Reading a file goes to `readFile` at call time — a viewer that cached contents would
  * show stale code after the very next build.
+ *
+ * Mutations (create, rename, move, copy, duplicate, delete, upload, save, folder download)
+ * are not implemented here: they go through the workspace service (`src/workspace/service.ts`,
+ * the one implementation), either the one passed in `service` or one this hook creates for
+ * `environment`. Their failures are `WorkspaceError`s with a `code`. The listing below is the
+ * same bounded walk the service's reconciliation uses (`walkWorkspace`).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExecutionEnvironment } from "@/env/execution";
-import { joinGuestPath, relativeToWorkspace } from "@/env/paths";
 import { buildFileTree, FILE_EXPLORER_IGNORED, FILE_TREE_MAX_NODES, type FlatEntry, type FileTreeNode } from "@/ui/files-tree";
-import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, renameWorkspacePath, uploadWorkspaceFiles, readWorkspaceDirectory, saveWorkspaceText, type WorkspaceFileSystem } from "@/ui/file-operations";
+import { WorkspaceError } from "@/workspace/errors";
+import { normalizePath, toGuestPath } from "@/workspace/paths";
+import { walkWorkspace } from "@/workspace/reconcile";
+import { createWorkspaceService } from "@/workspace/service";
+import type { WorkspaceService } from "@/workspace/types";
+import { versionOf } from "@/workspace/version";
 
 /** One observed change between two listings, newest first in the control's list. */
 export interface FileChange {
@@ -39,6 +49,11 @@ export interface UseWorkspaceFilesOptions {
   pollMs?: number;
   /** Injectable clock for change timestamps. */
   now?: () => number;
+  /**
+   * The app's shared workspace service. Omitted: the hook creates one for `environment`.
+   * Events from it (origin `ui`/`agent`) trigger an immediate re-list.
+   */
+  service?: WorkspaceService | null;
 }
 
 export interface WorkspaceFilesControl {
@@ -70,6 +85,8 @@ export interface WorkspaceFilesControl {
   uploadFiles(directory: string, files: readonly { path: string; bytes: Uint8Array }[]): Promise<void>;
   saveText(path: string, expectedText: string, content: string): Promise<void>;
   readDirectory(path: string): Promise<{ path: string; bytes: Uint8Array }[]>;
+  /** The service the mutations go through, or null before boot. */
+  service: WorkspaceService | null;
 }
 
 /** How many observed changes the control keeps. The change explorer is a "what changed", not a log. */
@@ -81,6 +98,11 @@ export const NO_WORKSPACE_REASON =
 
 export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceFilesControl {
   const { environment, pollMs = 2_500, now = Date.now } = options;
+  const provided = options.service;
+  const service = useMemo<WorkspaceService | null>(
+    () => (provided !== undefined ? provided : environment === null ? null : createWorkspaceService(environment)),
+    [environment, provided],
+  );
   const [entries, setEntries] = useState<FlatEntry[]>([]);
   const [changes, setChanges] = useState<FileChange[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -97,36 +119,11 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
   // poll needs, but nothing renders it directly.
   const previous = useRef<Map<string, FlatEntry> | null>(null);
 
+  // A subdirectory that will not open is skipped and reported; the workspace root failing is
+  // thrown, so the caller hears it rather than silently showing the last good tree.
   const walk = useCallback(async (machine: ExecutionEnvironment): Promise<{ entries: FlatEntry[]; errors: string[] }> => {
-    const root = machine.workspacePath;
-    const ignore = new Set<string>(FILE_EXPLORER_IGNORED);
-    const found: FlatEntry[] = [];
-    const errors: string[] = [];
-    const queue: string[] = [root];
-    while (queue.length > 0 && found.length < FILE_TREE_MAX_NODES) {
-      const directory = queue.shift() ?? "";
-      let list;
-      try {
-        list = await machine.listFiles(directory);
-      } catch (cause) {
-        // A subdirectory that will not open is skipped, not fatal. The workspace root
-        // failing is fatal: the whole listing is gone, and the caller must hear it
-        // rather than silently showing the last good tree as if it were current.
-        if (directory === root) throw cause;
-        errors.push(`Could not list ${relativeToWorkspace(root, directory)}: ${cause instanceof Error ? cause.message : String(cause)}`);
-        continue;
-      }
-      for (const entry of list) {
-        const relative = relativeToWorkspace(root, entry.path);
-        if (relative === "") continue;
-        const segments = relative.split("/");
-        if (segments.some((segment) => ignore.has(segment))) continue;
-        found.push({ path: relative, kind: entry.kind, size: entry.size });
-        if (entry.kind === "directory") queue.push(entry.path);
-        if (found.length >= FILE_TREE_MAX_NODES) break;
-      }
-    }
-    return { entries: found, errors };
+    const result = await walkWorkspace(machine, { ignore: FILE_EXPLORER_IGNORED, maxNodes: FILE_TREE_MAX_NODES });
+    return { entries: result.entries.map(({ path, kind, size }) => ({ path, kind, size })), errors: result.errors };
   }, []);
 
   useEffect(() => {
@@ -194,49 +191,39 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
     };
   }, [environment, pollMs, tick, walk]);
 
-  const readText = useCallback(
-    async (path: string): Promise<string> => {
-      if (environment === null) throw new Error(NO_WORKSPACE_REASON);
-      const root = environment.workspacePath;
-      const guest = path === "" ? root : joinGuestPath(root, path);
-      const bytes = await environment.readFile(guest);
-      return new TextDecoder().decode(bytes);
-    },
-    [environment],
-  );
+  // Re-list as soon as the app (or the agent's tools) changed something through the service.
+  useEffect(() => {
+    if (service === null) return;
+    return service.subscribe((event) => {
+      if (event.origin !== "observed") refresh();
+    });
+  }, [service, refresh]);
 
+  // Plain reads stay direct (confined by the same path rules): they need no version and must
+  // keep working on environments that only offer `readFile`.
   const read = useCallback(
     async (path: string): Promise<Uint8Array> => {
-      if (environment === null) throw new Error(NO_WORKSPACE_REASON);
-      const root = environment.workspacePath;
-      const guest = path === "" ? root : joinGuestPath(root, path);
-      return environment.readFile(guest);
+      if (environment === null) throw new WorkspaceError("UNAVAILABLE", NO_WORKSPACE_REASON);
+      return environment.readFile(toGuestPath(environment.workspacePath, normalizePath(path)));
     },
     [environment],
   );
 
-  const operationFs = useCallback((): WorkspaceFileSystem => {
-    if (environment === null) throw new Error(NO_WORKSPACE_REASON);
-    const guest = (path: string) => path === "" ? environment.workspacePath : joinGuestPath(environment.workspacePath, path);
-    return {
-      async listFiles(path) {
-        return (await environment.listFiles(guest(path))).map((entry) => {
-          const relative = relativeToWorkspace(environment.workspacePath, entry.path);
-          if (relative === entry.path && entry.path !== environment.workspacePath) throw new Error(`Environment returned a path outside the workspace: ${entry.path}`);
-          return { path: relative, kind: entry.kind === "symlink" ? "symlink" : entry.kind };
-        });
-      },
-      readFile: (path) => environment.readFile(guest(path)),
-      writeFile: (path, bytes) => environment.writeFile(guest(path), bytes),
-      createDirectory: (path) => environment.createDirectory(guest(path)),
-      removeFile: (path) => environment.removeFile(guest(path)),
-    };
-  }, [environment]);
+  const readText = useCallback(async (path: string): Promise<string> => new TextDecoder().decode(await read(path)), [read]);
 
-  const runOperation = useCallback(async (action: (fs: WorkspaceFileSystem) => Promise<void>) => {
-    try { await action(operationFs()); }
-    finally { refresh(); }
-  }, [operationFs, refresh]);
+  const requireService = useCallback((): WorkspaceService => {
+    if (service === null) throw new WorkspaceError("UNAVAILABLE", NO_WORKSPACE_REASON);
+    return service;
+  }, [service]);
+
+  /** Run a mutation through the service, then re-list whatever happened. */
+  const run = useCallback(async <T,>(action: (workspace: WorkspaceService) => Promise<T>): Promise<T> => {
+    try {
+      return await action(requireService());
+    } finally {
+      refresh();
+    }
+  }, [requireService, refresh]);
 
   return {
     entries,
@@ -248,15 +235,19 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
     readText,
     read,
     workspaceRoot: environment?.workspacePath ?? null,
-    createFile: (path, content) => runOperation((fs) => createWorkspaceFile(fs, path, content)),
-    createDirectory: (path) => runOperation((fs) => createWorkspaceDirectory(fs, path)),
-    renamePath: async (path, newName) => { const fs = operationFs(); const renamed = await renameWorkspacePath(fs, path, newName); refresh(); return renamed; },
-    deletePath: (path) => runOperation((fs) => deleteWorkspacePath(fs, path)),
-    duplicatePath: async (path) => { const fs = operationFs(); const copy = await duplicateWorkspacePath(fs, path); refresh(); return copy; },
-    copyPath: (source, destination) => runOperation((fs) => copyWorkspacePath(fs, source, destination)),
-    movePath: (source, destination) => runOperation((fs) => moveWorkspacePath(fs, source, destination)),
-    uploadFiles: (directory, upload) => runOperation((fs) => uploadWorkspaceFiles(fs, directory, upload)),
-    saveText: (path, expectedText, content) => runOperation((fs) => saveWorkspaceText(fs, path, expectedText, content)),
-    readDirectory: (path) => readWorkspaceDirectory(operationFs(), path),
+    createFile: (path, content) => run(async (workspace) => { await workspace.createFile(path, content ?? ""); }),
+    createDirectory: (path) => run((workspace) => workspace.createDirectory(path)),
+    renamePath: (path, newName) => run((workspace) => workspace.rename(path, newName)),
+    deletePath: (path) => run((workspace) => workspace.delete(path)),
+    duplicatePath: (path) => run((workspace) => workspace.duplicate(path)),
+    copyPath: (source, destination) => run((workspace) => workspace.copy(source, destination)),
+    movePath: (source, destination) => run((workspace) => workspace.move(source, destination)),
+    uploadFiles: (directory, upload) => run(async (workspace) => { await workspace.upload(directory, upload); }),
+    // The text the editor loaded *is* its version: the service refuses with CONFLICT when the
+    // file no longer holds exactly those bytes.
+    saveText: (path, expectedText, content) =>
+      run(async (workspace) => { await workspace.write(path, content, { expectedVersion: await versionOf(expectedText) }); }),
+    readDirectory: async (path) => await requireService().readTree(path),
+    service,
   };
 }

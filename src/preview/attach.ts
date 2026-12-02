@@ -46,6 +46,7 @@ import {
 import {
   FORWARD_INSTALL_MESSAGE,
   attachPreviewForwarder,
+  type ForwardedRequestExtras,
   type MessageContainer,
 } from "./forwarder";
 import { previewBasePath } from "./routing";
@@ -86,8 +87,8 @@ export interface GuestAttach {
   status: number;
   /** One sentence about how the bytes arrive, for the pane's own tooltip. */
   note: string;
-  /** Forward one path to the user's server. */
-  serve(path: string, method?: string): Promise<AppPreviewResponse>;
+  /** Forward one path to the user's server (with the browser's headers and body, when known). */
+  serve(path: string, method?: string, request?: ForwardedRequestExtras): Promise<AppPreviewResponse>;
   /** Stop answering. Idempotent. */
   stop(): Promise<void>;
   /** How many requests were answered — the acceptance run reads this instead of guessing. */
@@ -195,9 +196,13 @@ export async function attachGuestServer(
 
   const messages = options.messages ?? messagesOf(container);
 
-  const serve = (path: string, method?: string): Promise<AppPreviewResponse> =>
+  const serve = (path: string, method?: string, request?: ForwardedRequestExtras): Promise<AppPreviewResponse> =>
     serveAppRequest(
-      { path, ...(method !== undefined ? { method } : {}) },
+      {
+        path,
+        ...(method !== undefined ? { method } : {}),
+        ...(request !== undefined ? { headers: request.headers, body: request.body } : {}),
+      },
       { transport, port: options.port, buildId: options.buildId },
     );
 

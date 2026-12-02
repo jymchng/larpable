@@ -32,6 +32,7 @@ import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
 import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { cn } from "@/lib/utils";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
 import { SystemStatusPage, type SystemStatusProps } from "@/ui/system-status";
 
 export interface SettingsPageProps {
@@ -86,9 +87,12 @@ export function SettingsPage({
       className={cn("min-h-0 flex-1 overflow-y-auto", className)}
       aria-label="Settings"
     >
-      <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8">
-        <h1 className="d-display text-foreground mb-1 text-[1.55rem]">Settings</h1>
-        <p className="text-muted-foreground mb-6 text-[12.5px]">
+      {/* Below `lg` the page lives in the settings sheet, whose own header already says
+          "Settings": the display heading stays for assistive technology but is not painted a
+          second time, and the sheet's padding is the page's (no extra inset or top gap). */}
+      <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8 max-lg:px-1 max-lg:pb-6 max-lg:pt-1">
+        <h1 className="d-display text-foreground mb-1 text-[1.55rem] max-lg:sr-only">Settings</h1>
+        <p className="text-muted-foreground mb-6 text-[12.5px] max-lg:mb-4">
           Preferences are kept in this browser. Nothing here is sent anywhere except where a
           section says so in its own words.
         </p>
@@ -102,7 +106,7 @@ export function SettingsPage({
         >
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-24 text-[11.5px]">Theme</span>
+              <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Theme</span>
               {(["dark", "light"] as const).map((candidate) => (
                 <button
                   key={candidate}
@@ -111,6 +115,7 @@ export function SettingsPage({
                   aria-pressed={theme === candidate}
                   onClick={() => onThemeChange(candidate)}
                   className={cn(
+                    TOUCH_TARGET_BLOCK,
                     "min-h-8 rounded-md border px-3 text-[12px] font-medium capitalize outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     theme === candidate
                       ? "border-primary bg-primary/10 text-foreground"
@@ -123,7 +128,7 @@ export function SettingsPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground w-24 text-[11.5px]">Layout</span>
+              <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Layout</span>
               {WORKSPACE_PRESETS.map((candidate) => (
                 <button
                   key={candidate.kind}
@@ -133,6 +138,7 @@ export function SettingsPage({
                   title={candidate.description}
                   onClick={() => onPresetChange(candidate.kind)}
                   className={cn(
+                    TOUCH_TARGET_BLOCK,
                     "min-h-8 rounded-md border px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     preset === candidate.kind
                       ? "border-primary bg-primary/10 text-foreground"
@@ -143,7 +149,7 @@ export function SettingsPage({
                 </button>
               ))}
             </div>
-            <p className="text-muted-foreground text-[11.5px]">
+            <p className="text-muted-foreground text-[11.5px] max-lg:text-xs">
               The layout applies to the workspace: {presetLabel(preset)} —{" "}
               {WORKSPACE_PRESETS.find((candidate) => candidate.kind === preset)?.description}
             </p>
@@ -167,7 +173,7 @@ export function SettingsPage({
                 <p className="text-muted-foreground mt-1 text-xs">Choose which available tools the agent may use in this project session.</p>
               </div>
               {toolOptions.length > 0 && onToolsChange !== undefined ? (
-                <span data-testid="settings-tools-count" className="text-muted-foreground rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium">
+                <span data-testid="settings-tools-count" className="text-muted-foreground rounded-full border border-border bg-muted/40 px-2.5 py-1 text-[11px] max-lg:text-xs font-medium">
                   {selectedTools.filter((name) => toolOptions.some((tool) => tool.name === name)).length} of {toolOptions.length} enabled
                 </span>
               ) : null}
@@ -176,7 +182,7 @@ export function SettingsPage({
               <div className="space-y-4" aria-label="Available harness tools">
                 {groupTools(toolOptions).map(({ category, tools }) => (
                   <section key={category} data-testid={`settings-tool-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} aria-label={`${category} tools`}>
-                    <h4 className="text-muted-foreground mb-2 flex items-center gap-2 text-[10px] font-semibold tracking-[0.12em] uppercase">
+                    <h4 className="text-muted-foreground mb-2 flex items-center gap-2 text-[10px] max-lg:text-xs font-semibold tracking-[0.12em] uppercase">
                       <span>{category}</span><span className="h-px flex-1 bg-border" /><span className="font-normal tracking-normal normal-case">{tools.length}</span>
                     </h4>
                     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -187,15 +193,15 @@ export function SettingsPage({
                         return (
                           <li key={tool.name}>
                             <label htmlFor={inputId} title={tool.description} className={cn(
-                              "group flex min-h-[88px] cursor-pointer items-center gap-3 rounded-xl border p-3 shadow-sm transition-all hover:-translate-y-px hover:shadow-md focus-within:ring-[3px] focus-within:ring-ring/50",
+                              "group flex min-h-[88px] cursor-pointer items-center gap-3 rounded-xl border p-3 shadow-sm max-lg:min-h-14 max-lg:gap-2.5 max-lg:rounded-lg max-lg:p-2.5 max-lg:shadow-none transition-all hover:-translate-y-px hover:shadow-md focus-within:ring-[3px] focus-within:ring-ring/50",
                               enabled ? "border-primary/35 bg-primary/[0.045]" : "border-border bg-background/30 hover:border-muted-foreground/30",
                             )}>
-                              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset", enabled ? "bg-primary/10 text-primary ring-primary/15" : "bg-muted/70 text-muted-foreground ring-border")}>
+                              <span className={cn("flex size-10 shrink-0 max-lg:size-8 items-center justify-center rounded-xl ring-1 ring-inset", enabled ? "bg-primary/10 text-primary ring-primary/15" : "bg-muted/70 text-muted-foreground ring-border")}>
                                 <ToolIcon aria-hidden="true" className="size-[18px]" />
                               </span>
                               <span className="min-w-0 flex-1">
-                                <span className="flex min-w-0 items-center gap-2"><span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span><span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{enabled ? "Enabled" : "Disabled"}</span></span>
-                                <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] leading-snug sm:line-clamp-2">{tool.description}</span>
+                                <span className="flex min-w-0 items-center gap-2"><span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span><span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] max-lg:text-xs font-medium", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{enabled ? "Enabled" : "Disabled"}</span></span>
+                                <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] max-lg:text-xs leading-snug sm:line-clamp-2">{tool.description}</span>
                               </span>
                               <span aria-hidden="true" className={cn("relative flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors", enabled ? "bg-primary" : "bg-muted-foreground/25")}>
                                 <span className={cn("flex size-5 items-center justify-center rounded-full bg-background shadow-sm transition-transform", enabled && "translate-x-4")}>
@@ -242,14 +248,14 @@ export function SettingsPage({
           sectionId={SETTINGS_SECTION_ID.advanced}
           highlighted={section === "advanced"}
         >
-          <p className="text-muted-foreground text-[11.5px]">
+          <p className="text-muted-foreground text-[11.5px] max-lg:text-xs">
             Version <span className="font-mono">v{version}</span>. Everything else the app does —
             the workspace's path rules, the preview sandbox, the terminal — follows the
             architecture's own rules and is not a preference.
           </p>
           <p
             data-testid="settings-security-note"
-            className="text-muted-foreground mt-2 flex items-start gap-1.5 text-[11.5px]"
+            className="text-muted-foreground mt-2 flex items-start gap-1.5 text-[11.5px] max-lg:text-xs"
           >
             <ShieldCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
             <span>
@@ -290,15 +296,20 @@ function SettingsSection({
   children: ReactNode;
 }): ReactNode {
   return (
-    <section id={sectionId} data-testid={testId} className="mb-6 scroll-mt-4">
-      <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase">
+    <section id={sectionId} data-testid={testId} className="mb-6 scroll-mt-4 max-lg:mb-5">
+      <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
         {icon}
         {title}
       </h2>
       <div
         className={cn(
           "bg-card rounded-xl border p-3",
-          highlighted && "border-primary/60 ring-primary/30 ring-2",
+          // Flat below `lg`: the sheet is already a card, and a card inside it (with the tool
+          // cards inside that) cost a phone 24 px of width for three nested borders. The section
+          // a deep link points at keeps its frame so the highlight still has an edge to draw.
+          highlighted
+            ? "border-primary/60 ring-primary/30 ring-2"
+            : "max-lg:rounded-none max-lg:border-0 max-lg:bg-transparent max-lg:p-0",
         )}
       >
         {children}

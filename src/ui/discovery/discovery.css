@@ -291,3 +291,13 @@
   .d-panel__mono { font-size: 10px; }
   .d-closing { padding: 4.5rem 1rem 3.5rem; }
 }
+
+/* The hero's local clock and eyebrow are the product-wide 10-11 px mono roles
+   (`globals.css`). Below `lg` — a phone, held either way — they are raised to 12 px
+   so the line can actually be read at arm's length; the desktop keeps its fine print. */
+@media (max-width: 1023.98px) {
+  .discovery .d-readout,
+  .discovery .d-eyebrow {
+    font-size: 0.75rem;
+  }
+}

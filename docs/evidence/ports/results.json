@@ -1,0 +1,199 @@
+{
+  "at": "2026-12-02T23:00:33.189Z",
+  "baseUrl": "http://127.0.0.1:5195",
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1280,
+      "height": 800,
+      "mobile": false
+    },
+    {
+      "name": "phone",
+      "width": 390,
+      "height": 844,
+      "mobile": true
+    }
+  ],
+  "results": [
+    {
+      "viewport": "desktop",
+      "step": "1 boot",
+      "outcome": "PASS",
+      "detail": "already ready in 26 s",
+      "ms": 32605
+    },
+    {
+      "viewport": "desktop",
+      "step": "2 warm runtime (bun --version)",
+      "outcome": "PASS",
+      "detail": "bun 1.4.5 (#1 179 s)",
+      "ms": 178505
+    },
+    {
+      "viewport": "desktop",
+      "step": "3 start server on :3000 (verified with curl + ss)",
+      "outcome": "PASS",
+      "detail": "curl saw the page; ss lists :3000: true",
+      "ms": 13601
+    },
+    {
+      "viewport": "desktop",
+      "step": "4 port 3000 appears in the Ports panel (ready, http)",
+      "outcome": "PASS",
+      "detail": "opened via preview toolbar Ports button; row ready/http; new-port notice seen: true",
+      "ms": 1504
+    },
+    {
+      "viewport": "desktop",
+      "step": "5 localhost:3000 in the address bar renders the guest page",
+      "outcome": "PASS",
+      "detail": "\"Hello from the guest\"; src /__preview__/port-3000/; address localhost:3000",
+      "ms": 2496
+    },
+    {
+      "viewport": "desktop",
+      "step": "6 root-absolute /app.js is served by the guest",
+      "outcome": "PASS",
+      "detail": "document.body.dataset.asset === \"loaded\"",
+      "ms": 195
+    },
+    {
+      "viewport": "desktop",
+      "step": "7 fetch POST from the frame reaches the guest",
+      "outcome": "PASS",
+      "detail": "200 {\"ok\":true,\"method\":\"POST\",\"query\":\"?x=1\"}",
+      "ms": 216
+    },
+    {
+      "viewport": "desktop",
+      "step": "8 127.0.0.1:3000/page?q=1#frag keeps the query, server sees no fragment",
+      "outcome": "PASS",
+      "detail": "server saw ?q=1; src /__preview__/port-3000/page?q=1#frag; address 127.0.0.1:3000/page?q=1#frag",
+      "ms": 1701
+    },
+    {
+      "viewport": "desktop",
+      "step": "9 Ports panel 'Open in Browser' loads the port",
+      "outcome": "PASS",
+      "detail": "src /__preview__/port-3000/; side-by-side",
+      "ms": 4587
+    },
+    {
+      "viewport": "desktop",
+      "step": "10 localhost:3999 (nothing listening) shows Unable to connect",
+      "outcome": "PASS",
+      "detail": "Unable to connect to localhost:3999 No service is currently listening on port 3999 in this workspace.",
+      "ms": 1400
+    },
+    {
+      "viewport": "desktop",
+      "step": "11 https://example.com is refused, not routed into the guest",
+      "outcome": "PASS",
+      "detail": "toast (danger): example.com is an external site. The preview opens this workspace's own servers (localhost:5173) and never routes external addresses into the workspace — open it in a browser tab instead.",
+      "ms": 6302
+    },
+    {
+      "viewport": "desktop",
+      "step": "12 stop the server: row goes unavailable, then disappears",
+      "outcome": "PASS",
+      "detail": "ready → unavailable → gone; empty state shown: true",
+      "ms": 12109
+    },
+    {
+      "viewport": "phone",
+      "step": "1 boot",
+      "outcome": "PASS",
+      "detail": "already ready in 22 s",
+      "ms": 28879
+    },
+    {
+      "viewport": "phone",
+      "step": "2 warm runtime (bun --version)",
+      "outcome": "PASS",
+      "detail": "bun 1.4.5 (#1 186 s)",
+      "ms": 185813
+    },
+    {
+      "viewport": "phone",
+      "step": "3 start server on :3000 (verified with curl + ss)",
+      "outcome": "PASS",
+      "detail": "curl saw the page; ss lists :3000: true",
+      "ms": 14818
+    },
+    {
+      "viewport": "phone",
+      "step": "4 port 3000 appears in the Ports panel (ready, http)",
+      "outcome": "PASS",
+      "detail": "opened via Tools → Ports; row ready/http; new-port notice seen: false",
+      "ms": 1186
+    },
+    {
+      "viewport": "phone",
+      "step": "5 localhost:3000 in the address bar renders the guest page",
+      "outcome": "PASS",
+      "detail": "\"Hello from the guest\"; src /__preview__/port-3000/; address localhost:3000",
+      "ms": 2301
+    },
+    {
+      "viewport": "phone",
+      "step": "6 root-absolute /app.js is served by the guest",
+      "outcome": "PASS",
+      "detail": "document.body.dataset.asset === \"loaded\"",
+      "ms": 193
+    },
+    {
+      "viewport": "phone",
+      "step": "7 fetch POST from the frame reaches the guest",
+      "outcome": "PASS",
+      "detail": "200 {\"ok\":true,\"method\":\"POST\",\"query\":\"?x=1\"}",
+      "ms": 100
+    },
+    {
+      "viewport": "phone",
+      "step": "8 127.0.0.1:3000/page?q=1#frag keeps the query, server sees no fragment",
+      "outcome": "PASS",
+      "detail": "server saw ?q=1; src /__preview__/port-3000/page?q=1#frag; address 127.0.0.1:3000/page?q=1#frag",
+      "ms": 3890
+    },
+    {
+      "viewport": "phone",
+      "step": "9 Ports panel 'Open in Browser' loads the port",
+      "outcome": "PASS",
+      "detail": "src /__preview__/port-3000/; Preview stage selected",
+      "ms": 5914
+    },
+    {
+      "viewport": "phone",
+      "step": "10 localhost:3999 (nothing listening) shows Unable to connect",
+      "outcome": "PASS",
+      "detail": "Unable to connect to localhost:3999 No service is currently listening on port 3999 in this workspace.",
+      "ms": 1426
+    },
+    {
+      "viewport": "phone",
+      "step": "11 https://example.com is refused, not routed into the guest",
+      "outcome": "PASS",
+      "detail": "toast (danger): example.com is an external site. The preview opens this workspace's own servers (localhost:5173) and never routes external addresses into the workspace — open it in a browser tab instead.",
+      "ms": 7294
+    },
+    {
+      "viewport": "phone",
+      "step": "12 stop the server: row goes unavailable, then disappears",
+      "outcome": "PASS",
+      "detail": "unavailable → gone; empty state shown: true",
+      "ms": 10003
+    }
+  ],
+  "consoleErrors": {
+    "desktop": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "[host] data disk: created from the template (547 blocks) in IndexedDB kwdisk:kwdata-v1",
+      "[net] wisp connected: wss://wisp.mercurywork.shop/ (handshake 502 ms, buffer 128 packets)"
+    ],
+    "phone": [
+      "[host] data disk: created from the template (547 blocks) in IndexedDB kwdisk:kwdata-v1",
+      "[net] wisp connected: wss://wisp.mercurywork.shop/ (handshake 582 ms, buffer 128 packets)"
+    ]
+  }
+}

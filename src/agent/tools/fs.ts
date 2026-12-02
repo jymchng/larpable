@@ -160,11 +160,14 @@ export const writeFileTool: AgentTool = defineTool(
       const path = guestPath(context, String(args.path));
       const content = String(args.content);
       await ensureParent(context, path);
+      const created = !(await fileExists(context, path));
       await context.environment.writeFile(path, content);
       const bytes = new TextEncoder().encode(content).byteLength;
       return success(`Wrote ${relative(context, path)} (${String(bytes)} bytes).`, {
         path: relative(context, path),
         bytes,
+        // Whether the file is new, so the workspace can say "created" rather than "modified".
+        created,
       });
     } catch (cause) {
       return failure(`Could not write ${String(args.path)}: ${messageOf(cause)}`);
@@ -446,6 +449,16 @@ export const createDirectoryTool: AgentTool = defineTool(
 );
 
 /** Create the parent directory of `path`, tolerating one that already exists. */
+/** One listing of the parent folder; an unlistable folder counts as "not there". */
+async function fileExists(context: ToolContext, path: string): Promise<boolean> {
+  const parent = path.slice(0, path.lastIndexOf("/")) || "/";
+  try {
+    return (await context.environment.listFiles(parent)).some((entry) => entry.path === path && entry.kind !== "directory");
+  } catch {
+    return false;
+  }
+}
+
 async function ensureParent(context: ToolContext, path: string): Promise<void> {
   const parent = path.slice(0, path.lastIndexOf("/"));
   if (parent.length === 0 || parent === context.root.replace(/\/+$/, "")) return;

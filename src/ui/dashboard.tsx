@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, Folder, GripVertical, Terminal } from "lucide-react";
+import { Cog, Command, Folder, GripVertical, Terminal } from "lucide-react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import type { EnvironmentSnapshot } from "@/env/status";
@@ -12,7 +12,8 @@ import { WorkspaceDrawer } from "@/ui/workspace-drawer";
 import { ToolsBackBar, ToolsMenu } from "@/ui/tools-menu";
 import { ProjectSelector } from "@/ui/project-selector";
 import type { InspectorTabKind } from "@/ui/preferences";
-import { useAppHeight } from "@/ui/use-app-height";
+import { useAppHeight, useSoftKeyboardOpen, viewportRoom } from "@/ui/use-app-height";
+import { useWorkspaceIntents } from "@/workspace/intents";
 import { cn } from "@/lib/utils";
 
 export interface DashboardProps {
@@ -90,6 +91,17 @@ export interface DashboardProps {
   onNewProject?: () => void;
   /** The Projects directory — the canonical manager. */
   onOpenProjects?: () => void;
+  /**
+   * The app's Home and Connectors surfaces. On a phone the workspace hides the shell's own
+   * header and surface switcher (one header bar, not three), so the drawer carries them.
+   */
+  onOpenHome?: () => void;
+  onOpenConnectors?: () => void;
+  /**
+   * Open the command palette. A phone has no keyboard shortcut, so the workspace header
+   * gets a button for it below `lg` (and the drawer a row).
+   */
+  onOpenPalette?: () => void;
   /** The appearance preference, for the drawer's theme rows. */
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
@@ -144,6 +156,9 @@ export function Dashboard({
   onOpenProject,
   onNewProject,
   onOpenProjects,
+  onOpenHome,
+  onOpenConnectors,
+  onOpenPalette,
   theme = "dark",
   onToggleTheme,
   previewReady = false,
@@ -170,6 +185,11 @@ export function Dashboard({
   const menuAnchor = useRef<HTMLDivElement | null>(null);
   // Publishes `--app-height` (the visual viewport, keyboard included) for the shell to read.
   const visibleHeight = useAppHeight();
+  // How much room the phone layout has (a landscape phone is `short`; one with the keyboard
+  // up too is `tiny`), and whether the keyboard is up (a focused text field *and* a visible
+  // area that shrank for it). Together they decide how much chrome is worth its pixels.
+  const room = viewportRoom(visibleHeight);
+  const keyboardOpen = useSoftKeyboardOpen(visibleHeight);
 
   /**
    * The one stage-changing verb. Navigating to a stage also puts the pane it promises in
@@ -182,6 +202,30 @@ export function Dashboard({
     setStage(next);
   };
 
+  // An `openFile` / `revealDirectory` intent (a file link in the chat, a Composer chip, /files)
+  // means "show me the Explorer": on a phone that is the Files stage (PRD 06 §7.4);
+  // `focusComposer` brings back the Agent stage.
+  const intents = useWorkspaceIntents();
+  const onInspectorTabRef = useRef(onInspectorTab);
+  onInspectorTabRef.current = onInspectorTab;
+  useEffect(() => {
+    if (intents === null) return undefined;
+    return intents.subscribe((intent) => {
+      if (intent.type === "openPreview" || intent.type === "openPorts") {
+        // A port opened from the Ports panel or a terminal link: show the browser.
+        setStage("preview");
+        return;
+      }
+      if (intent.type === "focusComposer") {
+        // "Ask AI" from the Explorer: on a phone the Composer lives on the Agent stage.
+        setStage("agent");
+        return;
+      }
+      if (intent.type !== "openFile" && intent.type !== "revealDirectory") return;
+      onInspectorTabRef.current?.("files");
+      setStage("files");
+    });
+  }, [intents]);
   const previousTerminalRequest = useRef(terminalRequest);
   useEffect(() => {
     if (terminalRequest === previousTerminalRequest.current) return;
@@ -227,9 +271,28 @@ export function Dashboard({
       // measure the inset between the window edge and the first pane without guessing at a CSS
       // path. It is the one element whose padding *is* the app's outer margin.
       data-testid="app-shell"
+      data-room={room}
+      data-keyboard={keyboardOpen ? "true" : "false"}
       className="bg-background text-foreground flex min-h-0 flex-col overflow-x-clip"
     >
-      <header className="relative flex items-center gap-1 border-b px-1.5 pt-[max(0.35rem,var(--safe-top))] pb-1 sm:px-2">
+      {/*
+        On a phone this is the one header bar: the shell's own header and surface switcher
+        step aside on the workspace (`globals.css`, `[data-shell-chrome]`), and their
+        destinations live in the drawer. A short viewport compacts it; a tiny one (a landscape
+        phone with the keyboard up) puts it away while the user types, so the field and the
+        conversation it answers keep the 176 px there are.
+      */}
+      <header
+        data-testid="workspace-header"
+        data-top-chrome=""
+        className={cn(
+          "relative flex shrink-0 items-center gap-1 border-b px-1.5 sm:px-2",
+          room === "roomy"
+            ? "pt-[max(0.35rem,var(--safe-top))] pb-1"
+            : "pt-[max(0.35rem,var(--safe-top))] pb-1 max-lg:pt-[max(0.125rem,var(--safe-top))] max-lg:pb-0.5",
+          keyboardOpen && room === "tiny" && "max-lg:hidden",
+        )}
+      >
         {/* The folder is the drawer trigger, beside the product name at every size. */}
         <div ref={menuAnchor} className="flex items-center">
           <IconButton
@@ -245,7 +308,9 @@ export function Dashboard({
           </IconButton>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        {/* The wordmark is chrome a narrow phone cannot afford beside the project chip; Home is
+            in the drawer there. */}
+        <div className="flex items-center gap-1.5 max-sm:hidden">
           <span className="text-xs font-semibold tracking-[0.14em] uppercase">Larpable</span>
         </div>
 
@@ -270,9 +335,22 @@ export function Dashboard({
           Websites, built inside a Linux machine in your browser.
         </p>
 
-        {/* Desktop's right edge: the inspector toggle and settings cog. */}
-        <div className="relative ml-auto hidden items-center lg:flex">
-          {inspectorButton}
+        {/* The right edge: the command palette (a phone's only way in — no shortcut keys),
+            the inspector toggle (a desktop column, so desktop only) and the settings cog. */}
+        <div className="relative ml-auto flex items-center">
+          {onOpenPalette !== undefined ? (
+            <IconButton
+              testId="palette-toggle"
+              label="Open the command palette"
+              hint="Search every command"
+              tone="nav"
+              className="lg:hidden"
+              onClick={onOpenPalette}
+            >
+              <Command aria-hidden="true" />
+            </IconButton>
+          ) : null}
+          <span className="hidden lg:contents">{inspectorButton}</span>
           {onOpenSettings !== undefined ? (
             <IconButton
               testId="settings-toggle"
@@ -412,7 +490,7 @@ export function Dashboard({
               aria-label="Inspector"
               data-testid="inspector-pane"
               className={cn(
-                "hidden min-h-0 w-full shrink-0 flex-col lg:w-[19rem]",
+                "hidden min-h-0 w-full shrink-0 flex-col lg:w-[clamp(19rem,36vw,46rem)]",
                 inspectorVisible ? "lg:flex" : "lg:hidden",
               )}
             >
@@ -463,6 +541,7 @@ export function Dashboard({
             onTerminal={() => gotoStage("terminal")}
             onChanges={openChanges}
             onBuild={openBuild}
+            {...(intents === null ? {} : { onPorts: () => intents.dispatch({ type: "openPorts" }) })}
           />
         </section>
       </main>
@@ -472,7 +551,13 @@ export function Dashboard({
        * In flow, not fixed — the composer sits above it by construction, and the measured
        * visual-viewport height already keeps the whole column above the keyboard.
        */}
-      <WorkspaceBottomNav stage={stage} onChange={gotoStage} previewReady={previewReady} />
+      <WorkspaceBottomNav
+        stage={stage}
+        onChange={gotoStage}
+        previewReady={previewReady}
+        compact={room !== "roomy"}
+        concealed={keyboardOpen}
+      />
 
       {/*
        * The drawer: the hamburger's full map of the workspace. Rendered here so its
@@ -491,6 +576,9 @@ export function Dashboard({
         onOpenSettings={onOpenSettings ?? (() => undefined)}
         onNewProject={onNewProject ?? (() => undefined)}
         onOpenProjects={onOpenProjects ?? (() => undefined)}
+        {...(onOpenHome !== undefined ? { onOpenHome } : {})}
+        {...(onOpenConnectors !== undefined ? { onOpenConnectors } : {})}
+        {...(onOpenPalette !== undefined ? { onOpenPalette } : {})}
         activeProjectName={activeProjectName}
         version={version}
       />

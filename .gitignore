@@ -31,3 +31,6 @@ tests/.cassette/
 
 # Local Netlify folder
 .netlify
+
+# Agent git worktrees
+.claude/worktrees/

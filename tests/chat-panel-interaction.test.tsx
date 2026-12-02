@@ -142,57 +142,40 @@ describe("ChatPanel interactions", () => {
     expect(sent).toEqual([]);
   });
 
-  it("renders slash help locally without consuming an agent turn", () => {
+  // PRD 06 §5.7: commands are registered capabilities, and one with no working implementation is
+  // not advertised. The old 20-entry catalogue (/help, /model, /tools, /export, /explain with a
+  // fixed sentence, …) is gone; these replace the tests that asserted it.
+  it("does not advertise commands that have no working implementation", () => {
     const dispatched: string[] = [];
     const sent: string[] = [];
     mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onSlashCommand={(command) => dispatched.push(command.id)} />);
-    change("/help");
-    const help = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
-      .find((button) => button.textContent?.startsWith("/help")) as HTMLButtonElement;
-    act(() => help.click());
-    expect(container!.querySelector('[data-testid="chat-slash-help"]')?.textContent).toContain("/export");
+    for (const command of ["/help", "/model", "/tools", "/export", "/deploy"]) {
+      change(command);
+      const names = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button')).map((button) => button.textContent ?? "");
+      expect(names.some((name) => name.startsWith(command))).toBe(false);
+    }
     expect(dispatched).toEqual([]);
     expect(sent).toEqual([]);
   });
 
-  it("keeps model and tool controls out of the composer and dispatches /model and /tools to settings owner", () => {
-    const dispatched: string[] = [];
-    mount(<ChatPanel {...base} onSlashCommand={(command) => dispatched.push(command.id)} />);
+  it("keeps model and tool controls out of the composer", () => {
+    mount(<ChatPanel {...base} />);
     expect(container!.querySelector('[data-testid="chat-model-select"]')).toBeNull();
     expect(container!.querySelector('[data-testid="chat-tool-selection"]')).toBeNull();
     expect(container!.querySelector('[data-testid="chat-more-actions"]')).toBeNull();
-    for (const command of ["model", "tools"]) {
-      change(`/${command}`);
-      const option = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button'))
-        .find((button) => button.textContent?.startsWith(`/${command}`)) as HTMLButtonElement;
-      act(() => option.click());
-    }
-    expect(dispatched).toEqual(["model", "tools"]);
   });
 
-
-  it("suggests the complete catalog and dispatches any selected command to the owner", () => {
+  it("dispatches a registered action command to the owner without sending a turn", () => {
     const dispatched: string[] = [];
-    mount(<ChatPanel {...base} onSlashCommand={(command) => dispatched.push(command.id)} />);
-    change("/");
-    const buttons = Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button')) as HTMLButtonElement[];
-    expect(buttons).toHaveLength(20);
-    change("/deploy");
-    expect(container!.querySelector('[data-testid="chat-slash-suggestions"]')?.textContent).toContain("No matching commands");
+    const sent: string[] = [];
+    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} onSlashCommand={(command) => dispatched.push(command.id)} />);
     change("/build");
-    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
+    act(() => (Array.from(container!.querySelectorAll('[data-testid="chat-slash-suggestions"] button')) as HTMLButtonElement[])
+      .find((button) => button.textContent?.startsWith("/build"))?.click());
     expect(dispatched).toEqual(["build"]);
     expect(input().value).toBe("");
+    expect(sent).toEqual([]);
   });
-
-  it("sends model-backed command requests when no owner dispatcher is supplied", () => {
-    const sent: string[] = [];
-    mount(<ChatPanel {...base} onSend={(text) => sent.push(text)} />);
-    change("/explain");
-    act(() => (container!.querySelector('[data-testid="chat-slash-suggestions"] button') as HTMLButtonElement).click());
-    expect(sent).toEqual(["Explain the current project and conversation context."]);
-  });
-
 
 describe("ChatPanel run controls", () => {
   it("wires Stop to the callback and refuses sends while a run is active", () => {

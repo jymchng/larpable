@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { PromptComposer } from "@/ui/prompt-composer";
+import { PromptComposer, type ComposerBinding } from "@/ui/prompt-composer";
 import { SUGGESTED_PROMPTS } from "@/ui/suggestions";
 import { ASSEMBLY, CLOSING, FEATURES, HERO, PIPELINE } from "@/ui/discovery/content";
 import { useFitText, useReducedMotion } from "@/ui/discovery/hooks";
@@ -26,6 +26,13 @@ import { clamp, easeOutCubic, lerp, range } from "@/ui/discovery/scroll-math";
 import { drive, scrollToWithin } from "@/ui/discovery/scroll-engine";
 import type { ReadinessNotice } from "@/ui/readiness";
 import { cn } from "@/lib/utils";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+
+/** The hero's two quiet shortcuts: link-sized on a desktop, 36 px ink / 44 px hit on a phone. */
+const HERO_SHORTCUT = cn(
+  TOUCH_TARGET_BLOCK,
+  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] max-lg:text-[13px]",
+);
 
 export type ScrollContainerRef = React.RefObject<HTMLDivElement | null>;
 
@@ -48,6 +55,8 @@ export interface DiscoveryHeroProps {
   onBrowseProjects?: () => void;
   /** Filled by the landing so "Start with a prompt" can focus the composer. */
   composerFocusRef?: (element: HTMLTextAreaElement | null) => void;
+  /** The full Composer binding (PRD 06 §5); when given it supersedes `draft`/`onSubmitPrompt`. */
+  composer?: ComposerBinding;
 }
 
 /** The hero: brand readout, the display headline, and the real composer. */
@@ -64,6 +73,7 @@ export function DiscoveryHero({
   onBrowseTemplates,
   onBrowseProjects,
   composerFocusRef,
+  composer,
 }: DiscoveryHeroProps): ReactNode {
   const reduced = useReducedMotion();
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -117,6 +127,7 @@ export function DiscoveryHero({
             busy={composerBusy}
             autoFocus={autoFocusComposer}
             focusRef={composerFocusRef}
+            {...(composer === undefined ? {} : { composer })}
           />
         </div>
         {readinessNotice !== null ? (
@@ -141,7 +152,10 @@ export function DiscoveryHero({
                     type="button"
                     data-testid={`readiness-action-${action.kind}`}
                     onClick={action.kind === "diagnostics" ? onOpenDiagnostics : onOpenProviderSettings}
-                    className="border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px]"
+                    className={cn(
+                      TOUCH_TARGET_BLOCK,
+                      "border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] max-lg:px-3 max-lg:text-[13px]",
+                    )}
                   >
                     {action.label}
                   </button>
@@ -161,7 +175,7 @@ export function DiscoveryHero({
               type="button"
               data-testid="hero-shortcut-templates"
               onClick={onBrowseTemplates}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+              className={HERO_SHORTCUT}
             >
               Start from a template
               <span aria-hidden="true" className="text-[10px]">↓</span>
@@ -172,7 +186,7 @@ export function DiscoveryHero({
               type="button"
               data-testid="hero-shortcut-projects"
               onClick={onBrowseProjects}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+              className={HERO_SHORTCUT}
             >
               Your projects
               <span aria-hidden="true" className="text-[10px]">→</span>
@@ -671,6 +685,7 @@ function ComposerWithSuggestions({
   busy,
   autoFocus,
   focusRef,
+  composer,
 }: {
   draft: string;
   onDraftChange: (draft: string) => void;
@@ -679,7 +694,13 @@ function ComposerWithSuggestions({
   busy: boolean;
   autoFocus: boolean;
   focusRef?: (element: HTMLTextAreaElement | null) => void;
+  composer?: ComposerBinding;
 }): ReactNode {
+  // A suggestion fills the text and keeps whatever is attached.
+  const fill = (prompt: string): void => {
+    if (composer !== undefined) composer.onDraftChange({ ...composer.draft, text: prompt });
+    else onDraftChange(prompt);
+  };
   return (
     <div className="space-y-3">
       <PromptComposer
@@ -692,6 +713,7 @@ function ComposerWithSuggestions({
         busy={busy}
         disabled={disabled}
         focusRef={focusRef}
+        {...(composer === undefined ? {} : { composer })}
       />
       <div className="flex flex-wrap gap-1.5" data-testid="suggested-prompts">
         {SUGGESTED_PROMPTS.map((suggestion) => (
@@ -700,10 +722,11 @@ function ComposerWithSuggestions({
             type="button"
             data-testid={`suggestion-${suggestion.id}`}
             disabled={disabled}
-            onClick={() => onDraftChange(suggestion.prompt)}
+            onClick={() => fill(suggestion.prompt)}
             title={suggestion.prompt}
             className={cn(
-              "text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
+              TOUCH_TARGET_BLOCK,
+              "text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 max-lg:text-[13px]",
               "bg-card",
             )}
           >

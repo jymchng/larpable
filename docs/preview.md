@@ -34,9 +34,10 @@ previewed site cannot do.
   preview URL means, which file answers it, the `Content-Type`, the cache policy, whether
   an SPA deep link is rewritten, and whether the build is stale. It has no browser and no
   guest dependency, so it is unit-tested directly.
-- **`src/preview/transport.ts`** is the only place that knows how to reach the guest:
+- **`src/preview/transport.ts`** is how the build and attached previews reach the guest:
   `kernel.fetch()` over the guest's loopback. On the host that is unkernel's HTTP/1.1
-  client; in a test it is a table.
+  client; in a test it is a table. (It is not the only way in: `kernel.connect(port)` opens a
+  raw TCP stream to the guest's loopback, which the port gateway below speaks HTTP over.)
 - **`src/preview/proxy.ts`** composes the two: it answers a preview URL from the guest
   using routing's decisions, and it collects a whole build into a snapshot (every file
   fetched, every header decided once) that the service worker can hold.
@@ -143,6 +144,26 @@ login, a cart, a draft — belongs on the deployed site, where the origin is its
 | page → worker | `larpable:preview:publish` | here is a whole build: `{ buildId, fallbackPath, files }` |
 | worker → page | `larpable:preview:published` | `{ buildId, files }` — how many files were accepted |
 | page → worker | `larpable:preview:clear` | forget the build |
+
+Forwarding a running server's requests (attached sessions `app-*`, and the `port-<n>` routes
+below) uses a second set:
+
+| Direction | Message | Meaning |
+| --- | --- | --- |
+| page → worker | `larpable:preview:forward:install` | `{ buildId }`: this session is forwarded (fast path) |
+| worker → pages | `larpable:preview:forward` | `{ requestId, url, method, buildId, headers, hasBody, stream: true }` — broadcast |
+| page → worker | `larpable:preview:forward:claim` | `{ requestId, stream: true }` **plus a transferred `MessagePort`** — "mine" |
+| worker → page (port) | `{t:"body", body}` | the request body (`ArrayBuffer` or null), once |
+| page → worker (port) | `{t:"head", status, statusText, headers, hasBody}` | headers as ordered pairs |
+| worker → page (port) | `{t:"pull"}` / `{t:"cancel"}` | one chunk wanted / the frame stopped reading |
+| page → worker (port) | `{t:"chunk", bytes}` / `{t:"end"}` / `{t:"error", message}` | the streamed body |
+| page → worker | `larpable:preview:forward:reply` | the legacy single answer, for a claim without a port |
+
+The port is created by the **claiming** page (`src/preview/forward-channel.ts`), because the
+request is broadcast to every window and a port can be transferred only once. One chunk per
+`pull` is the backpressure: the frame's reading pace sets the page's read of the guest socket,
+which sets the guest's (vsock credit). A body that stops arriving errors after five minutes on
+either side rather than leaving a frame loading forever.
 
 Publishing **waits for the confirmation**. `postMessage` succeeds whether or not anything
 is listening, so without a reply a failed publish looks exactly like a successful one — and
@@ -350,10 +371,114 @@ What it does not rewrite, deliberately:
 - **Source-map columns**, which shift by the prefix's length. Having devtools open on a
   dev preview is worth more than perfect columns.
 
-Two consequences worth knowing when previewing a dev server: the HMR **websocket** is not
-carried (a service worker cannot intercept one), so the pane shows the document as it is when
-you press reload rather than live-updating; and a `<base href="/">` in the document still wins
-over the pane's URL, as it does for a built preview.
+Two consequences worth knowing when previewing a dev server through an `app-*` session: the HMR
+**websocket** is not carried there (a service worker cannot intercept one — the WebSocket tunnel
+below exists only for `port-<n>` routes, so open the server as `localhost:<port>` instead), and a
+`<base href="/">` in the document still wins over the pane's URL, as it does for a built preview.
+
+## Guest ports: `/__preview__/port-<n>/` (PRD 07)
+
+`/__preview__/port-3000/<path>` is `http://localhost:3000/<path>` inside the workspace. The
+chain is iframe → `public/preview-sw.js` → the page that owns the kernel
+(`src/gateway/port-route.ts`, `attachPortGateway`) → `guestHttpRequest`
+(`src/gateway/http.ts`) over `environment.guestConnect(3000)` → the guest's server. No body is
+buffered on the way: the response streams chunk by chunk, so Server-Sent Events and large
+downloads work.
+
+What the gateway does to a request and its answer, and nothing more:
+
+- **Method, path + query, headers and body are carried** (the fragment never leaves the
+  browser). `Host` becomes `localhost:<port>`; `Origin`/`Referer` on the Larpable origin become
+  `http://localhost:<port>` (frameworks compare them for CSRF). Hop-by-hop headers (RFC 9110:
+  `Connection`, `Keep-Alive`, `Proxy-*`, `TE`, `Trailer`, `Transfer-Encoding`, `Upgrade`) are
+  dropped both ways; `Accept-Encoding` is forced to `identity` (a service worker's `Response`
+  is not decoded by the browser), and a `gzip`/`deflate` answer from a server that ignores it is
+  decoded on the page.
+- **Cookies live in a per-port jar on the page** (`src/gateway/cookies.ts`). A worker-built
+  `Response` cannot set cookies and the worker never sees the browser's `Cookie`, so the gateway
+  stores the guest's `Set-Cookie` and replays it; the Larpable origin's own cookies never reach
+  the guest. Cookies a page sets with `document.cookie` are not seen (they land on the app's
+  origin) — a known limit until the isolated preview origin.
+- **Redirects:** a `Location` of `http://localhost:<port>/…` or `http://127.0.0.1:<port>/…`, or
+  a root-absolute `/…`, maps to the same route; any other URL is left untouched.
+- **No body rewriting** (PRD §5.6). Instead the worker routes a port frame's own root-absolute,
+  same-origin *subresource* requests (`/src/main.ts`, `/@vite/client`, `fetch("/api")`) to the
+  frame's port, by the requesting client's URL (`clientRouteFor`). What still escapes is a
+  root-absolute **navigation** (`<a href="/about">` without client-side routing): it leaves the
+  worker's scope and reaches the app. A dedicated preview origin, where the guest owns `/`, is
+  the Phase 2 fix.
+- **Limits** (`DEFAULT_GUEST_HTTP_LIMITS`): 64 KiB response head, 32 MiB request body, 30 s to
+  the response head, 5 min of server silence mid-body. Failures answer with a plain-text page and
+  a status from the error code: 502 "Nothing is listening on port 3000 inside the workspace
+  (connection refused)", 504 timeout, 413 too large, 403 for a port the workspace has not
+  approved (`isPortAllowed`).
+- **WebSockets and HMR are carried by a tunnel**, not by the worker (next section). The HTTP
+  path itself still refuses a `101` (`upgrade-not-supported`).
+- **Not carried yet:** HTTPS to guest servers, keep-alive (one connection per request).
+
+The attached `app-*` sessions keep their buffered answer and their rewriting (above); they now
+also receive the request's headers and body.
+
+### WebSockets and HMR: the shim and the bridge (PRD 07 §5.3)
+
+A service worker sees a frame's HTTP requests but never `new WebSocket()`, so a dev server's HMR
+socket (`/_bun/hmr`, Vite's `ws://<host>/?token=…`, Next's `/_next/webpack-hmr`) needs a
+different path. Three pieces:
+
+1. **Injection** (`src/gateway/html-inject.ts`): a `text/html` answer to a *document* request
+   (the worker now sends the request's `mode`/`destination`) gets exactly one tag,
+   `<script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script>`, right after `<head …>`
+   (after any leading `<meta charset>` / `http-equiv` so the encoding declaration stays early),
+   or before the first element when there is no `<head>` — never before the doctype. Comments,
+   the doctype, `<?…?>`, a UTF-8 BOM and attributes with `>` in quotes are scanned past; a UTF-16
+   document is left alone. The rest of the body streams untouched; at most 64 KiB is held while
+   looking. A `fetch()` that returns HTML, and every non-HTML answer, are not touched. Answers
+   that got the tag carry `x-larpable-ws-shim: 1`.
+2. **The shim** (`public/preview-ws-shim.js`, served by the worker at `/__preview__/ws-shim.js`):
+   a classic script that runs before the page's own and replaces `window.WebSocket` with a
+   spec-shaped class (`readyState`, constants, `binaryType` blob/arraybuffer, `send` of
+   string/ArrayBuffer/views/Blob in order, `bufferedAmount`, `close(code, reason)` with the
+   browser's validation, `on*` handlers and listeners, `MessageEvent.origin`, `CloseEvent`).
+   URL mapping, captured when the shim loads: a URL on the app's own host maps to
+   `/__preview__/port-<q>/…` → port *q*, otherwise to the frame's own port (that is what
+   `location.host`-based HMR clients produce); `ws(s)://localhost|127.0.0.1|[::1]:<p>/…` → port
+   *p* (default 80/443); relative and `http(s):` URLs are resolved like the browser does. Every
+   other URL goes to the **native** WebSocket untouched.
+3. **The bridge** (`src/gateway/ws-bridge.ts`, installed with the gateway by
+   `installPortGateway`): the shim posts `larpable:ws:open` with a `MessagePort` to its top
+   window (the app). The bridge checks origin, that the sender is a frame of this page, the port
+   (`isPortAllowed`, the same policy as HTTP) and the path, then `openGuestWebSocket`
+   (`src/gateway/websocket.ts`) dials `connect(port)`, sends the RFC 6455 upgrade
+   (`Host`/`Origin` = `localhost:<port>`, the per-port cookie jar) and validates `101` +
+   `Sec-WebSocket-Accept`. Frames (`websocket-frames.ts`) are masked on send and parsed with
+   fragmentation, interleaved control frames, UTF-8 checks (1007), protocol checks (1002) and a
+   16 MiB message limit (1009); pings are answered; a keep-alive ping after 30 s of silence fails
+   a dead server after 30 s more. Whole messages cross the port; the frame acks each one, and
+   past 8 MiB unacknowledged the bridge stops reading the guest socket (backpressure through
+   vsock credit). `bufferedAmount` falls as the bridge reports bytes written to the guest.
+
+Port protocol (v1) — bridge → shim: `accepted`, `open {protocol, extensions}`,
+`message {data, bytes}`, `sent {bytes}`, `error {message}`, `close {code, reason, wasClean}`;
+shim → bridge: `send {data}`, `close {code?, reason?}`, `ack {bytes}`. A failure is `error`
+then `close 1006` (with the reason in the console), as a browser reports it.
+
+Cleanup: the shim closes its sockets on `pagehide` (1001); the bridge also ends a tunnel when
+its `MessagePort` fires `close`, when a sweep finds the frame removed, when discovery reports the
+port closed (`closePort`), and when the gateway is disposed. Limits: 32 sockets per frame, 256 in
+all, 30 s handshake, 5 s for the server's close answer.
+
+Server-Sent Events need none of this: they are a streamed HTTP answer and work through the worker
+as-is (`EventSource` included). Evidence: `docs/evidence/hmr/` (`bun run acceptance:hmr`).
+
+### The address bar and the Ports panel
+
+Typing `localhost:3000` (or `127.0.0.1:3000/path?q=1#frag`, or `http://localhost:3000/`) no
+longer attaches an `app-*` session: the pane checks the port against the workspace's discovered
+ports (re-polling once), then points the frame at `/__preview__/port-3000/path?q=1#frag`. A port
+nothing listens on shows "Unable to connect to localhost:3000 — No service is currently
+listening on port 3000 in this workspace." in the pane, never the device's own localhost.
+Reload reloads the port's page (or re-checks a refused one); a newly published build ends the
+port view. The wiring is described in `docs/ports.md` ("In the app").
 
 ### Opening a preview URL on its own
 

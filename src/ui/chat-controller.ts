@@ -28,6 +28,7 @@ import {
   endTurn,
   initialChat,
   type ChatState,
+  type ChatUserEntry,
 } from "@/ui/chat";
 
 /** What a finished turn reports back: how it stopped, why, and what the claims check found. */
@@ -39,25 +40,68 @@ export interface ChatTurnOutcome {
   claim?: { ok: boolean; summary: string };
 }
 
+/**
+ * One message for the agent (PRD 06 §5.9): the text as the user typed it, and an opaque payload
+ * the host resolves when the turn *starts* (attachments, mode) — so a queued message still sends
+ * the latest version of an attached file.
+ */
+export interface ChatSubmission<P = unknown> {
+  text: string;
+  payload?: P;
+  /** Shown on the user's transcript entry. */
+  meta?: Pick<ChatUserEntry, "attachments" | "mode">;
+}
+
+/** A message waiting for the running turn to end (§5.10). */
+export interface ChatQueueItem<P = unknown> {
+  id: string;
+  submission: ChatSubmission<P>;
+  createdAt: number;
+}
+
+export interface ChatQueueState<P = unknown> {
+  items: readonly ChatQueueItem<P>[];
+  /** Set after Stop: queued messages wait until the user resumes or sends. */
+  paused: boolean;
+}
+
 export interface ChatTurnRequest {
   prompt: string;
+  /** The submission this turn runs, payload included. */
+  submission: ChatSubmission;
   signal: AbortSignal;
   /** Every loop event, as it happens. */
   onEvent: (event: AgentEvent) => void;
+  /** Add a notice to the transcript for this turn (e.g. what could not be attached in full). */
+  notice?: (tone: "info" | "warn" | "error", text: string) => void;
 }
 
 export interface ChatControllerDeps {
   sendTurn: (request: ChatTurnRequest) => Promise<ChatTurnOutcome>;
   /** Id source for the user's entry. Injected so a test can be deterministic. */
   nextId?: () => string;
+  now?: () => number;
 }
 
 export interface ChatController {
   state(): ChatState;
   subscribe(listener: (state: ChatState) => void): () => void;
   /** Start a turn. Ignored while one is running, or when the text is blank. */
-  send(text: string): void;
-  /** Abort the turn in flight. Safe when nothing is running. */
+  send(text: string | ChatSubmission): void;
+  /**
+   * Run now when idle; otherwise queue it behind the running turn. Never merges a queued
+   * message into the active request (§5.10). Returns where it went.
+   */
+  submit(submission: ChatSubmission): "started" | "queued" | "ignored";
+  queue(): ChatQueueState;
+  subscribeQueue(listener: (queue: ChatQueueState) => void): () => void;
+  updateQueued(id: string, submission: ChatSubmission): void;
+  removeQueued(id: string): void;
+  moveQueued(id: string, delta: -1 | 1): void;
+  clearQueue(): void;
+  /** After Stop: start the next queued message (if idle) and keep draining. */
+  resumeQueue(): void;
+  /** Abort the turn in flight and pause the queue. Safe when nothing is running. */
   stop(): void;
   /** Forget the transcript, keeping the controller. */
   reset(): void;
@@ -76,6 +120,25 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
    */
   let active: { controller: AbortController; settled: boolean } | null = null;
   const listeners = new Set<(state: ChatState) => void>();
+  const queueListeners = new Set<(queue: ChatQueueState) => void>();
+  let queue: ChatQueueState = { items: [], paused: false };
+  const now = deps.now ?? Date.now;
+  let queueSequence = 0;
+  let noticeSequence = 0;
+
+  function publishQueue(next: ChatQueueState): void {
+    queue = next;
+    for (const listener of queueListeners) listener(queue);
+  }
+
+  /** Start the next queued message when idle and not paused. Deterministic: strict FIFO. */
+  function drain(): void {
+    if (state.running || active !== null || queue.paused) return;
+    const [next, ...rest] = queue.items;
+    if (next === undefined) return;
+    publishQueue({ ...queue, items: rest });
+    start(next.submission);
+  }
 
   const nextId = deps.nextId ?? (() => {
     fallbackSequence += 1;
@@ -96,7 +159,50 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     publish(next);
   }
 
-  return {
+  function start(submission: ChatSubmission): void {
+    const prompt = submission.text.trim();
+    const turn = { controller: new AbortController(), settled: false };
+    active = turn;
+    publish(beginTurn(state, prompt, nextId(), submission.meta ?? {}));
+
+    const settle = (outcome: ChatTurnOutcome) => {
+      if (turn.settled) return;
+      turn.settled = true;
+      finish(outcome);
+    };
+
+    void (async () => {
+      try {
+        const outcome = await deps.sendTurn({
+          prompt,
+          submission,
+          signal: turn.controller.signal,
+          onEvent: (event) => {
+            if (turn.settled) return;
+            publish(applyAgentEvent(state, event));
+          },
+          notice: (tone, text) => {
+            if (turn.settled) return;
+            noticeSequence += 1;
+            publish({ ...state, entries: [...state.entries, { kind: "notice", id: `turn-notice-${String(noticeSequence)}`, tone, text }] });
+          },
+        });
+        settle(outcome);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        settle({
+          stop: turn.controller.signal.aborted ? "cancelled" : "provider-error",
+          reason: turn.controller.signal.aborted ? "You cancelled this run." : message,
+        });
+      } finally {
+        if (active === turn) active = null;
+        // The next queued message starts only after this turn has fully ended.
+        queueMicrotask(drain);
+      }
+    })();
+  }
+
+  const api: ChatController = {
     state() {
       return state;
     },
@@ -109,46 +215,65 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     },
 
     send(text) {
-      const prompt = text.trim();
-      if (prompt.length === 0) return;
-      if (state.running) return;
+      api.submit(typeof text === "string" ? { text } : text);
+    },
 
-      const turn = { controller: new AbortController(), settled: false };
-      active = turn;
-      publish(beginTurn(state, prompt, nextId()));
+    submit(submission) {
+      if (submission.text.trim().length === 0) return "ignored";
+      if (state.running || active !== null) {
+        queueSequence += 1;
+        publishQueue({ ...queue, items: [...queue.items, { id: `queued-${String(queueSequence)}`, submission, createdAt: now() }] });
+        return "queued";
+      }
+      // A new message from the user after Stop is an explicit go-ahead for the queue too.
+      if (queue.paused) publishQueue({ ...queue, paused: false });
+      start(submission);
+      return "started";
+    },
 
-      const settle = (outcome: ChatTurnOutcome) => {
-        if (turn.settled) return;
-        turn.settled = true;
-        finish(outcome);
+    queue() {
+      return queue;
+    },
+
+    subscribeQueue(listener) {
+      queueListeners.add(listener);
+      return () => {
+        queueListeners.delete(listener);
       };
+    },
 
-      void (async () => {
-        try {
-          const outcome = await deps.sendTurn({
-            prompt,
-            signal: turn.controller.signal,
-            onEvent: (event) => {
-              if (turn.settled) return;
-              publish(applyAgentEvent(state, event));
-            },
-          });
-          settle(outcome);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          settle({
-            stop: turn.controller.signal.aborted ? "cancelled" : "provider-error",
-            reason: turn.controller.signal.aborted ? "You cancelled this run." : message,
-          });
-        } finally {
-          if (active === turn) active = null;
-        }
-      })();
+    updateQueued(id, submission) {
+      if (submission.text.trim().length === 0) return;
+      publishQueue({ ...queue, items: queue.items.map((item) => (item.id === id ? { ...item, submission } : item)) });
+    },
+
+    removeQueued(id) {
+      publishQueue({ ...queue, items: queue.items.filter((item) => item.id !== id) });
+    },
+
+    moveQueued(id, delta) {
+      const index = queue.items.findIndex((item) => item.id === id);
+      const target = index + delta;
+      if (index < 0 || target < 0 || target >= queue.items.length) return;
+      const items = [...queue.items];
+      const [moved] = items.splice(index, 1);
+      items.splice(target, 0, moved as ChatQueueItem);
+      publishQueue({ ...queue, items });
+    },
+
+    clearQueue() {
+      publishQueue({ items: [], paused: false });
+    },
+
+    resumeQueue() {
+      publishQueue({ ...queue, paused: false });
+      drain();
     },
 
     stop() {
       const turn = active;
       if (turn === null) return;
+      if (queue.items.length > 0) publishQueue({ ...queue, paused: true });
       turn.controller.abort();
       active = null;
       // Immediate, so the button does what it says; the loop's own ending is then suppressed
@@ -160,6 +285,7 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     },
 
     reset() {
+      publishQueue({ items: [], paused: false });
       if (active !== null) {
         active.settled = true;
         active.controller.abort();
@@ -172,4 +298,5 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
       return active?.controller.signal ?? null;
     },
   };
+  return api;
 }

@@ -268,8 +268,11 @@ describe("what a phone sees inside the panes", () => {
       />,
     );
 
-    expect(html).toContain("text-base");
-    expect(html).toContain("sm:text-[12.5px]");
+    // 16 px below `lg` (a landscape phone is wider than `sm`) and on any coarse pointer; the
+    // compact 12.5 px is the desktop's.
+    expect(html).toContain("max-lg:text-base");
+    expect(html).toContain("pointer-coarse:text-base");
+    expect(html).toContain("text-[12.5px]");
     // Enter on a phone's keyboard inserts a newline; explicit Arrow action sends.
     expect(html.toLowerCase()).toContain('enterkeyhint="enter"');
     expect(html).toContain("min-h-[38px]");

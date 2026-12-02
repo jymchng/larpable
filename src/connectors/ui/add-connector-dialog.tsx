@@ -240,7 +240,7 @@ export function AddConnectorDialog({ open, onClose, onSaved, editing = null }: A
             data-testid="add-connector-category"
             value={form.category}
             onChange={(event) => update({ category: event.target.value })}
-            className="border-input bg-background h-8 w-full rounded-md border px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9 max-lg:text-base"
+            className="border-input bg-background h-8 w-full rounded-md border px-2 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-11 max-lg:text-base pointer-coarse:text-base"
           >
             {[...BUILTIN_CATEGORIES, ...(BUILTIN_CATEGORIES as readonly string[]).includes(form.category) ? [] : [form.category]].map(
               (category) => (
@@ -262,7 +262,7 @@ export function AddConnectorDialog({ open, onClose, onSaved, editing = null }: A
             onChange={(event) => update({ description: event.target.value })}
             onBlur={blur("description")}
             aria-invalid={show("description") !== undefined}
-            className="border-input bg-background w-full resize-none rounded-md border px-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive max-lg:text-base"
+            className="border-input bg-background w-full resize-none rounded-md border px-2 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive max-lg:text-base pointer-coarse:text-base"
           />
         </Field>
 
@@ -302,11 +302,11 @@ export function AddConnectorDialog({ open, onClose, onSaved, editing = null }: A
                     data-testid={`add-connector-auth-${choice.value}`}
                     checked={form.auth === choice.value}
                     onChange={() => update({ auth: choice.value })}
-                    className="accent-primary mt-0.5"
+                    className="accent-primary mt-0.5 max-lg:size-4"
                   />
                   <span>
                     <span className="block font-medium">{choice.label}</span>
-                    <span className="text-muted-foreground block text-[11.5px]">{choice.hint}</span>
+                    <span className="text-muted-foreground block text-[11.5px] max-lg:text-xs">{choice.hint}</span>
                   </span>
                 </label>
               ))}
@@ -423,7 +423,7 @@ function Field({
       </label>
       {children}
       {hint !== undefined ? (
-        <p id={`${id}-hint`} className="text-muted-foreground mt-0.5 text-[11.5px]">
+        <p id={`${id}-hint`} className="text-muted-foreground mt-0.5 text-[11.5px] max-lg:text-xs">
           {hint}
         </p>
       ) : null}

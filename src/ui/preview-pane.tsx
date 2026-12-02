@@ -68,6 +68,7 @@ import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { describeBuildProgress, type BuildStatus } from "@/ui/build-state";
 import { parsePreviewAddress } from "@/ui/preview-address";
+import { guestPreviewState, type GuestView } from "@/ui/port-browser";
 import { PreviewPanel, previewUrlFor, type PreviewState } from "@/ui/preview-frame";
 import {
   beginBrowser,
@@ -86,6 +87,7 @@ import {
   type ViewportName,
   type ViewportPreset,
 } from "@/ui/viewport";
+import { useMediaQuery } from "@/ui/use-media-query";
 import { cn } from "@/lib/utils";
 
 /** How often the address bar re-reads the frame's location. Cheap, and no faster than a eye. */
@@ -246,6 +248,23 @@ export interface PreviewPaneProps {
    * notification follows the user rather than the layout.
    */
   onRefuseAddress?: (message: string) => void;
+  /**
+   * The workspace port the pane is showing instead of a build (PRD 07 §6.2), or null. Owned by
+   * the caller (`usePortBrowser`), because the Ports panel, the terminal and the new-port notice
+   * open ports too.
+   */
+  guest?: GuestView | null;
+  /**
+   * Open a workspace port: the address bar's `localhost:3000/path?q`. When given, guest addresses
+   * go through the port gateway rather than `onAttach`.
+   */
+  onOpenGuest?: (port: number, path: string) => void;
+  /** Leave the port view (a new build is on screen). */
+  onCloseGuest?: () => void;
+  /** The Ports menu, rendered in the device row. */
+  portsMenu?: ReactNode;
+  /** A one-line notice above the frame ("Port 3000 is ready — Open"). */
+  notice?: ReactNode;
   className?: string;
 }
 
@@ -262,6 +281,11 @@ export function PreviewPane({
   port = 5173,
   onAttach,
   onRefuseAddress,
+  guest = null,
+  onOpenGuest,
+  onCloseGuest,
+  portsMenu,
+  notice,
   className,
 }: PreviewPaneProps) {
   // One reducer for the browser bits: history, what the frame was told to load, and the device.
@@ -269,7 +293,10 @@ export function PreviewPane({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
 
-  const state = mergePreviewStates(phase, app);
+  const merged = mergePreviewStates(phase, app);
+  // A workspace port the user opened wins over the build: it is the last thing they asked for.
+  const state = guest === null ? merged : guestPreviewState(guest);
+  const mergedBuildId = merged.kind === "ready" ? merged.buildId : null;
   // The plan is what the mode *means*, which the pane says out loud in the empty state: a user
   // who switched Prod off should be told that the preview now expects their own server, not
   // handed a hammer that builds output nobody asked for.
@@ -277,7 +304,12 @@ export function PreviewPane({
   // `false` in dev: nothing is built and nothing is served from `dist/`, so the empty pane must
   // not point at the hammer. This is the difference the switch exists to make, in one boolean.
   const builds = modeBuilds(plan);
-  const preset = viewportFor(browser.viewport);
+  // Below `lg` the frame is always the pane's own width: the pane is already phone-sized, so a
+  // tablet or desktop preset would only shrink the same page to fit (the toolbar hides the three
+  // buttons there too). The chosen preset is kept, and applies again on a wider window. A media
+  // query that is false without `matchMedia` (jsdom), so tests keep rendering the preset.
+  const phone = useMediaQuery("(max-width: 1023.98px)");
+  const preset = viewportFor(phone ? "desktop" : browser.viewport);
   const ready = state.kind === "ready";
   const buildId = state.kind === "ready" ? state.buildId : null;
   const url = buildId === null ? null : previewUrlFor(buildId);
@@ -288,6 +320,24 @@ export function PreviewPane({
   useEffect(() => {
     dispatch({ type: "reset" });
   }, [buildId]);
+
+  // An opened port is a navigation to its path; re-opening (a new nonce) reloads it.
+  const guestNonce = guest?.kind === "open" ? guest.nonce : null;
+  const guestPath = guest?.kind === "open" ? guest.path : null;
+  useEffect(() => {
+    if (guestNonce === null || guestPath === null) return;
+    dispatch({ type: "navigate", path: guestPath });
+  }, [guestNonce, guestPath]);
+
+  // A *new* build on screen ends the port view: the user asked for that build after the port.
+  const lastBuild = useRef(mergedBuildId);
+  const closeGuestRef = useRef(onCloseGuest);
+  closeGuestRef.current = onCloseGuest;
+  useEffect(() => {
+    if (mergedBuildId === lastBuild.current) return;
+    lastBuild.current = mergedBuildId;
+    if (mergedBuildId !== null) closeGuestRef.current?.();
+  }, [mergedBuildId]);
 
   const observe = useCallback(() => {
     if (buildId === null) return;
@@ -327,6 +377,11 @@ export function PreviewPane({
         dispatch({ type: "navigate", path: target.path });
         return;
       }
+      // The port gateway: every port the workspace listens on, checked before the frame moves.
+      if (onOpenGuest !== undefined) {
+        onOpenGuest(target.port, target.path);
+        return;
+      }
       // The same guest server the pane is already showing: a navigation, not a new session. That
       // keeps the page's own state and avoids re-registering a worker for an address the pane is
       // already attached to.
@@ -343,7 +398,7 @@ export function PreviewPane({
       pendingPath.current = target.path;
       onAttach(target.port, target.path);
     },
-    [onAttach, onRefuseAddress, port, state],
+    [onAttach, onOpenGuest, onRefuseAddress, port, state],
   );
 
   // A previewed site can navigate itself — a link, `pushState`, a hash — and none of those fire
@@ -379,15 +434,27 @@ export function PreviewPane({
       <PreviewPanel
         state={state}
         onReload={(id) => {
+          if (guest !== null) {
+            // A port is reloaded like a browser reloads a page; a refused one is checked again.
+            if (guest.kind === "open") dispatch({ type: "reload" });
+            else onOpenGuest?.(guest.port, guest.path);
+            return;
+          }
           dispatch({ type: "reload" });
           onRefresh(id ?? undefined);
         }}
         toolbar={
           <PreviewToolbar phase={phase} app={app} />
         }
-        strip={build !== undefined ? <BuildStrip build={build} /> : null}
+        strip={
+          <>
+            {notice}
+            {build !== undefined ? <BuildStrip build={build} /> : null}
+          </>
+        }
         deviceActions={
           <>
+            {portsMenu}
             {build !== undefined ? <BuildActions build={build} /> : null}
             {/* The frame's two ways out, side by side (user request: the popout "must be beside
                 the full screen button in the Preview tab"): the popout opens this build's own URL
@@ -421,7 +488,8 @@ export function PreviewPane({
           build === undefined
             ? undefined
             : builds
-              ? "Click the hammer above — Install & build — to build the project in the guest. The real output appears here when it finishes."
+              ? // "Press", not "Click": the same sentence is read on a phone, where nothing is clicked.
+                "Press the hammer above — Install & build — to build the project in the guest. The real output appears here when it finishes."
               : `Prod is off, so nothing is built here: press the reload arrow above and this pane runs the project's dev or start script in the guest, then shows what it serves on guest port ${String(port)}.`
         }
         canGoBack={canGoBack(browser.history)}
@@ -430,11 +498,17 @@ export function PreviewPane({
         // control is gone: it hands the build id to `onRefresh`, which is the same call the
         // removed button made. So it is enabled when there is *something to publish*
         // (`available`), not only when a document is already on screen.
-        reloadDisabled={!available || phase.kind === "starting" || phase.kind === "publishing"}
+        reloadDisabled={
+          guest !== null
+            ? guest.kind === "connecting"
+            : !available || phase.kind === "starting" || phase.kind === "publishing"
+        }
         // One arrow, two jobs: attach to the user's server (dev) or publish the build (prod). The
         // tooltip is the only place the difference is stated before the click.
         reloadTitle={
-          builds
+          guest !== null
+            ? `Load localhost:${String(guest.port)} again`
+            : builds
             ? "Publish the build and load this URL again"
             : `Run the project's dev or start script in the guest, then show what it serves on guest port ${String(port)}`
         }

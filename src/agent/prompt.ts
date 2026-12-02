@@ -66,7 +66,28 @@ export interface SystemPromptOptions {
    * them as tool definitions, which is where tool descriptions belong.
    */
   connectors?: string;
+  /**
+   * The turn's execution mode (PRD 06 §5.8). In `plan` and `ask` the session also removes every
+   * tool that is not read-only, so this section explains a restriction the runtime enforces —
+   * it is not the enforcement.
+   */
+  mode?: AgentMode;
 }
+
+/** How a turn may act. `agent` is the default autonomous mode. */
+export type AgentMode = "agent" | "plan" | "ask";
+
+export const MODE_RULES: Readonly<Record<Exclude<AgentMode, "agent">, readonly string[]>> = {
+  plan: [
+    "This turn is in **Plan** mode. You can read the project (read, list and search files; check status) but you cannot change files, run commands, build or deploy: those tools are not available in this turn.",
+    "Investigate what you need, then answer with a concrete, numbered implementation plan: the files to create or change, what changes in each, the commands to run, and how to verify the result.",
+    "Do not claim to have changed, built or run anything. The procedures above describe Agent mode; follow them only as the plan's content.",
+  ],
+  ask: [
+    "This turn is in **Ask** mode. You can read the project (read, list and search files; check status) but you cannot change files, run commands, build or deploy: those tools are not available in this turn.",
+    "Answer the user's question directly and concisely, citing the files you read. If answering would need a change, say what the change would be instead of making it.",
+  ],
+};
 
 /** PRD §10, "When creating a new project", with this product's tool names. */
 export const CREATE_PROCEDURE: readonly string[] = [
@@ -209,6 +230,10 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
   }
 
   sections.push(["# How to work", "", bulletList(WORKING_RULES)].join("\n"));
+
+  if (options.mode !== undefined && options.mode !== "agent") {
+    sections.push([`# ${options.mode === "plan" ? "Plan" : "Ask"} mode`, "", bulletList(MODE_RULES[options.mode])].join("\n"));
+  }
 
   // Last, on purpose: models weight the end of a long prompt, and this is the failure that
   // costs the most trust.

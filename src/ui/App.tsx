@@ -15,13 +15,10 @@ import { AppSidebar } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
 import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
-import { downloadZip } from "@/ui/zip-export";
-import { remapWorkspacePath } from "@/ui/file-operations";
-import { type SlashCommand } from "@/ui/slash-commands";
 import { CommandPalette, type CommandDef } from "@/ui/command-palette";
 import { ToastHost } from "@/ui/components/toast";
 import { IconButton } from "@/ui/components/icon-button";
-import { FileExplorer, FileViewer, FILE_VIEWER_LIMIT_BYTES } from "@/ui/file-explorer";
+import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
@@ -46,6 +43,9 @@ import {
   type SurfaceKind,
 } from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
+import { usePortBrowser } from "@/ui/port-browser";
+import { localUrlFor, newlyReadyHttpPort, PortNotice, PortsMenu } from "@/ui/ports-panel";
+import { useWorkspacePorts } from "@/ui/use-workspace-ports";
 import { SettingsPage } from "@/ui/settings-page";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
@@ -61,12 +61,16 @@ import { useKeyboardShortcuts } from "@/ui/use-shortcuts";
 import { useLlmSettings } from "@/ui/use-llm-settings";
 import { usePreviewSettings } from "@/ui/use-preview-settings";
 import { useWorkspaceFiles } from "@/ui/use-workspace-files";
+import { createWorkspaceService, useReconciliation, WorkspaceServiceContext } from "@/workspace";
+import { createWorkspaceIntents, WorkspaceIntentsContext } from "@/workspace/intents";
+import { useComposerDraft } from "@/composer/draft-store";
+import type { ComposerHostCapabilities, ComposerSubmission } from "@/composer/types";
+import type { ComposerBinding } from "@/ui/prompt-composer";
 import { useNotifications } from "@/ui/use-notifications";
 import { useNetlify } from "@/ui/use-netlify";
 import { usePreview } from "@/ui/use-preview";
 import { useProjects } from "@/ui/use-projects";
 import { useToast } from "@/ui/use-toast";
-import { looksLikeText } from "@/ui/files-tree";
 import { describeEnvironment } from "@/env/status";
 import type { WorkspacePresetKind } from "@/ui/preferences";
 
@@ -181,6 +185,13 @@ export function App() {
       // Connectors page shows; nothing else to do here.
     });
   }, [connectorService]);
+  // The workspace (PRD 06 §4): ONE service per machine, shared by the Explorer, the Composer's
+  // attachments and the agent's change attribution. Unkernel owns the files; this is the API.
+  const workspaceService = useMemo(() => createWorkspaceService(environment.environment), [environment.environment]);
+  // External changes (terminal, builds, dev servers) surface as `observed` events (§6.12).
+  useReconciliation(workspaceService);
+  // How the Composer, the Explorer and the chat ask each other for things (§7.4).
+  const workspaceIntents = useMemo(() => createWorkspaceIntents(), []);
   // The tools receive the same objects the panes render: one build, one preview, one truth.
   const chat = useAgentChat({
     environment: environment.environment,
@@ -191,6 +202,7 @@ export function App() {
     ...(selectedTools === null ? {} : { selectedTools }),
     connectors: connectorService,
     sessionId: sessionKey,
+    workspace: workspaceService,
   });
 
   // Everything the app has to *announce* is a toast. `notifications.ts` derives one
@@ -207,6 +219,52 @@ export function App() {
     app: appPreview.state,
     netlify: netlify.status,
   });
+
+  // PRD 07: the workspace's listening ports (one discovery per machine and project) and the
+  // gateway that lets the preview reach them as `localhost:<port>`. `portBrowser` is what the
+  // address bar, the Ports panel, terminal links and the new-port notice all open ports through.
+  const [portNotice, setPortNotice] = useState<number | null>(null);
+  const workspacePorts = useWorkspacePorts({
+    environment: environment.environment,
+    workspaceId: projects.state.active?.id ?? "default",
+    onEvents: (events) => {
+      const ready = newlyReadyHttpPort(events);
+      if (ready !== null) setPortNotice(ready.port);
+      // A notice for a port that went away would open an error page.
+      for (const event of events) {
+        if (event.type === "port.closed") setPortNotice((current) => (current === event.port.port ? null : current));
+      }
+    },
+  });
+  const portBrowser = usePortBrowser({
+    resolve: workspacePorts.resolve,
+    gateway: workspacePorts.gateway,
+    unavailableReason:
+      environment.environment === null ? "The Linux machine is not running, so the workspace has no ports to open." : null,
+  });
+  const openPort = useCallback(
+    (port: number, path = "/") => {
+      setPortNotice((current) => (current === port ? null : current));
+      // A phone switches to its Preview stage; a laptop already shows it.
+      workspaceIntents.dispatch({ type: "openPreview" });
+      void portBrowser.open(port, path);
+    },
+    [portBrowser, workspaceIntents],
+  );
+  const copyPortUrl = useCallback(
+    (port: number) => {
+      const url = localUrlFor(port);
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          toast.raise({ id: "port-copy", message: `Copied ${url}`, tone: "success" });
+        } catch {
+          toast.raise({ id: "port-copy", message: `Could not copy ${url}: the browser refused clipboard access.`, tone: "danger" });
+        }
+      })();
+    },
+    [toast],
+  );
 
   const distroQuery = useQuery(distroAssetsQueryOptions);
   const distro = summarizeDistro(
@@ -308,97 +366,54 @@ export function App() {
     setSurface("connectors");
   }, []);
 
-  // The prompt the landing page and the chat composer share: a prompt typed on the
-  // landing page is already in the chat's composer when the workspace opens (§12.3).
-  const [draft, setDraft] = useState("");
+  // On a wide screen "open this file" means: the inspector, on its Files tab, in the workspace.
+  // (Phones switch to the Files stage in the Dashboard.)
+  useEffect(
+    () =>
+      workspaceIntents.subscribe((intent) => {
+        if (intent.type !== "openFile" && intent.type !== "revealDirectory") return;
+        updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+        setSurface("workspace");
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- both setters are stable
+    [workspaceIntents],
+  );
+  // The draft the landing page and the chat composer share (text, attachments, mode), one per
+  // project and persisted (PRD 06 §5.12): a prompt typed on the landing page is already in the
+  // chat's composer when the workspace opens (§12.3).
+  const composerDraft = useComposerDraft(sessionKey);
+  // A draft to hand to the project that is being created (blocked machine, template brief):
+  // applied once the new project's key is live, so it lands in that project's draft.
+  const pendingHandoff = useRef<ComposerSubmission | null>(null);
+  const applyDraft = composerDraft.onDraftChange;
+  useEffect(() => {
+    const handoff = pendingHandoff.current;
+    if (handoff === null) return;
+    pendingHandoff.current = null;
+    applyDraft({ text: handoff.text, attachments: handoff.attachments, mode: handoff.mode });
+  }, [sessionKey, applyDraft]);
 
   // ---------------------------------------------------------------------------
   // The workspace's inspector: files, changes (§9). Machine health is in Settings diagnostics; the inspector inspects the project.
   // ---------------------------------------------------------------------------
-  const files = useWorkspaceFiles({ environment: environment.environment });
+  const files = useWorkspaceFiles({ environment: environment.environment, service: workspaceService });
 
-  // The viewer's content, for the selected file. Read on selection, not cached: the
-  // agent may rewrite the file between two selections.
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [manualEditedPaths, setManualEditedPaths] = useState<ReadonlySet<string>>(() => new Set());
-  const [viewer, setViewer] = useState<{ text: string | null; note: string | null; loading: boolean; sizeBytes: number | null; imageUrl?: string | null }>({
-    text: null,
-    note: null,
-    loading: false,
-    sizeBytes: null,
-    imageUrl: null,
-  });
-  const readToken = useRef(0);
-
-  const openFile = useCallback(
-    (path: string) => {
-      setSelectedPath(path);
-      setViewer({ text: null, note: null, loading: true, sizeBytes: null });
-      const token = readToken.current + 1;
-      readToken.current = token;
-      void (async () => {
-        try {
-          const bytes = await files.read(path);
-          if (readToken.current !== token) return;
-          if (bytes.byteLength > FILE_VIEWER_LIMIT_BYTES) {
-            setViewer({
-              text: null,
-              note: `This file is ${(bytes.byteLength / 1024).toFixed(0)} KB — too large for the read-only viewer. Read it in the terminal instead.`,
-              loading: false,
-              sizeBytes: bytes.byteLength,
-            });
-            return;
-          }
-      const mime = imageMime(path);
-      if (mime !== null) {
-        const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
-        setViewer({ text: null, note: null, loading: false, sizeBytes: bytes.byteLength, imageUrl: `data:${mime};base64,${btoa(binary)}` });
-        return;
-      }
-          // A strict decoder refuses invalid UTF-8, which is the honest way to say
-          // "this is not text": an image or a font renders as mangled characters.
-          try {
-            const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-            if (readToken.current !== token) return;
-            setViewer({ text, note: looksLikeText(path) ? null : "Read as text.", loading: false, sizeBytes: bytes.byteLength });
-          } catch {
-            if (readToken.current !== token) return;
-            setViewer({
-              text: null,
-              note: `This file is not text (${String(bytes.byteLength)} bytes). The viewer shows text files only.`,
-              loading: false,
-              sizeBytes: bytes.byteLength,
-            });
-          }
-        } catch (cause) {
-          if (readToken.current !== token) return;
-          setViewer({
-            text: null,
-            note: `The file could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
-            loading: false,
-            sizeBytes: null,
-          });
-        }
-      })();
-    },
-    [files],
-  );
 
   // ---------------------------------------------------------------------------
   // Creation flow (§12): a prompt becomes a project whose name is derived from the
   // prompt and never overwrites another; then the workspace opens and the agent starts
   // when the machine is ready — otherwise the prompt waits in the composer, visibly.
   // ---------------------------------------------------------------------------
-  const createFromPrompt = useCallback(
-    (prompt: string) => {
+  const createFromSubmission = useCallback(
+    (submission: ComposerSubmission) => {
+      const prompt = submission.text;
       const name = uniqueName(deriveProjectName(prompt), projects.state.projects.map((p) => p.name));
       void projects.create(name).then(() => {
         setSurface("workspace");
         if (!chat.blocked && chat.problem === null) {
-          setDraft("");
-          chat.send(prompt);
+          chat.submit(submission);
         } else {
-          setDraft(prompt);
+          pendingHandoff.current = submission;
           toast.raise({
             id: "creation-wait",
             message:
@@ -412,13 +427,17 @@ export function App() {
     },
     [projects, chat, toast],
   );
+  const createFromPrompt = useCallback(
+    (prompt: string) => createFromSubmission({ text: prompt, attachments: [], mode: "agent" }),
+    [createFromSubmission],
+  );
 
   const createFromTemplate = useCallback(
     (template: TemplateDef) => {
       const name = uniqueName(deriveProjectName(template.name), projects.state.projects.map((p) => p.name));
       void projects.create(name).then(() => {
         setSurface("workspace");
-        setDraft(template.prompt);
+        pendingHandoff.current = { text: template.prompt, attachments: [], mode: "agent" };
         toast.raise({
           id: "template-created",
           message: `Created “${name}”. The template's starting brief is in the composer — edit it, then send.`,
@@ -521,40 +540,14 @@ export function App() {
   // Inspector bodies (§9). Files and changes — the two views that inspect the project.
   // ---------------------------------------------------------------------------
   const inspectorBodies = {
+    // PRD 06 §6: the Explorer (tree, tabs, editor, preview, search, changes) on the shared
+    // workspace service. It persists its own layout per project and never stores contents.
     files: (
-      <FileExplorer
-        tree={files.tree}
-        changedPaths={new Set(files.changes.map((change) => change.path))}
-        selectedPath={selectedPath}
-        onSelect={openFile}
-        onBackToTree={() => setSelectedPath(null)}
-        unavailable={files.unavailable}
-        error={files.error}
-        onRefresh={files.refresh}
-        onCreateFile={(path) => { void files.createFile(path).then(() => setSelectedPath(path)).catch((error: unknown) => toast.raise({ id: "file-create-failed", message: `Could not create file: ${String(error)}`, tone: "danger" })); }}
-        onCreateFolder={(path) => { void files.createDirectory(path).catch((error: unknown) => toast.raise({ id: "folder-create-failed", message: `Could not create folder: ${String(error)}`, tone: "danger" })); }}
-        onRename={(path, newPath) => { const name = newPath.split("/").at(-1) ?? newPath; void files.renamePath(path, name).then((renamed) => setSelectedPath((current) => remapWorkspacePath(current, path, renamed))).catch((error: unknown) => toast.raise({ id: "file-rename-failed", message: `Could not rename path: ${String(error)}`, tone: "danger" })); }}
-        onDelete={(path) => { void files.deletePath(path).then(() => { if (selectedPath === path || selectedPath?.startsWith(`${path}/`)) setSelectedPath(null); }).catch((error: unknown) => toast.raise({ id: "file-delete-failed", message: `Could not delete path: ${String(error)}`, tone: "danger" })); }}
-        onDuplicate={(path) => { void files.duplicatePath(path).catch((error: unknown) => toast.raise({ id: "file-duplicate-failed", message: `Could not duplicate path: ${String(error)}`, tone: "danger" })); }}
-        onCopy={(path, destination) => { void files.copyPath(path, destination).catch((error: unknown) => toast.raise({ id: "file-copy-failed", message: `Could not copy path: ${String(error)}`, tone: "danger" })); }}
-        onMove={(path, destination) => { void files.movePath(path, destination).then(() => setSelectedPath((current) => remapWorkspacePath(current, path, destination))).catch((error: unknown) => toast.raise({ id: "file-move-failed", message: `Could not move path: ${String(error)}`, tone: "danger" })); }}
-        onDownloadFile={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
-        onDownloadFolderZip={(path) => { void files.readDirectory(path).then((archive) => downloadZip(`${path.split("/").at(-1) ?? "folder"}.zip`, archive)).catch((error: unknown) => toast.raise({ id: "folder-download-failed", message: `Could not download folder: ${String(error)}`, tone: "danger" })); }}
-        onUpload={(directory, upload) => { void Promise.all(Array.from(upload).map(async (file) => ({ path: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))).then((items) => files.uploadFiles(directory, items)).catch((error: unknown) => toast.raise({ id: "file-upload-failed", message: `Could not upload files: ${String(error)}`, tone: "danger" })); }}
-        viewer={
-          <FileViewer
-            path={selectedPath}
-            text={viewer.text}
-            note={viewer.note}
-            sizeBytes={viewer.sizeBytes}
-            imageUrl={viewer.imageUrl}
-            loading={viewer.loading}
-            onDownload={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
-            onSave={async (path, expectedText, content) => { await files.saveText(path, expectedText, content); setManualEditedPaths((paths) => new Set([...paths, path])); openFile(path); }}
-            onReload={openFile}
-            manualChange={selectedPath !== null && manualEditedPaths.has(selectedPath)}
-          />
-        }
+      <WorkspaceExplorer
+        service={workspaceService}
+        storageKey={sessionKey}
+        unavailableReason={files.unavailable}
+        onNotify={(message, tone) => toast.raise({ id: `explorer-${tone}`, message, tone })}
       />
     ),
     changes: (
@@ -586,13 +579,80 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
+  // The Composer (PRD 06 §5): what its commands can do here. A capability that does not work
+  // in this app state is left out, so its command is not offered.
+  // ---------------------------------------------------------------------------
+  const composerHost: ComposerHostCapabilities = {
+    openFiles: () => {
+      updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+      setSurface("workspace");
+      // Through the intents bus too, so a phone or tablet switches to its Files stage.
+      workspaceIntents.dispatch({ type: "revealDirectory", path: "" });
+    },
+    openTerminal: () => {
+      setTerminalRequest((request) => request + 1);
+      setSurface("workspace");
+    },
+    ...(preview.available
+      ? {
+          openPreview: () => {
+            setSurface("workspace");
+            preview.refresh(lastSuccessful?.id);
+          },
+        }
+      : {}),
+    ...(build.port === null
+      ? {}
+      : {
+          build: () => {
+            updatePreferences({ bottomPanelOpen: true });
+            setSurface("workspace");
+            build.run();
+          },
+        }),
+    openSettings: () => navigateToSettings("ai"),
+    openConnectors: () => openConnectors(),
+    clearConversation: () => {
+      if (chat.state.entries.length > 0 && !window.confirm("Clear this conversation? The messages cannot be restored.")) return;
+      chat.reset();
+      composerDraft.clear();
+    },
+    ...(chat.state.running ? { stop: chat.stop } : {}),
+  };
+  const workspaceComposer: ComposerBinding = {
+    ...composerDraft.binding,
+    onSubmit: (submission) => chat.submit(submission),
+    running: chat.state.running,
+    onStop: chat.stop,
+    queue: chat.queue,
+    onEditQueued: chat.editQueued,
+    onRemoveQueued: chat.removeQueued,
+    onMoveQueued: chat.moveQueued,
+    onClearQueue: chat.clearQueue,
+    host: composerHost,
+    service: workspaceService,
+  };
+  // The landing composer creates a project from the submission; the machine is not needed yet.
+  const landingComposer: ComposerBinding = {
+    ...composerDraft.binding,
+    onSubmit: (submission) => {
+      createFromSubmission(submission);
+      return true;
+    },
+    canQueue: false,
+    host: { openSettings: composerHost.openSettings, openConnectors: composerHost.openConnectors },
+    service: workspaceService,
+  };
+
+  // ---------------------------------------------------------------------------
   // The landing page (§4).
   // ---------------------------------------------------------------------------
   const landing = (
     <Landing
-      draft={draft}
-      onDraftChange={setDraft}
+      draft={composerDraft.draft.text}
+      onDraftChange={(text) => composerDraft.onDraftChange({ ...composerDraft.draft, text })}
       onSubmitPrompt={createFromPrompt}
+      composer={landingComposer}
       onCreateTemplate={createFromTemplate}
       onOpenProject={openProjectFromList}
       onRenameProject={renameProjectFromLists}
@@ -639,6 +699,9 @@ export function App() {
   const workspaceChangesCount = deriveChanges(chat.state.entries).length;
   const workspaceBuildLabel =
     build.status.kind === "none" ? null : build.status.kind === "running" ? "building" : build.status.kind;
+  // The command palette's open state. Declared before the workspace, whose phone header and
+  // drawer open it (a phone has no shortcut keys).
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const workspace = (
     <Dashboard
       version={__APP_VERSION__}
@@ -657,6 +720,9 @@ export function App() {
       onOpenProject={openProjectFromList}
       onNewProject={() => setSurface("landing")}
       onOpenProjects={() => setSurface("projects")}
+      onOpenHome={() => setSurface("landing")}
+      onOpenConnectors={() => openConnectors()}
+      onOpenPalette={() => setPaletteOpen(true)}
       theme={preferences.theme}
       onToggleTheme={() =>
         updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
@@ -699,84 +765,7 @@ export function App() {
           unavailableReason={chat.problem}
           blocked={chat.blocked}
           blockedReason={chat.blockedReason}
-          draft={draft}
-          onDraftChange={setDraft}
-          onSlashCommand={(command: SlashCommand) => {
-            switch (command.id) {
-              case "clear":
-              case "new":
-                chat.reset();
-                setDraft("");
-                break;
-              case "stop":
-                chat.stop();
-                break;
-              case "help":
-                // The composer renders the catalog locally; help must not consume an agent turn.
-                break;
-              case "settings":
-              case "model":
-              case "tools":
-                navigateToSettings("ai");
-                break;
-              case "agent":
-                chat.send("Explain the agent's available capabilities and which tools are enabled in this session.");
-                break;
-              case "status":
-                navigateToDiagnostics();
-                break;
-              case "preview":
-                setSurface("workspace");
-                preview.refresh(lastSuccessful?.id);
-                break;
-              case "files":
-                updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
-                setSurface("workspace");
-                break;
-              case "changes":
-                updatePreferences({ inspectorOpen: true, inspectorTab: "changes" });
-                setSurface("workspace");
-                break;
-              case "build":
-                updatePreferences({ bottomPanelOpen: true });
-                setSurface("workspace");
-                build.run();
-                break;
-              case "terminal":
-                setTerminalRequest((request) => request + 1);
-                setSurface("workspace");
-                break;
-              case "theme":
-                updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" });
-                break;
-              case "export": {
-                void (async () => {
-                  try {
-                    const entries = files.entries.filter((entry) => entry.kind === "file");
-                    const archiveFiles = await Promise.all(entries.map(async ({ path }) => ({ path, bytes: await files.read(path) })));
-                    const name = projects.state.active?.name ?? "project";
-                    downloadZip(`${name.replace(/[^A-Za-z0-9._-]+/g, "-")}.zip`, archiveFiles);
-                    toast.raise({ id: "project-exported", message: `Downloaded ${archiveFiles.length} project files as ZIP.`, tone: "success" });
-                  } catch (error) {
-                    toast.raise({ id: "project-export-failed", message: `Could not export project: ${error instanceof Error ? error.message : String(error)}`, tone: "danger" });
-                  }
-                })();
-                break;
-              }
-              case "retry":
-                chat.send("Try the previous request again using the current project state. This is a new model attempt, not an exact replay.");
-                break;
-              case "undo":
-                chat.send("Attempt to undo the agent's most recent project change after inspecting the current state; report if it cannot be done. This is not a guaranteed rollback.");
-                break;
-              case "compact":
-                chat.send("Summarize and compact the conversation context so far.");
-                break;
-              case "explain":
-                chat.send("Explain the current project and conversation context.");
-                break;
-            }
-          }}
+          composer={workspaceComposer}
         />
       }
       terminal={
@@ -785,6 +774,8 @@ export function App() {
           cwd={DEFAULT_WORKSPACE_PATH}
           openShell={environment.openShell}
           unavailableReason={environment.error}
+          // PRD 07 §11.2: a printed `http://localhost:3000/` opens in this app's browser.
+          onOpenLocalUrl={({ port, path }) => openPort(port, path)}
         />
       }
       preview={
@@ -808,6 +799,29 @@ export function App() {
           // down to say something the user can read over it.
           onRefuseAddress={(message) =>
             toast.raise({ id: "preview-address", message, tone: "danger" })
+          }
+          // PRD 07 §6.2: `localhost:3000` goes through the workspace's port gateway.
+          guest={portBrowser.view}
+          onOpenGuest={(port, path) => void portBrowser.open(port, path)}
+          onCloseGuest={portBrowser.close}
+          portsMenu={
+            <PortsMenu
+              ports={workspacePorts.ports}
+              onOpen={(port) => openPort(port)}
+              onCopy={copyPortUrl}
+              unavailableReason={
+                environment.environment === null ? "Start the Linux machine to see the servers listening in it." : null
+              }
+            />
+          }
+          notice={
+            portNotice !== null && !(portBrowser.view?.kind === "open" && portBrowser.view.port === portNotice) ? (
+              <PortNotice
+                port={portNotice}
+                onOpen={() => openPort(portNotice)}
+                onDismiss={() => setPortNotice(null)}
+              />
+            ) : null
           }
         />
       }
@@ -869,8 +883,8 @@ export function App() {
   // ---------------------------------------------------------------------------
   // Command palette (§16): every command maps to a real action, and commands that would
   // do nothing right now remove themselves (`available: false`).
+  // (`paletteOpen` is declared above the workspace: its header has a palette button.)
   // ---------------------------------------------------------------------------
-  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const commands: CommandDef[] = useMemo(() => {
     return [
@@ -1016,6 +1030,8 @@ export function App() {
   );
 
   return (
+    <WorkspaceServiceContext.Provider value={workspaceService}>
+    <WorkspaceIntentsContext.Provider value={workspaceIntents}>
     <ConnectorServiceProvider service={connectorService} sessionId={sessionKey} onOpenConnectors={openConnectors}>
       <AppShell
         surface={surface}
@@ -1032,5 +1048,7 @@ export function App() {
           container with `overflow-x-clip` would be clipped by it. */}
       <ToastHost toasts={toast.toasts} onDismiss={toast.dismiss} />
     </ConnectorServiceProvider>
+    </WorkspaceIntentsContext.Provider>
+    </WorkspaceServiceContext.Provider>
   );
 }

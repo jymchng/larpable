@@ -162,7 +162,7 @@ export function ConnectorDirectory({
           data-testid="connectors-category"
           value={query.category}
           onChange={(event) => update({ category: event.target.value })}
-          className="border-input bg-background h-8 rounded-md border px-2 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9"
+          className="border-input bg-background h-8 rounded-md border px-2 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-11 max-lg:text-base pointer-coarse:text-base"
         >
           <option value="">All categories</option>
           {categories.map((category) => (
@@ -180,7 +180,7 @@ export function ConnectorDirectory({
           data-testid="connectors-sort"
           value={query.sort}
           onChange={(event) => update({ sort: event.target.value as DirectorySort })}
-          className="border-input bg-background h-8 rounded-md border px-2 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9"
+          className="border-input bg-background h-8 rounded-md border px-2 text-[12.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-11 max-lg:text-base pointer-coarse:text-base"
         >
           <option value="az">A–Z</option>
           <option value="recent">Recently added</option>

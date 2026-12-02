@@ -17,6 +17,10 @@ function Input({ className, type = "text", ...props }: ComponentProps<"input">) 
       data-slot="input"
       className={cn(
         "border-input bg-background h-8 w-full min-w-0 rounded-md border px-2 py-0.5 text-sm shadow-xs transition-[color,box-shadow]",
+        // A phone (or any coarse pointer) gets 16 px text — iOS zooms the page into any field
+        // whose text is smaller — and a 44 px box, since an input cannot carry `tap-target`'s
+        // `::after`. A caller's own desktop size (`text-[12px]`, `h-8`) still applies at `lg`.
+        "max-lg:min-h-11 max-lg:text-base pointer-coarse:text-base",
         "placeholder:text-muted-foreground",
         "focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]",
         "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",

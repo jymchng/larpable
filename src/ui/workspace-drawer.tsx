@@ -13,9 +13,9 @@
  * - **No duplication without a reason.** The bar's four appear here too — the drawer is
  *   the map, and a map that omits the main roads is a trap — but each is *the same
  *   destination doing the same thing* through the same `setStage` verb, not a second
- *   navigation system. App destinations that already have a home (the surface switcher's
- *   Home and Settings tabs) are not repeated; what the drawer adds is the project
- *   context and the workspace's secondary tools, which no other mobile surface lists.
+ *   navigation system. On a phone the workspace hides the shell's header and surface
+ *   switcher (one header bar, not three), so the app destinations those carried — Home,
+ *   Connectors, Settings, the command palette — are listed here, under "App".
  * - **Rows, not cards.** The drawer is a menu; hairline groups and spacing do the
  *   structuring, and nothing inside it needs a border of its own.
  * - **It closes on use.** Navigating from the drawer closes it — a drawer that stays
@@ -27,7 +27,7 @@
  * implementation for both the drawer and the bottom sheets, so the two can never drift.
  */
 
-import { Hammer, ListChecks, Plus, FolderKanban, type LucideIcon } from "lucide-react";
+import { Command, Hammer, Home, ListChecks, Plug, Plus, FolderKanban, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Sheet } from "@/ui/components/sheet";
@@ -51,6 +51,15 @@ export interface WorkspaceDrawerProps {
   onOpenSettings: () => void;
   onNewProject: () => void;
   onOpenProjects: () => void;
+  /**
+   * The app's Home (the landing surface). Optional so older callers still render; on a phone
+   * the workspace hides the shell's header and switcher, so the drawer is where Home lives.
+   */
+  onOpenHome?: () => void;
+  /** The Connectors surface — the shell header's plug, which the workspace hides on a phone. */
+  onOpenConnectors?: () => void;
+  /** The command palette — the touch way in to what desktop users reach with a shortcut. */
+  onOpenPalette?: () => void;
   /** The project the workspace is working on, or null before one is open. */
   activeProjectName: string | null;
   version: string;
@@ -68,6 +77,9 @@ export function WorkspaceDrawer({
   onOpenSettings,
   onNewProject,
   onOpenProjects,
+  onOpenHome,
+  onOpenConnectors,
+  onOpenPalette,
   activeProjectName,
   version,
 }: WorkspaceDrawerProps): ReactNode {
@@ -123,7 +135,7 @@ export function WorkspaceDrawer({
 
       <DrawerGroup label="Project">
         <div data-testid="drawer-project" className="px-2 py-1">
-          <p className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+          <p className="text-muted-foreground text-[12px] lg:text-[10px] font-semibold tracking-[0.1em] uppercase">
             Current
           </p>
           <p className="truncate font-mono text-[12.5px]" title={activeProjectName ?? undefined}>
@@ -140,10 +152,29 @@ export function WorkspaceDrawer({
       </DrawerGroup>
 
       <DrawerGroup label="App">
+        {onOpenHome !== undefined ? (
+          <DrawerRow icon={Home} label="Home" onClick={compose(onClose, onOpenHome)} testId="drawer-open-home" />
+        ) : null}
+        {onOpenConnectors !== undefined ? (
+          <DrawerRow
+            icon={Plug}
+            label="Connectors"
+            onClick={compose(onClose, onOpenConnectors)}
+            testId="drawer-open-connectors"
+          />
+        ) : null}
+        {onOpenPalette !== undefined ? (
+          <DrawerRow
+            icon={Command}
+            label="Command palette"
+            onClick={compose(onClose, onOpenPalette)}
+            testId="drawer-open-palette"
+          />
+        ) : null}
         <DrawerRow icon={STAGE_ICON.tools} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
       </DrawerGroup>
 
-      <p className="text-muted-foreground mt-2 px-2 pb-1 text-right font-mono text-[10px]">v{version}</p>
+      <p className="text-muted-foreground mt-2 px-2 pb-1 text-right font-mono text-[12px] lg:text-[10px]">v{version}</p>
     </Sheet>
   );
 }
@@ -160,7 +191,7 @@ function compose(onClose: () => void, go: () => void): () => void {
 function DrawerGroup({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
     <section className="border-b py-1.5 last:border-b-0">
-      <p className="text-muted-foreground px-2 pb-0.5 text-[10px] font-semibold tracking-[0.1em] uppercase">
+      <p className="text-muted-foreground px-2 pb-0.5 text-[12px] lg:text-[10px] font-semibold tracking-[0.1em] uppercase">
         {label}
       </p>
       <ul>{children}</ul>
@@ -193,7 +224,7 @@ function DrawerRow({
         title={hint}
         onClick={onClick}
         className={cn(
-          "flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-[13px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-[14px] lg:text-[13px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
           active
             ? "bg-accent text-foreground [&_svg]:text-primary"
             : "text-foreground/85 hover:bg-accent/60 hover:text-foreground",

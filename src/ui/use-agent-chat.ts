@@ -34,6 +34,11 @@ import { createChatController, type ChatController } from "@/ui/chat-controller"
 import type { ChatState } from "@/ui/chat";
 import { initialChat } from "@/ui/chat";
 import type { ConnectorPlatform } from "@/connectors/core/manager";
+import type { ChatQueueState, ChatSubmission } from "@/ui/chat-controller";
+import type { AgentEvent } from "@/agent/loop";
+import type { ComposerSubmission, QueuedMessage } from "@/composer/types";
+import { describeLimitations, resolveSubmission } from "@/composer/context";
+import type { WorkspaceService } from "@/workspace/types";
 
 export interface UseAgentChatOptions {
   environment: ExecutionEnvironment | null;
@@ -52,11 +57,28 @@ export interface UseAgentChatOptions {
   connectors?: ConnectorPlatform | null;
   /** The conversation the connector selections and approvals belong to. Default `default`. */
   sessionId?: string;
+  /**
+   * The workspace service (PRD 06 §8): attachments are resolved against it when a turn starts,
+   * and the agent's file changes are reported to it so the Explorer can attribute them.
+   */
+  workspace?: WorkspaceService | null;
 }
 
 export interface AgentChatControl {
   state: ChatState;
   send: (text: string) => void;
+  /**
+   * PRD 06 §5.9–5.10: run a Composer submission now, or queue it behind the running turn.
+   * Returns false when nothing was accepted (blocked, or blank), so the Composer keeps the draft.
+   */
+  submit: (submission: ComposerSubmission) => boolean;
+  queue: readonly QueuedMessage[];
+  queuePaused: boolean;
+  editQueued: (id: string, submission: ComposerSubmission) => void;
+  removeQueued: (id: string) => void;
+  moveQueued: (id: string, delta: -1 | 1) => void;
+  clearQueue: () => void;
+  resumeQueue: () => void;
   stop: () => void;
   reset: () => void;
   /** Why the prompt is unusable right now, or null. Rendered next to the box. */
@@ -80,6 +102,8 @@ export interface AgentChatControl {
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   const { environment, settings, build, netlify, preview, root, selectedTools } = options;
+  const workspaceRef = useRef<WorkspaceService | null>(null);
+  workspaceRef.current = options.workspace ?? null;
   const connectorsRef = useRef<{ platform: ConnectorPlatform | null; sessionId: string }>({ platform: null, sessionId: "default" });
   connectorsRef.current = { platform: options.connectors ?? null, sessionId: options.sessionId ?? "default" };
   const availableTools = useMemo(() => {
@@ -114,13 +138,30 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   const controller = useMemo(() => {
     return createChatController({
-      sendTurn: async ({ prompt, signal, onEvent }) => {
+      sendTurn: async ({ prompt, submission, signal, onEvent, notice }) => {
         const current = optionsRef.current;
         const machine = current.environment;
         if (machine === null) {
           throw new Error("There is no Linux machine to run this turn against.");
         }
-        const agentPrompt = await executeComposerCommand(prompt, machine, signal, current.root ?? machine.workspacePath) ?? prompt;
+        const composed = isComposerSubmission(submission.payload) ? submission.payload : null;
+        let agentPrompt = await executeComposerCommand(prompt, machine, signal, current.root ?? machine.workspacePath);
+        if (agentPrompt === null) {
+          if (composed === null) {
+            agentPrompt = prompt;
+          } else {
+            // Resolved now, at the start of the turn, so a queued message sends the latest files.
+            const resolved = await resolveSubmission(workspaceRef.current, { ...composed, text: prompt }, undefined, signal);
+            const limits = describeLimitations(resolved);
+            if (limits !== null) notice?.("warn", limits);
+            agentPrompt = resolved.prompt;
+          }
+        }
+        const workspace = workspaceRef.current;
+        const forward = (event: AgentEvent) => {
+          onEvent(event);
+          if (workspace !== null) attributeAgentChange(workspace, event);
+        };
         if (sessionRef.current === null) {
           sessionRef.current = createAgentSession({
             provider: createProvider(current.settings),
@@ -141,7 +182,10 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
           });
         }
         const session = sessionRef.current;
-        const result = await session.send(agentPrompt, { signal, onEvent });
+        const mode = composed?.mode ?? "agent";
+        const result = await session.send(agentPrompt, { signal, onEvent: forward, ...(mode === "agent" ? {} : { mode }) });
+        // Shell commands and builds change files the tools cannot name: reconcile once per turn.
+        if (workspace !== null) void workspace.reconcile().catch(() => undefined);
         return {
           stop: result.stop,
           reason: result.reason,
@@ -151,10 +195,18 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     });
   }, []);
 
+  const [queueState, setQueueState] = useState<ChatQueueState>({ items: [], paused: false });
+
   useEffect(() => {
     controllerRef.current = controller;
     setState(controller.state());
-    return controller.subscribe(setState);
+    setQueueState(controller.queue());
+    const stopState = controller.subscribe(setState);
+    const stopQueue = controller.subscribeQueue(setQueueState);
+    return () => {
+      stopState();
+      stopQueue();
+    };
   }, [controller]);
 
   // A different guest, provider, model or key is a different conversation: the tool context
@@ -178,11 +230,94 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     [controller, problem],
   );
 
+  const submit = useCallback(
+    (composerSubmission: ComposerSubmission): boolean => {
+      if (problem !== null || blockedReason !== null) return false;
+      return controller.submit(toChatSubmission(composerSubmission)) !== "ignored";
+    },
+    [controller, problem, blockedReason],
+  );
+
+  const queue = useMemo<readonly QueuedMessage[]>(
+    () =>
+      queueState.items.map((item) => ({
+        id: item.id,
+        submission: isComposerSubmission(item.submission.payload) ? item.submission.payload : { text: item.submission.text, attachments: [], mode: "agent" },
+        status: "queued",
+        createdAt: item.createdAt,
+      })),
+    [queueState],
+  );
+
   const stop = useCallback(() => controller.stop(), [controller]);
   const reset = useCallback(() => {
     sessionRef.current = null;
     controller.reset();
   }, [controller]);
 
-  return { state, send, stop, reset, problem, blocked: blockedReason !== null, blockedReason, availableTools };
+  return {
+    state,
+    send,
+    submit,
+    queue,
+    queuePaused: queueState.paused,
+    editQueued: (id, next) => controller.updateQueued(id, toChatSubmission(next)),
+    removeQueued: (id) => controller.removeQueued(id),
+    moveQueued: (id, delta) => controller.moveQueued(id, delta),
+    clearQueue: () => controller.clearQueue(),
+    resumeQueue: () => controller.resumeQueue(),
+    stop,
+    reset,
+    problem,
+    blocked: blockedReason !== null,
+    blockedReason,
+    availableTools,
+  };
+}
+
+function isComposerSubmission(value: unknown): value is ComposerSubmission {
+  return typeof value === "object" && value !== null && typeof (value as ComposerSubmission).text === "string" && Array.isArray((value as ComposerSubmission).attachments);
+}
+
+/** The controller's submission for a Composer one: the payload is resolved when the turn starts. */
+export function toChatSubmission(submission: ComposerSubmission): ChatSubmission<ComposerSubmission> {
+  return {
+    text: submission.text,
+    payload: submission,
+    meta: {
+      attachments: submission.attachments.map((attachment) => ({
+        name: attachment.name,
+        kind: attachment.kind,
+        ...(attachment.path === undefined ? {} : { path: attachment.path }),
+      })),
+      ...(submission.mode === "agent" ? {} : { mode: submission.mode }),
+    },
+  };
+}
+
+/**
+ * Report the agent's own file changes to the workspace (PRD 06 §6.12): attribution only where the
+ * tool says what it touched. Anything else (shell, build) is left to reconciliation as "observed".
+ */
+export function attributeAgentChange(workspace: WorkspaceService, event: AgentEvent): void {
+  if (event.type !== "tool-end" || !event.execution.ok) return;
+  const data = event.execution.data as { path?: unknown; created?: unknown } | undefined;
+  const path = typeof data?.path === "string" ? data.path : null;
+  if (path === null) return;
+  switch (event.execution.name) {
+    case "write_file":
+      workspace.noteAgentChange({ type: data?.created === true ? "file.created" : "file.updated", path });
+      return;
+    case "edit_file":
+      workspace.noteAgentChange({ type: "file.updated", path });
+      return;
+    case "delete_file":
+      workspace.noteAgentChange({ type: "file.deleted", path });
+      return;
+    case "create_directory":
+      workspace.noteAgentChange({ type: "directory.created", path });
+      return;
+    default:
+      return;
+  }
 }

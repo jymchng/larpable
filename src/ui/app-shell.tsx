@@ -21,12 +21,13 @@
  */
 
 import { FolderKanban, LayoutDashboard, Settings as SettingsIcon, LogIn, Plug } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { AppSidebar } from "@/ui/app-sidebar";
 import { TOUCH_TARGET_BLOCK, TOUCH_TARGET_ICON } from "@/ui/touch";
 import { SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
 import { cn } from "@/lib/utils";
+import { useAppHeight, useSoftKeyboardOpen } from "@/ui/use-app-height";
 import { Sheet } from "@/ui/components/sheet";
 
 export interface AppShellProps {
@@ -66,9 +67,16 @@ export function AppShell({
     setSettingsOpen(false);
     if (surface === "settings") onNavigate(lastSurface.current);
   };
+  // While a phone's keyboard is up the switcher steps aside so the field keeps the room
+  // (`globals.css`, `[data-keyboard]`).
+  const keyboardOpen = useSoftKeyboardOpen(useAppHeight());
+  const frame = useRef<HTMLDivElement>(null);
+  useTopChromeVariable(frame);
   return (
     <div
+      ref={frame}
       data-surface={surface}
+      data-keyboard={keyboardOpen ? "true" : "false"}
       data-testid="app-frame"
       className="flex min-h-0 w-full"
       style={{ height: "100%" }}
@@ -79,8 +87,11 @@ export function AppShell({
       <div
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip"
       >
-        <header className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
-          <a href="/" aria-label="Larpable home" className="font-semibold tracking-tight">Larpable</a>
+        {/* `data-shell-chrome`: the workspace has its own header on a phone, so this bar and the
+            switcher step aside there (`globals.css`) — one header bar, not three stacked.
+            `data-top-chrome`: measured for the toast stack's offset (`useTopChromeVariable`). */}
+        <header data-shell-chrome="" data-top-chrome="" className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
+          <a href="/" aria-label="Larpable home" className="inline-flex items-center font-semibold tracking-tight max-lg:min-h-11 max-lg:px-1">Larpable</a>
           <div className="flex items-center gap-1">
             {/* A phone has no sidebar, and the switcher strip keeps to the thumb's two
                 destinations, so Connectors gets a header icon below `lg`. */}
@@ -148,6 +159,8 @@ export function SurfaceSwitcher({
   return (
     <div
       data-testid="surface-switcher"
+      data-shell-chrome=""
+      data-top-chrome=""
       role="group"
       aria-label="Which surface to show"
       // Above the panes (`relative z-10`): each tab's invisible hit margin (`tap-target`'s
@@ -182,4 +195,34 @@ export function SurfaceSwitcher({
       })}
     </div>
   );
+}
+
+/**
+ * Publishes `--top-chrome` on the root element: the bottom edge, in CSS px, of the lowest
+ * visible top bar (the shell header, the switcher, the workspace header — whichever the
+ * surface shows). The phone's toast stack sits just below it (`globals.css`), so a toast never
+ * covers the controls that navigate the app, however many bars the current surface has.
+ */
+function useTopChromeVariable(frame: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const element = frame.current;
+    if (element === null || typeof ResizeObserver === "undefined") return undefined;
+    const root = document.documentElement;
+    const bars = Array.from(element.querySelectorAll<HTMLElement>("[data-top-chrome]"));
+    const measure = (): void => {
+      let bottom = 0;
+      for (const bar of bars) {
+        const rect = bar.getBoundingClientRect();
+        if (rect.height > 0) bottom = Math.max(bottom, rect.bottom);
+      }
+      root.style.setProperty("--top-chrome", `${String(Math.round(bottom))}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    for (const bar of bars) observer.observe(bar, { box: "border-box" });
+    measure();
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--top-chrome");
+    };
+  }, [frame]);
 }

@@ -26,7 +26,7 @@
  * Build output. Machine diagnostics live in Settings.
  */
 
-import { ChevronLeft, Hammer, ListChecks, SquareTerminal } from "lucide-react";
+import { ChevronLeft, Hammer, ListChecks, Network, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
@@ -44,6 +44,8 @@ export interface ToolsMenuProps {
   onTerminal: () => void;
   onChanges: () => void;
   onBuild: () => void;
+  /** Ports (PRD 07 §4.5): opens the Preview stage's Ports panel. Absent hides the row. */
+  onPorts?: () => void;
   className?: string;
 }
 
@@ -53,6 +55,7 @@ export function ToolsMenu({
   onTerminal,
   onChanges,
   onBuild,
+  onPorts,
   className,
 }: ToolsMenuProps): ReactNode {
   return (
@@ -96,6 +99,15 @@ export function ToolsMenu({
         }
         onClick={onBuild}
       />
+      {onPorts !== undefined ? (
+        <ToolRow
+          testId="tools-ports"
+          icon={Network}
+          label="Ports"
+          detail="Servers listening in the workspace — open one in the browser"
+          onClick={onPorts}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,30 +1,31 @@
 /**
- * The prompt composer: the app's primary call to action (UI PRD §4.3).
+ * The landing page's prompt composer — now a thin wrapper over the one shared
+ * {@link Composer} (PRD 06 §5.1: the landing and workspace composers are one component with one
+ * behaviour). The rules it keeps:
  *
- * The landing page and the workspace share this one component, because a person who
- * learned to create a project on the landing page must find the same control in the chat
- * pane. The rules it keeps:
+ * - **Enter inserts a newline**; Ctrl/Cmd+Enter or the Arrow button sends. Sending is always
+ *   explicit, so a software keyboard's Enter key cannot accidentally send.
+ * - **It grows with its content** up to a cap, then scrolls inside.
+ * - **Disabled gates submission, not composition** (audit PRD §4.1): while the machine boots or
+ *   a provider is missing, the send control is disabled — but the textarea stays writable, so a
+ *   prompt typed before the machine is ready is still there when it is.
  *
- * - **Enter inserts a newline; the Arrow button submits**. Sending is always explicit, so multi-line
- *   prompts never require a modifier key and a software keyboard's Enter key cannot accidentally send.
- * - **It grows with its content** but never collapses below its starting height; a tall
- *   prompt must not push the suggestions off the screen, so a hero composer caps its own
- *   height and scrolls inside.
- * - **No attachments, no model picker.** §4.3 is explicit that the initial implementation
- *   must not advertise attachment types the agent cannot process, and model selection is
- *   the settings page's job (§13.1). The composer therefore shows exactly what it does.
- * - **Disabled gates submission, not composition** (audit PRD §4.1: "the user's prompt is
- *   preserved through setup and can be resumed"). While the machine boots or a provider
- *   is missing, the send control is disabled and Enter refuses — but the textarea stays
- *   writable, so a prompt typed before the machine is ready is still sitting there when
- *   it is. A greyed-out box would force the user to wait, then retype from memory.
+ * Two ways to drive it:
+ *
+ * - `composer` — the full host binding (draft with attachments and mode, structured submission,
+ *   run state, queue, capabilities, workspace service). This is how App wires it.
+ * - the original text-only props (`value`/`onValueChange`/`defaultValue`, `onSubmit(text)`,
+ *   `busy`, `disabled`) for callers that only have a string. Those hosts cannot carry
+ *   attachments or a mode, so the parts that would need them are not offered.
  */
 
-import { ArrowUp, Loader2 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
-import { ComposerConnectors } from "@/connectors/ui/composer-connectors";
-import { cn } from "@/lib/utils";
+import { EMPTY_DRAFT, type ComposerDraft } from "@/composer/types";
+import { Composer, defaultComposerHint, type ComposerHostProps } from "@/ui/composer/composer";
+
+/** The host half of the Composer's props, as App provides it. */
+export type ComposerBinding = ComposerHostProps;
 
 export interface PromptComposerProps {
   /** The draft. Controlled when both `value` and `onValueChange` are given. */
@@ -32,8 +33,8 @@ export interface PromptComposerProps {
   onValueChange?: (value: string) => void;
   /** The starting draft for an uncontrolled composer. */
   defaultValue?: string;
-  /** Called with the trimmed, non-empty text. */
-  onSubmit: (text: string) => void;
+  /** Called with the trimmed, non-empty text (text-only hosts). */
+  onSubmit?: (text: string) => void;
   /** True while a run is in flight: the button spins, submission is refused. */
   busy?: boolean;
   /** True when nothing can be submitted at all (no machine, no provider). */
@@ -43,9 +44,9 @@ export interface PromptComposerProps {
   placeholder?: string;
   /** Focus the textarea on mount — the landing composer does, so typing can start at once. */
   autoFocus?: boolean;
-  /** `hero` is the landing's large composer; `inline` is the chat pane's compact one. */
+  /** `hero` is the landing's large composer; `inline` is the compact one. */
   size?: "hero" | "inline";
-  /** The small print under the box. Null suppresses the row. */
+  /** The small print under the box. Null keeps the default sentence. */
   hint?: string | null;
   testId?: string;
   className?: string;
@@ -56,6 +57,8 @@ export interface PromptComposerProps {
    * provider's session; with no provider the control is not rendered at all.
    */
   sessionId?: string | null;
+  /** The full Composer binding. When given, the text-only props above are ignored. */
+  composer?: ComposerBinding;
 }
 
 const HERO_PLACEHOLDER = "Describe the website you want to create…";
@@ -76,104 +79,44 @@ export function PromptComposer({
   className,
   focusRef,
   sessionId,
+  composer,
 }: PromptComposerProps): ReactNode {
-  const uncontrolled = useRef(defaultValue);
-  const textarea = useRef<HTMLTextAreaElement | null>(null);
+  const [own, setOwn] = useState<ComposerDraft>(() => ({ ...EMPTY_DRAFT, text: defaultValue }));
   const controlled = value !== undefined && onValueChange !== undefined;
-  const draft = controlled ? (value ?? "") : uncontrolled.current;
-  const hero = size === "hero";
-
-  const setText = (next: string): void => {
-    uncontrolled.current = next;
-    if (controlled) onValueChange?.(next);
-    // Auto-grow: the box follows its content up to the hero cap; the inline composer
-    // stays one row tall (the chat pane's own density), so only the hero grows.
-    const element = textarea.current;
-    if (element !== null && hero) {
-      element.style.height = "auto";
-      element.style.height = `${String(Math.min(element.scrollHeight, 220))}px`;
-    }
+  const presentation = {
+    variant: size === "hero" ? ("hero" as const) : ("chat" as const),
+    testIds: { root: testId, input: `${testId}-input`, send: `${testId}-submit`, form: `${testId}-form`, stop: `${testId}-stop` },
+    sendLabel: "Create",
+    label: "Describe the website you want",
+    placeholder,
+    autoFocus,
+    hint: hint ?? defaultComposerHint(),
+    listenToIntents: false,
+    ...(className === undefined ? {} : { className }),
+    ...(focusRef === undefined ? {} : { focusRef }),
+    ...(sessionId === undefined ? {} : { sessionId }),
   };
 
-  const submit = (): void => {
-    const text = draft.trim();
-    if (text.length === 0 || disabled || busy) return;
-    if (controlled) onValueChange?.("");
-    else {
-      // The uncontrolled box must visibly empty too: React re-renders only on state, and
-      // a ref alone would leave the typed text in the DOM after it was sent.
-      uncontrolled.current = "";
-      if (textarea.current !== null) textarea.current.value = "";
-    }
-    if (textarea.current !== null) textarea.current.style.height = "auto";
-    onSubmit(text);
-  };
+  if (composer !== undefined) return <Composer {...composer} {...presentation} />;
 
-  const canSend = !disabled && !busy && draft.trim().length > 0;
-
+  const draft = controlled ? { ...own, text: value ?? "" } : own;
   return (
-    <div data-testid={testId} className={cn("w-full", className)}>
-      <div
-        className={cn(
-          "bg-card focus-within:border-primary/60 focus-within:ring-ring/30 rounded-xl border shadow-xs transition-colors focus-within:ring-[3px]",
-          hero ? "p-2" : "p-1.5",
-        )}
-      >
-        <label htmlFor={`${testId}-input`} className="sr-only">
-          Describe the website you want
-        </label>
-        <textarea
-          id={`${testId}-input`}
-          data-testid={`${testId}-input`}
-          ref={(element) => {
-            textarea.current = element;
-            focusRef?.(element);
-          }}
-          value={draft}
-          onChange={(event) => setText(event.target.value)}
-          autoFocus={autoFocus}
-          rows={hero ? 3 : 1}
-          // Editable even when submission is gated: the prompt outlives the wait. The
-          // send control (below) is where "not available yet" is enforced and explained.
-          enterKeyHint="enter"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder={placeholder}
-          className={cn(
-            "placeholder:text-muted-foreground w-full resize-none bg-transparent outline-none",
-            hero ? "min-h-[72px] text-[15px] leading-relaxed" : "min-h-[32px] text-[13px]",
-            hero ? "px-2 pt-1.5" : "px-1.5 py-1",
-          )}
-        />
-        <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
-          <div className="flex min-w-0 items-center gap-2">
-            {/* Renders nothing without a connector service, so the composer is unchanged there. */}
-            <ComposerConnectors {...(sessionId === undefined ? {} : { sessionId })} />
-            <span className="text-muted-foreground hidden text-[11px] sm:block">
-              {hint ?? "Enter for a new line · use the Arrow button to send"}
-            </span>
-          </div>
-          <button
-            type="button"
-            data-testid={`${testId}-submit`}
-            onClick={submit}
-            disabled={!canSend}
-            aria-label={busy ? "Working…" : "Create"}
-            title={disabled && disabledReason !== null ? disabledReason : "Create (use the Arrow button to send)"}
-            className={cn(
-              "bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-            )}
-          >
-            {busy ? (
-              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-            ) : (
-              <ArrowUp aria-hidden="true" className="size-4" />
-            )}
-            {busy ? "Working…" : "Create"}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Composer
+      {...presentation}
+      draft={draft}
+      onDraftChange={(next) => {
+        setOwn(next);
+        if (controlled) onValueChange?.(next.text);
+      }}
+      onSubmit={(submission) => {
+        onSubmit?.(submission.text);
+      }}
+      running={busy}
+      canQueue={false}
+      disabled={disabled}
+      disabledReason={disabledReason}
+      projectKey="landing"
+      features={{ attachments: false, mentions: false, commands: false, modes: false }}
+    />
   );
 }

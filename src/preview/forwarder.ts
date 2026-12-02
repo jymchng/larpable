@@ -15,7 +15,16 @@
  *   newer session's guest.
  * - **A failure is still an answer.** A thrown error becomes a 502 with its message, because
  *   the alternative is a worker timeout and a blank iframe that explains nothing.
+ *
+ * The request message carries the browser's headers and whether a body follows. When the worker
+ * offers a stream (`stream: true`), the page claims with a `MessagePort`
+ * (`forward-channel.ts`), receives the body over it and sends the answer back through it; an
+ * older worker gets the original single `larpable:preview:forward:reply`. `port-<n>` routes are
+ * answered by `src/gateway/port-route.ts`, not here (their `buildId` is the route id, so a
+ * session forwarder never mistakes them for its own).
  */
+
+import { claimWithStream, type ForwardHeaders } from "./forward-channel";
 
 export const FORWARD_REQUEST_MESSAGE = "larpable:preview:forward";
 export const FORWARD_REPLY_MESSAGE = "larpable:preview:forward:reply";
@@ -48,9 +57,22 @@ export const FORWARD_INSTALL_MESSAGE = "larpable:preview:forward:install";
 export interface ForwardRequestMessage {
   type: typeof FORWARD_REQUEST_MESSAGE;
   requestId: string;
+  /** Path and query of the frame's request (the worker never sees the fragment). */
   url: string;
   method?: string;
   buildId?: string | null;
+  /** The request's headers as the worker saw them, in order. */
+  headers?: ForwardHeaders;
+  /** A body follows over the stream port (non-GET/HEAD). */
+  hasBody?: boolean;
+  /** The worker accepts a claim with a `MessagePort` and a streamed answer. */
+  stream?: boolean;
+}
+
+/** What a session's `serve` gets beyond path and method. */
+export interface ForwardedRequestExtras {
+  headers: ForwardHeaders;
+  body: ArrayBuffer | null;
 }
 
 /** The reply the page posts back. `body` travels as an `ArrayBuffer`. */
@@ -62,16 +84,20 @@ export interface ForwardReplyMessage {
   body: ArrayBuffer | null;
 }
 
+/** Where a forward message came from: the worker, which takes replies (and transferred ports). */
+export interface ForwardSource {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+}
+
+export interface ForwardMessageEvent {
+  data: unknown;
+  source?: ForwardSource | null;
+}
+
 /** The slice of a DOM event target this module needs, so a test can pass an object. */
 export interface MessageContainer {
-  addEventListener(
-    type: "message",
-    listener: (event: { data: unknown; source?: { postMessage(message: unknown): void } | null }) => void,
-  ): void;
-  removeEventListener(
-    type: "message",
-    listener: (event: { data: unknown; source?: { postMessage(message: unknown): void } | null }) => void,
-  ): void;
+  addEventListener(type: "message", listener: (event: ForwardMessageEvent) => void): void;
+  removeEventListener(type: "message", listener: (event: ForwardMessageEvent) => void): void;
 }
 
 export interface PreviewForwarder {
@@ -91,6 +117,7 @@ export interface AttachForwarderOptions {
   serve(
     path: string,
     method: string,
+    request?: ForwardedRequestExtras,
   ): Promise<{ status: number; headers: Record<string, string>; body: Uint8Array }>;
   /** Called for every failed forward, so the pane can show why. */
   onError?: (message: string) => void;
@@ -129,7 +156,7 @@ export function attachPreviewForwarder(options: AttachForwarderOptions): Preview
   let count = 0;
   const failures: string[] = [];
 
-  const listener = (event: { data: unknown; source?: { postMessage(message: unknown): void } | null }) => {
+  const listener = (event: ForwardMessageEvent) => {
     const data = event.data as Partial<ForwardRequestMessage> | null;
     if (data === null || typeof data !== "object") return;
     if (data.type !== FORWARD_REQUEST_MESSAGE) return;
@@ -159,11 +186,45 @@ export function attachPreviewForwarder(options: AttachForwarderOptions): Preview
     // forwards this session, and a claim that arrived with the bytes would arrive after the worker
     // had already answered from the published-build path. One message hop, so a slow dev server
     // (a first Vite compile) cannot lose its session to a timeout.
+    const method = data.method ?? "GET";
+    const headers: ForwardHeaders = Array.isArray(data.headers)
+      ? data.headers.filter(
+          (pair): pair is [string, string] =>
+            Array.isArray(pair) && typeof pair[0] === "string" && typeof pair[1] === "string",
+        )
+      : [];
+    const stream = data.stream === true ? claimWithStream(event.source, requestId, FORWARD_CLAIM_MESSAGE) : null;
+    if (stream !== null) {
+      void (async () => {
+        let answer: { status: number; headers: Record<string, string>; body: Uint8Array };
+        try {
+          const body = data.hasBody === true ? await stream.body() : null;
+          answer = await options.serve(path, method, { headers, body });
+          count += 1;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          failures.push(message);
+          options.onError?.(message);
+          answer = {
+            status: 502,
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+            body: new TextEncoder().encode(`The app did not answer for ${path}: ${message}`),
+          };
+        }
+        await stream.respond({
+          status: answer.status,
+          headers: Object.entries(answer.headers),
+          // HEAD and the no-body statuses must not carry bytes, or the worker's Response throws.
+          body: method.toUpperCase() === "HEAD" || answer.status === 204 || answer.status === 304 ? null : answer.body,
+        });
+      })();
+      return;
+    }
     event.source?.postMessage({ type: FORWARD_CLAIM_MESSAGE, requestId });
 
     void (async () => {
       try {
-        const answer = await options.serve(path, data.method ?? "GET");
+        const answer = await options.serve(path, method, { headers, body: null });
         count += 1;
         reply({
           type: FORWARD_REPLY_MESSAGE,

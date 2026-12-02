@@ -217,6 +217,15 @@ describe("filesystem tools", () => {
     expect(listed.content).toContain("index.html");
   });
 
+  it("says whether write_file created the file or replaced it", async () => {
+    const context = contextFor(await readyEnvironment({ "src/App.tsx": "export const A = 1;\n" }));
+    const write = FILESYSTEM_TOOLS.find((tool) => tool.definition.name === "write_file");
+    if (!write) throw new Error("write_file missing");
+    expect((await write.run({ path: "src/new.ts", content: "x" }, context)).data).toMatchObject({ path: "src/new.ts", created: true });
+    expect((await write.run({ path: "src/App.tsx", content: "y" }, context)).data).toMatchObject({ path: "src/App.tsx", created: false });
+    expect((await write.run({ path: "deep/er/file.ts", content: "z" }, context)).data).toMatchObject({ created: true });
+  });
+
   it("refuses a path outside the workspace with a message the model can act on", async () => {
     const context = contextFor(await readyEnvironment());
     const write = FILESYSTEM_TOOLS.find((tool) => tool.definition.name === "write_file");

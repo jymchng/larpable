@@ -374,7 +374,7 @@ describe("build strip", () => {
 
     expect(withHammer).toContain('data-kind="idle"');
     expect(withHammer).toContain("No preview yet.");
-    expect(withHammer).toContain("Click the hammer above");
+    expect(withHammer).toContain("Press the hammer above");
     expect(withHammer).toContain("Install &amp; build");
 
     // Prod off is the default, and in that mode nothing is built and nothing is served from
@@ -392,7 +392,7 @@ describe("build strip", () => {
       />,
     );
 
-    expect(dev).not.toContain("Click the hammer above");
+    expect(dev).not.toContain("Press the hammer above");
     expect(dev).toContain("guest port 1234");
     expect(dev).toContain("reload arrow");
     // The arrow now *runs* the project, so the empty state says so: the old hint told the user to
@@ -412,7 +412,7 @@ describe("build strip", () => {
     );
 
     expect(withoutHammer).toContain("No preview yet.");
-    expect(withoutHammer).not.toContain("Click the hammer above");
+    expect(withoutHammer).not.toContain("Press the hammer above");
     expect(withoutHammer).not.toContain('data-testid="preview-install-build"');
   });
 

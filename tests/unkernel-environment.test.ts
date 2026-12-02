@@ -731,3 +731,91 @@ describe("ExecutionResult shape", () => {
     expect(result.stderr).toContain("Segmentation fault");
   });
 });
+
+describe("guestConnect (PRD 07 Unkernel adapter)", () => {
+  function socketFor(port: number) {
+    return {
+      port,
+      readable: new ReadableStream<Uint8Array>(),
+      writable: new WritableStream<Uint8Array>(),
+      close: () => Promise.resolve(),
+    };
+  }
+
+  it("is gated on ready", async () => {
+    const env = environment(bootableKernel());
+    await expect(env.guestConnect(3000)).rejects.toBeInstanceOf(NotReadyError);
+  });
+
+  it("dials the kernel's connect with the port, signal and timeout", async () => {
+    const kernel = bootableKernel();
+    const calls: Array<{ port: number; opts: unknown }> = [];
+    Object.assign(kernel, {
+      connect: (port: number, opts?: unknown) => {
+        calls.push({ port, opts });
+        return Promise.resolve(socketFor(port));
+      },
+    });
+    const env = environment(kernel);
+    await env.initialize();
+    const signal = new AbortController().signal;
+    const socket = await env.guestConnect(3000, { signal, timeoutMs: 250 });
+    expect(socket.port).toBe(3000);
+    expect(calls).toEqual([{ port: 3000, opts: { timeout: 250, signal } }]);
+  });
+
+  it("validates the port before the kernel sees it", async () => {
+    const kernel = bootableKernel();
+    let called = false;
+    Object.assign(kernel, {
+      connect: () => {
+        called = true;
+        return Promise.resolve(socketFor(1));
+      },
+    });
+    const env = environment(kernel);
+    await env.initialize();
+    for (const port of [0, -1, 65_536, 3000.5, Number.NaN]) {
+      await expect(env.guestConnect(port)).rejects.toMatchObject({ name: "GuestConnectError", code: "invalid-port" });
+    }
+    expect(called).toBe(false);
+  });
+
+  it("turns ECONNREFUSED into connection-refused with a sentence about the port", async () => {
+    const kernel = bootableKernel();
+    Object.assign(kernel, {
+      connect: () =>
+        Promise.reject(Object.assign(new Error("kwtty: ECONNREFUSED: connect to 127.0.0.1:3999"), { code: "ECONNREFUSED" })),
+    });
+    const env = environment(kernel);
+    await env.initialize();
+    const error = await env.guestConnect(3999).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: "connection-refused", port: 3999 });
+    expect((error as Error).message).toContain("Nothing is listening on port 3999");
+  });
+
+  it("reports a kernel without connect as unsupported", async () => {
+    const env = environment(bootableKernel());
+    await env.initialize();
+    await expect(env.guestConnect(3000)).rejects.toMatchObject({ code: "unsupported" });
+  });
+
+  it("is mirrored by FakeEnvironment", async () => {
+    const none = new FakeEnvironment();
+    await expect(none.guestConnect(3000)).rejects.toBeInstanceOf(NotReadyError);
+    await none.initialize();
+    await expect(none.guestConnect(3000)).rejects.toMatchObject({ code: "unsupported" });
+
+    const seen: Array<{ port: number; timeoutMs: number | undefined }> = [];
+    const fake = new FakeEnvironment({
+      guestConnect: (port, options) => {
+        seen.push({ port, timeoutMs: options?.timeoutMs });
+        return Promise.resolve(socketFor(port));
+      },
+    });
+    await fake.initialize();
+    expect((await fake.guestConnect(8080, { timeoutMs: 5 })).port).toBe(8080);
+    await expect(fake.guestConnect(0)).rejects.toMatchObject({ code: "invalid-port" });
+    expect(seen).toEqual([{ port: 8080, timeoutMs: 5 }]);
+  });
+});
