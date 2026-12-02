@@ -13,8 +13,14 @@
  * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
-import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Send, SquareTerminal, Wrench, X } from "lucide-react";
+import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, Send, SquareTerminal, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import type { ConnectorToolInfo } from "@/connectors/core/service";
+import { ComposerConnectors } from "@/connectors/ui/composer-connectors";
+import { ConnectorIcon } from "@/connectors/ui/connector-icon";
+import { useConnectorUi, useOptionalConnectorService } from "@/connectors/ui/context";
+import { ConversationConnectorCards } from "@/connectors/ui/conversation-cards";
 
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
@@ -63,6 +69,11 @@ export interface ChatPanelProps {
   onDraftChange?: (draft: string) => void;
   /** Optional owner dispatch for slash commands that require application-level actions. */
   onSlashCommand?: (command: SlashCommand) => void;
+  /**
+   * The conversation's session id, for its connector approvals, connect requests and the
+   * composer's per-session connector switches. Defaults to the connector provider's session.
+   */
+  sessionId?: string | null;
 }
 
 export function ChatPanel({
@@ -77,7 +88,13 @@ export function ChatPanel({
   draft,
   onDraftChange,
   onSlashCommand,
+  sessionId: sessionIdProp,
 }: ChatPanelProps) {
+  // Connectors are optional: without a provider the pane renders exactly as it always has.
+  const connectors = useOptionalConnectorService();
+  const connectorUi = useConnectorUi();
+  const sessionId = sessionIdProp ?? connectorUi.sessionId;
+  const resolveTool = connectors === null ? undefined : (name: string) => connectors.describeTool(name);
   // Controlled when the caller owns the draft, uncontrolled when it does not — the old
   // behaviour, kept whole for a pane rendered on its own.
   const controlled = draft !== undefined && onDraftChange !== undefined;
@@ -162,7 +179,7 @@ export function ChatPanel({
 
       {/* Tool calls remain visible only as compact activity lines; raw output is not part of
           the conversation transcript. */}
-      {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} /> : null}
+      {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} resolveTool={resolveTool} /> : null}
 
       <ol
         data-testid="chat-transcript"
@@ -177,8 +194,11 @@ export function ChatPanel({
             {emptyHint}
           </li>
         ) : (
-          state.entries.map((entry) => <ChatRow key={entry.id} entry={entry} />)
+          state.entries.map((entry) => <ChatRow key={entry.id} entry={entry} resolveTool={resolveTool} />)
         )}
+        {/* Approvals and connect requests wait at the end of the conversation, above the
+            composer, where the run is paused (PRD §16.4). */}
+        <ConversationConnectorCards sessionId={sessionId} />
       </ol>
 
       <form
@@ -209,6 +229,7 @@ export function ChatPanel({
           Ask the agent to build or change something
         </label>
         <div className="flex items-end gap-1.5">
+          <ComposerConnectors sessionId={sessionId} className="self-end pb-0.5" />
           <textarea
             ref={textareaRef}
             id="chat-prompt"
@@ -281,7 +302,9 @@ export function ChatPanel({
   );
 }
 
-function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
+type ToolResolver = ((toolName: string) => ConnectorToolInfo | null) | undefined;
+
+function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolResolver }): ReactNode {
   switch (entry.kind) {
     case "user":
       return (
@@ -315,7 +338,7 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
       );
 
     case "tool":
-      return <ToolRow entry={entry} />;
+      return <ToolRow entry={entry} connector={resolveTool?.(entry.name) ?? null} />;
 
     case "notice":
       return (
@@ -342,19 +365,23 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
   }
 }
 
-function ToolRow({ entry }: { entry: ChatToolEntry }): ReactNode {
+function ToolRow({ entry, connector = null }: { entry: ChatToolEntry; connector?: ConnectorToolInfo | null }): ReactNode {
   const args = "argumentsJson" in entry ? entry.argumentsJson : undefined;
+  // A connector tool reads as its connector and operation, with the connector's icon — not as
+  // the namespaced tool name the model sees.
+  const label = connector !== null ? `${connector.connectorName} · ${connector.title}` : entry.label;
   return (
     <li
       data-testid="chat-tool-activity"
       data-tool={entry.name}
       data-status={entry.status}
+      {...(connector !== null ? { "data-connector": connector.connectorId } : {})}
       className="text-muted-foreground px-1 py-0.5 text-[11px]"
     >
       <details className="group rounded-md border border-transparent open:border-border/60 open:bg-muted/20">
         <summary
           data-testid="chat-tool-toggle"
-          aria-label={`${entry.label}: ${entry.status}; show details`}
+          aria-label={`${label}: ${entry.status}; show details`}
           className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded px-1.5 py-1 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden motion-reduce:transition-none"
         >
           {entry.status === "running" ? (
@@ -364,11 +391,22 @@ function ToolRow({ entry }: { entry: ChatToolEntry }): ReactNode {
           ) : (
             <CircleAlert aria-hidden="true" className="text-destructive size-3" />
           )}
-          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+          {connector !== null ? (
+            <ConnectorIcon id={connector.connectorId} name={connector.connectorName} icon={connector.icon} size="xs" />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate" data-testid="chat-tool-label">{label}</span>
+          {connector !== null && entry.durationMs !== null ? (
+            <span className="shrink-0 tabular-nums">{entry.durationMs} ms</span>
+          ) : null}
           <span className="shrink-0 capitalize">{entry.status}</span>
           <span aria-hidden="true" className="transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>
         </summary>
         <div data-testid="chat-tool-details" className="animate-in fade-in-0 slide-in-from-top-1 duration-150 px-2 pb-2 pt-1 motion-reduce:animate-none">
+          {connector !== null ? (
+            <p data-testid="chat-tool-connector" className="mb-1 text-[10px]">
+              {connector.connectorName} · {connector.accountLabel} · <code>{connector.capability}</code>
+            </p>
+          ) : null}
           {args !== undefined ? <ToolDetail label="Arguments" value={args} testId="chat-tool-arguments" /> : null}
           {entry.output.length > 0 ? <ToolDetail label="Output" value={entry.output} testId="chat-tool-output" /> : null}
           {entry.result !== null ? <ToolDetail label="Result" value={entry.result} testId="chat-tool-result" /> : null}
@@ -403,6 +441,7 @@ const ACTIVITY_ICONS: Record<ActivityKind, ReactNode> = {
   build: <Hammer aria-hidden="true" />,
   netlify: <Globe aria-hidden="true" />,
   preview: <MonitorPlay aria-hidden="true" />,
+  connector: <Plug aria-hidden="true" />,
   other: <Wrench aria-hidden="true" />,
 };
 
@@ -416,8 +455,8 @@ const ACTIVITY_ICONS: Record<ActivityKind, ReactNode> = {
  * "streaming output must not be disruptive" is why the region carries only the phrases,
  * never the output text.
  */
-function ActivityTimeline({ state }: { state: ChatState }): ReactNode {
-  const activity = deriveAgentActivity(state);
+function ActivityTimeline({ state, resolveTool }: { state: ChatState; resolveTool?: ToolResolver }): ReactNode {
+  const activity = deriveAgentActivity(state, resolveTool);
   if (activity.items.length === 0) return null;
   return (
     <div
@@ -441,7 +480,11 @@ function ActivityTimeline({ state }: { state: ChatState }): ReactNode {
             )}
           >
             <span aria-hidden="true" className="text-muted-foreground shrink-0 [&_svg]:size-3.5">
-              {ACTIVITY_ICONS[item.kind]}
+              {item.connector !== undefined ? (
+                <ConnectorIcon id={item.connector.connectorId} name={item.connector.connectorName} icon={item.connector.icon} size="xs" />
+              ) : (
+                ACTIVITY_ICONS[item.kind]
+              )}
             </span>
             <span className="min-w-0 flex-1 truncate">{item.phrase}</span>
             {item.state === "done" ? (

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Larpable — finishing sign-in</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 28rem; padding: 0 1rem; color: #222; }
+    </style>
+  </head>
+  <body>
+    <p id="status">Finishing sign-in… You can close this window.</p>
+    <!--
+      OAuth redirect target for src/connectors/auth/oauth-popup.ts.
+
+      Stores nothing. Reads state/code/error/iss from the query string, hands them to the app,
+      wipes them from the address bar and history entry, and closes itself.
+
+      Two channels, because Larpable is served with Cross-Origin-Opener-Policy: same-origin:
+      after the popup has been to the provider's origin and back, `window.opener` is null here.
+      - window.opener.postMessage(…, location.origin) when the opener is still reachable;
+      - BroadcastChannel("larpable-oauth") otherwise (same-origin only). Only state, code,
+        error and iss are sent: the code is worthless without the PKCE verifier that stays in
+        the credential vault worker, and the state is single-use.
+    -->
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        function get(name) {
+          var value = params.get(name);
+          return value === null || value === "" ? undefined : value.slice(0, 4096);
+        }
+        var message = {
+          type: "larpable-oauth-callback",
+          state: get("state"),
+          code: get("code"),
+          error: get("error"),
+          error_description: get("error_description"),
+          iss: get("iss"),
+        };
+        // Remove the code from the address bar and this history entry right away.
+        try {
+          window.history.replaceState(null, "", window.location.pathname);
+        } catch (e) {}
+        if (message.state !== undefined) {
+          try {
+            if (window.opener && window.opener !== window) {
+              window.opener.postMessage(message, window.location.origin);
+            }
+          } catch (e) {}
+          try {
+            if (typeof BroadcastChannel === "function") {
+              var channel = new BroadcastChannel("larpable-oauth");
+              channel.postMessage(message);
+              channel.close();
+            }
+          } catch (e) {}
+        } else {
+          document.getElementById("status").textContent =
+            "This page completes a sign-in started from Larpable. Nothing to do here.";
+        }
+        message = null;
+        params = null;
+        setTimeout(function () {
+          window.close();
+        }, 100);
+      })();
+    </script>
+  </body>
+</html>

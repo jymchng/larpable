@@ -25,7 +25,22 @@ export type ActivityKind =
   | "build"
   | "netlify"
   | "preview"
+  | "connector"
   | "other";
+
+/**
+ * What a connector tool name refers to — the shape of `ConnectorService.describeTool`'s answer
+ * this module needs. Passed in rather than imported, so the timeline stays a pure function of
+ * the transcript plus whatever the caller knows about tool names.
+ */
+export interface ActivityToolInfo {
+  connectorId: string;
+  connectorName: string;
+  title: string;
+  icon?: string;
+}
+
+export type ActivityToolResolver = (toolName: string) => ActivityToolInfo | null;
 
 export interface ActivityItem {
   /** Stable id: the first tool call's id, so React keys survive re-derivation. */
@@ -37,6 +52,8 @@ export interface ActivityItem {
   state: "done" | "active" | "failed";
   /** How many tool calls the group folds. */
   count: number;
+  /** For `connector` items: which connector and operation, for the icon and the words. */
+  connector?: ActivityToolInfo;
 }
 
 export interface AgentActivity {
@@ -100,6 +117,7 @@ function donePhrase(kind: ActivityKind, count: number, fallback: string): string
       return "Wrote netlify.toml";
     case "preview":
       return "Published the preview";
+    case "connector":
     case "other":
       return count === 1 ? fallback : `${fallback} ×${n}`;
   }
@@ -122,14 +140,26 @@ function activePhraseOf(kind: ActivityKind, fallback: string): string {
       return "Writing netlify.toml";
     case "preview":
       return "Publishing the preview";
+    case "connector":
     case "other":
       return fallback;
   }
 }
 
+/** "Used Acme Docs · Search files" / "Using …" / "Couldn't use …" (×n when folded). */
+function connectorPhrase(info: ActivityToolInfo, state: ActivityItem["state"], count: number): string {
+  const what = `${info.connectorName} · ${info.title}`;
+  if (state === "active") return `Using ${what}`;
+  if (state === "failed") return `Couldn't use ${what}`;
+  return count === 1 ? `Used ${what}` : `Used ${what} ×${String(count)}`;
+}
+
 /** One tool entry as a (kind, state) pair, labelled with the loop's own words. */
-function asItem(entry: ChatToolEntry, kind: ActivityKind): ActivityItem {
+function asItem(entry: ChatToolEntry, kind: ActivityKind, info: ActivityToolInfo | null): ActivityItem {
   const state = entry.status === "running" ? "active" : entry.status === "failed" ? "failed" : "done";
+  if (kind === "connector" && info !== null) {
+    return { id: entry.id, kind, phrase: connectorPhrase(info, state, 1), state, count: 1, connector: info };
+  }
   const phrase =
     state === "active" ? activePhraseOf(kind, entry.label) : donePhrase(kind, 1, entry.label);
   return { id: entry.id, kind, phrase, state, count: 1 };
@@ -143,19 +173,35 @@ function asItem(entry: ChatToolEntry, kind: ActivityKind): ActivityItem {
  * is rewritten when it closes (count included), so a group being streamed shows its
  * running words and then its finished ones.
  */
-export function deriveAgentActivity(state: ChatState): AgentActivity {
+export function deriveAgentActivity(state: ChatState, resolveTool?: ActivityToolResolver): AgentActivity {
   const items: ActivityItem[] = [];
+  /** The connector tool each item folds, so two different connector tools never merge. */
+  const foldKeys: string[] = [];
   // A sentence or a notice between two tool calls is a new phase of the run (the PRD's
   // own example reads as separate steps), so it closes the group in front of it.
   let foldable = true;
 
   const pushEntry = (entry: ChatToolEntry): void => {
-    const kind = kindOf(entry);
+    const info = resolveTool?.(entry.name) ?? null;
+    const kind: ActivityKind = info !== null ? "connector" : kindOf(entry);
+    const foldKey = info !== null ? `connector:${entry.name}` : kind;
     const last = items[items.length - 1];
-    if (foldable && last !== undefined && last.kind === kind) {
+    if (foldable && last !== undefined && last.kind === kind && foldKeys[foldKeys.length - 1] === foldKey) {
       const failed = entry.status === "failed" || last.state === "failed";
       const active = entry.status === "running" || last.state === "active";
       const count = last.count + 1;
+      if (info !== null) {
+        const groupState = failed ? "failed" : active ? "active" : "done";
+        items[items.length - 1] = {
+          id: last.id,
+          kind,
+          count,
+          state: groupState,
+          phrase: connectorPhrase(info, groupState, count),
+          connector: info,
+        };
+        return;
+      }
       const next: ActivityItem = {
         id: last.id,
         kind,
@@ -169,7 +215,8 @@ export function deriveAgentActivity(state: ChatState): AgentActivity {
       items[items.length - 1] = next;
       return;
     }
-    items.push(asItem(entry, kind));
+    items.push(asItem(entry, kind, info));
+    foldKeys.push(foldKey);
     foldable = true;
   };
 

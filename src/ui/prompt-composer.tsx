@@ -23,6 +23,7 @@
 import { ArrowUp, Loader2 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
+import { ComposerConnectors } from "@/connectors/ui/composer-connectors";
 import { cn } from "@/lib/utils";
 
 export interface PromptComposerProps {
@@ -50,6 +51,11 @@ export interface PromptComposerProps {
   className?: string;
   /** Move focus into the textarea from outside (the command palette's "New project"). */
   focusRef?: (element: HTMLTextAreaElement | null) => void;
+  /**
+   * The conversation the connector control's switches apply to. Defaults to the connector
+   * provider's session; with no provider the control is not rendered at all.
+   */
+  sessionId?: string | null;
 }
 
 const HERO_PLACEHOLDER = "Describe the website you want to create…";
@@ -69,6 +75,7 @@ export function PromptComposer({
   testId = "prompt-composer",
   className,
   focusRef,
+  sessionId,
 }: PromptComposerProps): ReactNode {
   const uncontrolled = useRef(defaultValue);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
@@ -140,9 +147,13 @@ export function PromptComposer({
           )}
         />
         <div className="flex items-center justify-between gap-2 px-1 pb-0.5 pt-1">
-          <span className="text-muted-foreground hidden text-[11px] sm:block">
-            {hint ?? "Enter for a new line · use the Arrow button to send"}
-          </span>
+          <div className="flex min-w-0 items-center gap-2">
+            {/* Renders nothing without a connector service, so the composer is unchanged there. */}
+            <ComposerConnectors {...(sessionId === undefined ? {} : { sessionId })} />
+            <span className="text-muted-foreground hidden text-[11px] sm:block">
+              {hint ?? "Enter for a new line · use the Arrow button to send"}
+            </span>
+          </div>
           <button
             type="button"
             data-testid={`${testId}-submit`}

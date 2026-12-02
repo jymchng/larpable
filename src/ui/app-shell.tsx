@@ -20,7 +20,7 @@
  * navigation and drawer (`workspace-nav.tsx`, `workspace-drawer.tsx`).
  */
 
-import { FolderKanban, LayoutDashboard, Settings as SettingsIcon, LogIn } from "lucide-react";
+import { FolderKanban, LayoutDashboard, Settings as SettingsIcon, LogIn, Plug } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppSidebar } from "@/ui/app-sidebar";
@@ -40,6 +40,8 @@ export interface AppShellProps {
   projects: ReactNode;
   workspace: ReactNode;
   settings: ReactNode;
+  /** The Connectors surface. Optional so a shell without a connector service still renders. */
+  connectors?: ReactNode;
 }
 
 export function AppShell({
@@ -50,6 +52,7 @@ export function AppShell({
   projects,
   workspace,
   settings,
+  connectors,
 }: AppShellProps): ReactNode {
   const [settingsOpen, setSettingsOpen] = useState(surface === "settings");
   const settingsTrigger = useRef<HTMLButtonElement>(null);
@@ -79,6 +82,20 @@ export function AppShell({
         <header className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
           <a href="/" aria-label="Larpable home" className="font-semibold tracking-tight">Larpable</a>
           <div className="flex items-center gap-1">
+            {/* A phone has no sidebar, and the switcher strip keeps to the thumb's two
+                destinations, so Connectors gets a header icon below `lg`. */}
+            {connectors !== undefined ? (
+              <button
+                type="button"
+                data-testid="header-connectors"
+                aria-label={SURFACE_LABEL.connectors}
+                aria-current={surface === "connectors" ? "page" : undefined}
+                onClick={() => onNavigate("connectors")}
+                className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring lg:hidden", surface === "connectors" && "bg-muted text-foreground")}
+              >
+                <Plug aria-hidden="true" className="size-4" />
+              </button>
+            ) : null}
             <button type="button" aria-label="Login" disabled className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground")}><LogIn aria-hidden="true" className="size-4" /></button>
             <button ref={settingsTrigger} type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)} className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}><SettingsIcon aria-hidden="true" className="size-4" /></button>
           </div>
@@ -97,6 +114,11 @@ export function AppShell({
         <div data-surface-pane="workspace" className="flex min-h-0 min-w-0 flex-1 flex-col">
           {workspace}
         </div>
+        {connectors !== undefined ? (
+          <div data-surface-pane="connectors" className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {connectors}
+          </div>
+        ) : null}
         {/* Settings is rendered only in the sheet below; keep its pane marker for surface styling. */}
         <div data-surface-pane="settings" className="hidden" />
       </div>

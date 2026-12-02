@@ -61,6 +61,17 @@ export interface AgentSessionOptions {
   instructions?: string;
   /** Strings that must never reach the model, a tool result or the transcript. */
   secrets?: readonly string[];
+  /**
+   * Tools that change from turn to turn — the connector tools (PRD 05 §10.1). Called at the start
+   * of every `send` with the user's request, so the set reflects the permissions, connections and
+   * per-conversation switches *as of that turn* and can be narrowed to what the request is about.
+   * `instructions` becomes the prompt's connected-apps section. The fixed tools above are
+   * unaffected and always win a name clash.
+   */
+  dynamicTools?: (turn: { prompt: string; reservedToolNames: ReadonlySet<string> }) => {
+    tools: readonly AgentTool[];
+    instructions: string;
+  };
   maxIterations?: number;
   turnTimeoutMs?: number;
   toolTimeoutMs?: number;
@@ -142,7 +153,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   };
 
   const tools = options.tools ?? toolsFor(context);
-  const systemPrompt = buildSystemPrompt({
+  const promptOptions = {
     root,
     tools: tools.map((tool) => tool.definition),
     capabilities: {
@@ -152,7 +163,26 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     },
     ...(options.project === undefined ? {} : { project: options.project }),
     ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
-  });
+  };
+  const systemPrompt = buildSystemPrompt(promptOptions);
+  const fixedNames: ReadonlySet<string> = new Set(tools.map((tool) => tool.definition.name));
+
+  /** This turn's tools and prompt: the fixed set plus whatever `dynamicTools` offers now. */
+  function forTurn(prompt: string): { tools: readonly AgentTool[]; prompt: string } {
+    if (options.dynamicTools === undefined) return { tools, prompt: systemPrompt };
+    let dynamic: { tools: readonly AgentTool[]; instructions: string };
+    try {
+      dynamic = options.dynamicTools({ prompt, reservedToolNames: fixedNames });
+    } catch {
+      // A broken connector layer must not take the agent down with it: run with the fixed tools.
+      return { tools, prompt: systemPrompt };
+    }
+    const extra = dynamic.tools.filter((tool) => !fixedNames.has(tool.definition.name));
+    return {
+      tools: [...tools, ...extra],
+      prompt: dynamic.instructions.trim() === "" ? systemPrompt : buildSystemPrompt({ ...promptOptions, connectors: dynamic.instructions }),
+    };
+  }
 
   let history: ConversationMessage[] = [];
   let inFlight = false;
@@ -199,8 +229,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       }
       inFlight = true;
 
+      const turn = forTurn(prompt);
       const user: ChatMessage = { role: "user", content: prompt };
-      const system: ChatMessage = { role: "system", content: systemPrompt };
+      const system: ChatMessage = { role: "system", content: turn.prompt };
       const signal = sendOptions.signal;
       // The tools read the signal from the context, so the context has to carry the current
       // one. Cleared in `finally`: a stale signal would make the *next* turn abort at once.
@@ -209,7 +240,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       try {
         const result = await runAgentLoop({
           provider: options.provider,
-          tools,
+          tools: turn.tools,
           context,
           messages: [system, ...history, user],
           ...(options.maxIterations === undefined ? {} : { maxIterations: options.maxIterations }),
@@ -237,7 +268,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
         const current = evidence();
         return {
           ...result,
-          prompt: systemPrompt,
+          prompt: turn.prompt,
           evidence: current,
           claims: checkClaims(finalAssistantText(result), current),
         };
