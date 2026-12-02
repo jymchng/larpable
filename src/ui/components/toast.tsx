@@ -81,7 +81,7 @@ export function ToastStack({ toasts, onDismiss }: ToastHostProps): ReactNode {
       aria-atomic="false"
       aria-label="Notifications"
       className={cn(
-        "pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-1.5 px-2",
+        "pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-3 sm:px-4",
         // Top, not bottom (user request). The safe-area inset is the notch/status bar on a phone,
         // which is the edge this stack now sits against.
         "top-[max(0.5rem,calc(var(--safe-top)+0.5rem))]",
@@ -94,16 +94,14 @@ export function ToastStack({ toasts, onDismiss }: ToastHostProps): ReactNode {
           data-toast-id={toast.id}
           data-tone={toast.tone}
           className={cn(
-            "pointer-events-auto flex max-w-[min(30rem,calc(100vw-1rem))] items-center gap-1.5",
-            "rounded-lg border py-0.5 pr-0.5 pl-2 shadow-lg backdrop-blur-md",
-            // `tw-animate-css` is imported by `globals.css`; the exit is instantaneous on purpose —
-            // a message that lingers to animate itself out is a message that outlives its welcome.
+            "pointer-events-auto flex w-full max-w-[min(28rem,calc(100vw-1.5rem))] items-center gap-2",
+            "rounded-xl border py-1 pr-1 pl-3 shadow-xl backdrop-blur-xl",
             "animate-in fade-in-0 slide-in-from-top-1 duration-150",
             TONE_SURFACE[toast.tone],
           )}
         >
           {TONE_ICON[toast.tone]}
-          <p className="min-w-0 flex-1 py-0.5 text-[12px] leading-snug font-medium">
+          <p className="min-w-0 flex-1 py-1 text-[13px] leading-snug font-medium">
             {toast.message}
           </p>
           <IconButton

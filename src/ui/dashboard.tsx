@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, GripVertical, Menu, Terminal } from "lucide-react";
+import { Cog, Folder, GripVertical, Terminal } from "lucide-react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import type { EnvironmentSnapshot } from "@/env/status";
@@ -230,9 +230,8 @@ export function Dashboard({
       className="bg-background text-foreground flex min-h-0 flex-col overflow-x-clip"
     >
       <header className="relative flex items-center gap-1 border-b px-1.5 pt-[max(0.35rem,var(--safe-top))] pb-1 sm:px-2">
-        {/* The hamburger: the drawer's trigger, a phone-only control. The drawer carries
-            the full map; the header's other controls are the shortcuts worth the ink. */}
-        <div ref={menuAnchor} className="flex items-center lg:hidden">
+        {/* The folder is the drawer trigger, beside the product name at every size. */}
+        <div ref={menuAnchor} className="flex items-center">
           <IconButton
             testId="workspace-menu-toggle"
             label="Open the workspace menu"
@@ -242,15 +241,11 @@ export function Dashboard({
             aria-expanded={drawerOpen}
             onClick={() => setDrawerOpen(true)}
           >
-            <Menu aria-hidden="true" />
+            <Folder aria-hidden="true" />
           </IconButton>
         </div>
 
-        <div className="hidden items-center gap-1.5 lg:flex">
-          <span
-            aria-hidden="true"
-            className="bg-primary size-3.5 rounded-[4px]"
-          />
+        <div className="flex items-center gap-1.5">
           <span className="text-xs font-semibold tracking-[0.14em] uppercase">Larpable</span>
         </div>
 

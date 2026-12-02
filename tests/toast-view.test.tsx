@@ -70,6 +70,11 @@ describe("ToastStack", () => {
   it("lets a press reach its own close button while the stack ignores the rest", () => {
     const html = one("danger", "The build failed.");
 
+    expect(html).toContain("w-full");
+    expect(html).toContain("max-w-[min(28rem,calc(100vw-1.5rem))]");
+    expect(html).toContain("rounded-xl");
+    expect(html).toContain("px-3 sm:px-4");
+    expect(html).toContain("text-[13px]");
     expect(html).toContain("pointer-events-auto");
     expect(html).toContain("data-testid=\"toast-build\"");
     expect(html).toContain("The build failed.");

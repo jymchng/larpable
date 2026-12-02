@@ -27,7 +27,7 @@
  * implementation for both the drawer and the bottom sheets, so the two can never drift.
  */
 
-import { Hammer, ListChecks, Plus, Sun, Moon, FolderKanban, type LucideIcon } from "lucide-react";
+import { Hammer, ListChecks, Plus, FolderKanban, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Sheet } from "@/ui/components/sheet";
@@ -53,8 +53,6 @@ export interface WorkspaceDrawerProps {
   onOpenProjects: () => void;
   /** The project the workspace is working on, or null before one is open. */
   activeProjectName: string | null;
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
   version: string;
 }
 
@@ -71,8 +69,6 @@ export function WorkspaceDrawer({
   onNewProject,
   onOpenProjects,
   activeProjectName,
-  theme,
-  onToggleTheme,
   version,
 }: WorkspaceDrawerProps): ReactNode {
   return (
@@ -144,7 +140,6 @@ export function WorkspaceDrawer({
       </DrawerGroup>
 
       <DrawerGroup label="App">
-        <DrawerRow icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"} onClick={onToggleTheme} testId="drawer-toggle-theme" />
         <DrawerRow icon={STAGE_ICON.tools} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
       </DrawerGroup>
 

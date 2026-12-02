@@ -169,8 +169,6 @@ describe("the workspace drawer", () => {
         onNewProject={noop}
         onOpenProjects={noop}
         activeProjectName="my-site"
-        theme="dark"
-        onToggleTheme={noop}
         version="9.9.9"
         {...overrides}
       />
@@ -190,12 +188,12 @@ describe("the workspace drawer", () => {
       "drawer-new-project",
       "drawer-open-projects",
       "drawer-open-status",
-      "drawer-toggle-theme",
       "drawer-open-settings",
     ]) {
       expect(document.querySelector(`[data-testid=${JSON.stringify(row)}]`)).not.toBeNull();
     }
     expect(document.querySelector("[data-testid=drawer-project]")?.textContent).toContain("my-site");
+    expect(document.querySelector('[data-testid="drawer-toggle-theme"]')).toBeNull();
   });
 
   it("marks the stage the workspace is on", () => {

@@ -180,6 +180,7 @@ export function FileViewer({ path, text, note, sizeBytes = null, imageUrl = null
   const [baseText, setBaseText] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const editorTheme = typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
   useEffect(() => {
     setEditing(false);
     setDraft(text ?? "");
@@ -231,6 +232,7 @@ export function FileViewer({ path, text, note, sizeBytes = null, imageUrl = null
       </nav>
       {loading ? <p className="text-muted-foreground px-2 py-2 font-mono text-[11.5px]">Reading…</p> : note !== null ? <p data-testid="file-viewer-note" className="text-muted-foreground px-2 py-2 text-[11.5px]">{note}</p> : imageUrl !== null ? <img data-testid="file-viewer-image" src={imageUrl} alt={`Preview of ${path}`} className="max-h-56 max-w-full object-contain p-2" /> : editing ? <div className="min-h-[10rem] flex-1" data-testid="file-editor">
       <CodeMirror
+        theme={editorTheme}
         aria-label={`Edit ${path}`}
         value={draft}
         height="10rem"
@@ -241,7 +243,7 @@ export function FileViewer({ path, text, note, sizeBytes = null, imageUrl = null
       />
       <p className="text-muted-foreground border-t px-2 py-1 text-[10px]">CodeMirror editor · manual editing is explicitly enabled.</p>
       {saveError ? <div role="alert" data-testid="file-editor-conflict" className="border-t bg-destructive/10 px-2 py-2 text-[11px]">{saveError}{onReload ? <button type="button" className="ml-2 underline" onClick={() => onReload(path)}>Reload latest</button> : null}</div> : null}
-    </div> : markdownRendered && text !== null ? <MarkdownPreview source={text} /> : jsonTree && text !== null ? <JsonTree source={text} /> : <CodeMirror value={text ?? ""} readOnly editable={false} height="14rem" extensions={[...languageExtensions(path), ...(wrap ? [EditorView.lineWrapping] : [])]} basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: false }} className="text-[11px]" />}
+    </div> : markdownRendered && text !== null ? <MarkdownPreview source={text} /> : jsonTree && text !== null ? <JsonTree source={text} /> : <CodeMirror theme={editorTheme} value={text ?? ""} readOnly editable={false} height="14rem" extensions={[...languageExtensions(path), ...(wrap ? [EditorView.lineWrapping] : [])]} basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: false }} className="text-[11px]" />}
   </div>;
 }
 function languageForPath(path: string): string {
