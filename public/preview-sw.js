@@ -323,6 +323,41 @@ export function decoratePortResponseHeaders(headers, request) {
   }
 }
 
+/**
+ * The preview WebSocket shim (`public/preview-ws-shim.js`), at the URL the gateway's injected
+ * `<script>` names. It lives under this worker's scope so a port frame's request for it is never
+ * mistaken for one of the guest's own root-absolute files; the worker fetches the static file.
+ */
+export const WS_SHIM_PATH = `${PREVIEW_PREFIX}/ws-shim.js`;
+export const WS_SHIM_FILE = "/preview-ws-shim.js";
+
+/** True for the shim's URL on this origin. */
+export function isWsShimRequest(rawUrl, origin) {
+  try {
+    const url = new URL(rawUrl);
+    return url.origin === origin && url.pathname === WS_SHIM_PATH;
+  } catch {
+    return false;
+  }
+}
+
+async function wsShimResponse(origin) {
+  try {
+    const upstream = await fetch(new URL(WS_SHIM_FILE, origin).href, { credentials: "same-origin" });
+    const headers = new Headers(upstream.headers);
+    headers.set("content-type", "text/javascript; charset=utf-8");
+    headers.set("cross-origin-resource-policy", "same-origin");
+    headers.set("x-content-type-options", "nosniff");
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch (error) {
+    // A script that says what went wrong beats a silent 404: the page still loads, without WebSockets.
+    return new Response(
+      `console.warn(${JSON.stringify(`Larpable: the preview WebSocket shim could not be loaded (${String(error)}).`)});`,
+      { status: 200, headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } },
+    );
+  }
+}
+
 /** The answer when no page claims a port-route request. */
 export function noGatewayResponse(port) {
   return textResponse(
@@ -571,6 +606,9 @@ export function forwardRequest(request, options) {
       headers: requestHeaderPairs(request),
       hasBody: hasRequestBody(request),
       stream: true,
+      // A document gets the WebSocket shim injected (`src/gateway/html-inject.ts`); a fetch() does not.
+      mode: request.mode ?? null,
+      destination: request.destination ?? null,
     });
   });
 }
@@ -669,6 +707,11 @@ if (inServiceWorker) {
 
   self.addEventListener("fetch", (event) => {
     const request = event.request;
+
+    if (isWsShimRequest(request.url, self.location.origin)) {
+      event.respondWith(wsShimResponse(self.location.origin));
+      return;
+    }
 
     // A port route: always the guest, never a snapshot.
     const direct = portRouteOf(request.url);

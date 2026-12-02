@@ -127,6 +127,7 @@ discovery.dispose();
 | `src/ui/use-workspace-ports.ts` | One discovery per booted machine and workspace id (active project id or `default`) with the HTTP probe and `previewUrl = /__preview__/port-<n>/`; one port gateway installed per machine with the access policy. Both disposed when the machine or workspace changes. |
 | `src/ui/port-browser.ts` | `usePortBrowser`: `open(port, path)` → `connecting` → `open` (frame on `/__preview__/port-<n>/<path>?<query>#<frag>`; the fragment stays browser-side) or `unreachable` ("Unable to connect to localhost:3000 — No service is currently listening on port 3000 in this workspace."). The newest open wins. |
 | `src/ui/ports-panel.tsx` | The Ports panel (popover off the preview's device row: port, command, status, Open in Browser, Copy URL `http://localhost:<n>/`), and the "Port 3000 is ready — Open" notice above the frame. Phones reach it from Tools → Ports (`openPorts` intent → Preview stage). |
+| `src/gateway/ws-bridge.ts` | The WebSocket tunnel for port frames (PRD 07 §5.3): installed with the gateway, same `isPortAllowed` policy and cookie jars. `use-workspace-ports.ts` calls `gateway.closePort(port)` on `port.closed`, so a stopped server's tunnelled sockets end at once. See `docs/preview.md`, "WebSockets and HMR". |
 | `src/ui/terminal-links.ts` | xterm link provider: printed local URLs open in the preview (`TerminalPanel.onOpenLocalUrl`). |
 
 Every entry point — the address bar's `localhost:3000` / `127.0.0.1:3000/path?q=1#f`, the

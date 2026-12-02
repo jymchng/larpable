@@ -52,3 +52,32 @@ describe("installPortGateway", () => {
     expect(listeners.size).toBe(0);
   });
 });
+
+describe("installPortGateway: the WebSocket tunnel", () => {
+  it("attaches the bridge to the given window and disposes it with the gateway", async () => {
+    const { container } = containerWith(() => Promise.resolve(activeRegistration));
+    const windowListeners = new Set<unknown>();
+    const win = {
+      location: { origin: "https://app.test" },
+      addEventListener: (_type: "message", listener: unknown) => windowListeners.add(listener),
+      removeEventListener: (_type: "message", listener: unknown) => windowListeners.delete(listener),
+    };
+    const result = await installPortGateway({ container, connect: fakeConnect().connect, window: win, isPortAllowed: () => true });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(windowListeners.size).toBe(1);
+    expect(result.gateway.webSockets?.active()).toBe(0);
+    expect(result.gateway.closePort(3000)).toBe(0);
+    expect(result.gateway.answered()).toBe(0);
+    expect(result.gateway.failures()).toEqual([]);
+    result.gateway.dispose();
+    expect(windowListeners.size).toBe(0);
+  });
+
+  it("has no tunnel without a window", async () => {
+    const { container } = containerWith(() => Promise.resolve(activeRegistration));
+    const result = await installPortGateway({ container, connect: fakeConnect().connect, window: null });
+    expect(result.ok && result.gateway.webSockets).toBe(null);
+    if (result.ok) expect(result.gateway.closePort(1)).toBe(0);
+  });
+});

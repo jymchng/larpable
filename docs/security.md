@@ -116,6 +116,35 @@ endpoint. On top of that:
   5 min of silence mid-body; a cancelled frame closes the guest socket;
 - the guest's cookies are kept per port on the page, never in the browser's cookie jar.
 
+#### The WebSocket tunnel
+
+A frame's WebSockets reach the guest through `public/preview-ws-shim.js` (injected into port
+documents) and `src/gateway/ws-bridge.ts` on the app page (`docs/preview.md`, "WebSockets and
+HMR"). What protects it:
+
+- **who may open one:** the bridge answers only `larpable:ws:open` messages whose `origin` is
+  this app's origin and whose `source` is a frame nested in this page (or a window it opened),
+  with a well-formed request (port 1–65535, origin-form path without whitespace or fragment,
+  ≤ 32 string subprotocols). Anything else has its port closed without an answer. The shim
+  posts only to its own top/opener window with `targetOrigin` = its origin.
+- **where it goes:** the same `isPortAllowed` policy as HTTP, and `connect()` reaches only the
+  guest's loopback. URLs that are not local or on the app's host are left to the browser's
+  native WebSocket — the shim never tunnels an external socket.
+- **what the guest sees:** `Host`/`Origin` `localhost:<port>` and the per-port cookie jar (the
+  `101`'s `Set-Cookie` is stored there too); never the Larpable origin's cookies, storage or
+  headers. Extra handshake headers are filtered like HTTP ones (no CR/LF; the handshake's own
+  headers cannot be overridden).
+- **limits:** 32 sockets per frame and 256 in total; 30 s to open; 16 MiB per message either
+  way (1009); 8 MiB of unacknowledged guest → frame data before the bridge stops reading; a
+  keep-alive ping after 30 s of silence and failure (1006) after 30 s more without an answer;
+  5 s for the server's close answer. Invalid frames close with 1002, invalid UTF-8 with 1007.
+- **cleanup:** sockets end when the frame closes them, unloads (`pagehide`), is removed, when the
+  port closes, and when the machine/gateway goes away.
+
+Because the frame is same-origin with the app today, a hostile page could post the open message
+itself — which gives it nothing it could not already do with `fetch("/__preview__/port-<n>/")`.
+The real boundary remains the isolated preview origin.
+
 The preview frame for a port is still served on this app's origin (limitation 1 below); the
 isolated preview origin is Phase 2 of PRD 07.
 

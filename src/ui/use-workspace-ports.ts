@@ -105,6 +105,7 @@ export function useWorkspacePorts(options: UseWorkspacePortsOptions): WorkspaceP
     }
     let disposed = false;
     let dispose: (() => void) | null = null;
+    let unsubscribe: (() => void) | null = null;
     setGateway({ kind: "installing" });
     void installRef
       .current({
@@ -122,6 +123,13 @@ export function useWorkspacePorts(options: UseWorkspacePortsOptions): WorkspaceP
           return;
         }
         dispose = () => result.gateway.dispose();
+        // A port that stopped listening takes its tunnelled WebSockets with it (PRD §16).
+        const closePort = (result.gateway as { closePort?: (port: number) => number }).closePort;
+        if (typeof closePort === "function" && discovery !== null) {
+          unsubscribe = discovery.subscribe((_ports, events) => {
+            for (const event of events) if (event.type === "port.closed") closePort.call(result.gateway, event.port.port);
+          });
+        }
         setGateway({ kind: "ready" });
       })
       .catch((error: unknown) => {
@@ -129,9 +137,10 @@ export function useWorkspacePorts(options: UseWorkspacePortsOptions): WorkspaceP
       });
     return () => {
       disposed = true;
+      unsubscribe?.();
       dispose?.();
     };
-  }, [environment, access]);
+  }, [environment, access, discovery]);
 
   const ports = usePorts(discovery);
 

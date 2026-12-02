@@ -18,7 +18,9 @@ export type GatewayErrorCode =
   /** The guest closed the connection before the response (or its body) was complete. */
   | "connection-closed"
   /** `101 Switching Protocols`: WebSocket tunnelling is not part of the HTTP path. */
-  | "upgrade-not-supported";
+  | "upgrade-not-supported"
+  /** A WebSocket upgrade the server refused or answered wrongly (not 101, a bad accept key, …). */
+  | "handshake-failed";
 
 export class GatewayError extends Error {
   override readonly name = "GatewayError";

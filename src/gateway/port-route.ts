@@ -8,6 +8,9 @@
  * same way, chunk by chunk.
  *
  * What this route does *not* do is rewrite bodies (PRD §5.6: no blanket string replacement). The
+ * single exception is explicit and tested: a document's HTML gets one `<script>` at the start of
+ * `<head>` that loads the WebSocket shim (`html-inject.ts`, `ws-bridge.ts`), because a service
+ * worker cannot see `new WebSocket()`. The
  * service worker instead routes a port frame's root-absolute *subresource* requests (`/src/x.ts`,
  * `/api/y`) to the same port by the requesting client (see `clientRouteFor` in the worker), and
  * redirects are mapped explicitly (`mapLocation`). What still escapes is a root-absolute
@@ -35,6 +38,7 @@ import {
   mapRequestOrigin,
   type HeaderPairs,
 } from "./headers";
+import { injectShimStream, shouldInjectShim } from "./html-inject";
 import { guestHttpRequest, type GuestHttpLimits } from "./http";
 import { FORWARD_CLAIM_MESSAGE, FORWARD_REQUEST_MESSAGE } from "../preview/forwarder";
 import { claimWithStream, type ClaimTarget, type StreamedAnswer } from "../preview/forward-channel";
@@ -96,6 +100,11 @@ export interface PortRequest {
   body: ArrayBuffer | Uint8Array | ReadableStream<Uint8Array> | null;
   /** The Larpable origin the frame runs on, for `Origin`/`Referer` mapping. */
   appOrigin: string;
+  /**
+   * A navigation or frame load (the worker's `request.mode`/`destination`), as opposed to a
+   * `fetch()` or subresource. Only a document's HTML gets the WebSocket shim (`html-inject.ts`).
+   */
+  isDocument?: boolean;
 }
 
 export interface PortGatewayOptions {
@@ -203,8 +212,14 @@ export async function servePortRequest(request: PortRequest, options: PortGatewa
       );
     const decoded = decodeContent(headers, response.body);
     headers = decoded.headers;
+    let body = decoded.body;
+    if (body !== null && shouldInjectShim({ isDocument: request.isDocument === true, status: response.status, headers })) {
+      // The one byte-level change a document gets: the WebSocket shim's <script> (PRD §5.3).
+      body = injectShimStream(body);
+      headers.push(["x-larpable-ws-shim", "1"]);
+    }
     headers.push(["x-larpable-served-by", portRouteId(request.port)]);
-    return { status: response.status, statusText: response.statusText, headers, body: decoded.body };
+    return { status: response.status, statusText: response.statusText, headers, body };
   } catch (error) {
     const failure = error instanceof GatewayError ? error : toGatewayError(error);
     return gatewayErrorAnswer(statusForGatewayError(failure.code), failure.message);
@@ -256,6 +271,8 @@ export function attachPortGateway(options: AttachPortGatewayOptions): PortGatewa
       headers?: unknown;
       hasBody?: unknown;
       stream?: unknown;
+      mode?: unknown;
+      destination?: unknown;
     } | null;
     if (data === null || typeof data !== "object" || data.type !== FORWARD_REQUEST_MESSAGE) return;
     if (typeof data.requestId !== "string" || typeof data.url !== "string") return;
@@ -274,11 +291,13 @@ export function attachPortGateway(options: AttachPortGatewayOptions): PortGatewa
       : [];
     const method = typeof data.method === "string" ? data.method : "GET";
     const hasBody = data.hasBody === true;
+    const isDocument =
+      data.mode === "navigate" || data.destination === "document" || data.destination === "iframe" || data.destination === "frame";
 
     void (async () => {
       const body = hasBody ? await stream.body() : null;
       const answer = await servePortRequest(
-        { port: route.port, method, target: route.target, headers, body, appOrigin: route.origin },
+        { port: route.port, method, target: route.target, headers, body, appOrigin: route.origin, isDocument },
         {
           connect: options.connect,
           jars,

@@ -11,6 +11,7 @@ import {
   clientRouteFor,
   decoratePortResponseHeaders,
   forwardRequest,
+  isWsShimRequest,
   noGatewayResponse,
   portRouteOf,
   requestHeaderPairs,
@@ -638,5 +639,71 @@ describe("session forwarder over the stream channel", () => {
       stream: true,
     });
     expect(calls).toBe(0);
+  });
+});
+
+describe("WebSocket shim injection (PRD §5.3)", () => {
+  const html = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 45\r\n\r\n<!doctype html><head><title>t</title></head>x";
+  const asNavigation = (request: Request, mode: string, destination: string) =>
+    Object.defineProperties(request, { mode: { value: mode }, destination: { value: destination } });
+
+  it("injects the shim into a navigated document, and says so", async () => {
+    const page = container();
+    const guest = fakeConnect(guestAnswers(html));
+    const gateway = attachPortGateway({ container: page, connect: guest.connect });
+    const response = await viaWorker(page, asNavigation(new Request(`${ORIGIN}/__preview__/port-3000/`), "navigate", "iframe"));
+    expect(await response.text()).toBe(
+      '<!doctype html><head><script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script><title>t</title></head>x',
+    );
+    expect(response.headers.get("x-larpable-ws-shim")).toBe("1");
+    gateway.dispose();
+  });
+
+  it("also for an iframe load reported by destination only", async () => {
+    const page = container();
+    const guest = fakeConnect(guestAnswers(html));
+    attachPortGateway({ container: page, connect: guest.connect });
+    const response = await viaWorker(page, asNavigation(new Request(`${ORIGIN}/__preview__/port-3000/`), "same-origin", "document"));
+    expect(await response.text()).toContain("ws-shim.js");
+  });
+
+  it("leaves a fetch() of HTML and non-HTML documents untouched", async () => {
+    const page = container();
+    const guest = fakeConnect(guestAnswers(html));
+    attachPortGateway({ container: page, connect: guest.connect });
+    const fetched = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/fragment`));
+    expect(await fetched.text()).toBe("<!doctype html><head><title>t</title></head>x");
+    expect(fetched.headers.has("x-larpable-ws-shim")).toBe(false);
+
+    const json = await servePortRequest(
+      { port: 3000, method: "GET", target: "/", headers: [], body: null, appOrigin: ORIGIN, isDocument: true },
+      {
+        connect: fakeConnect(guestAnswers("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")).connect,
+      },
+    );
+    expect(textOf(await readAllBytes(json.body as ReadableStream<Uint8Array>))).toBe("{}");
+  });
+
+  it("the worker tells the page a request's mode and destination", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    void forwardRequest(asNavigation(new Request(`${ORIGIN}/__preview__/port-3000/`), "navigate", "iframe"), {
+      requestId: "mode-1",
+      post: (message: unknown) => {
+        posted.push(message as Record<string, unknown>);
+      },
+      ownershipMs: 5,
+      fallback: () => new Response(""),
+    });
+    expect(posted[0]).toMatchObject({ mode: "navigate", destination: "iframe" });
+  });
+});
+
+describe("the shim's URL (worker)", () => {
+  it("is recognised only on this origin and exact path", () => {
+    expect(isWsShimRequest(`${ORIGIN}/__preview__/ws-shim.js`, ORIGIN)).toBe(true);
+    expect(isWsShimRequest(`${ORIGIN}/__preview__/ws-shim.js?v=1`, ORIGIN)).toBe(true);
+    expect(isWsShimRequest("https://evil.test/__preview__/ws-shim.js", ORIGIN)).toBe(false);
+    expect(isWsShimRequest(`${ORIGIN}/__preview__/port-3000/ws-shim.js`, ORIGIN)).toBe(false);
+    expect(isWsShimRequest("not a url", ORIGIN)).toBe(false);
   });
 });

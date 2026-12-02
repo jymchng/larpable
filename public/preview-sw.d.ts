@@ -133,3 +133,10 @@ export function streamForwardReply(
 ): Promise<Response>;
 
 export function forwardResponse(reply: { status?: number; headers?: Record<string, string>; body?: ArrayBuffer | null }): Response;
+
+/** `/__preview__/ws-shim.js`: where the gateway's injected `<script>` loads the WebSocket shim. */
+export const WS_SHIM_PATH: string;
+/** The static file the worker serves for it. */
+export const WS_SHIM_FILE: string;
+/** True for the shim's URL on `origin`. */
+export function isWsShimRequest(rawUrl: string, origin: string): boolean;

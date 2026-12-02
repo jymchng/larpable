@@ -98,7 +98,16 @@ to discovered ports, Ports panel (preview device row; Tools → Ports on phones)
 notice, clickable localhost links in the terminal. Unstyled pages render on a white canvas.
 Full suite: 2842 passed, same 24 pre-existing failures.
 
-Next — Phase 2: WebSocket tunnel + HMR (injected WebSocket shim, RFC 6455 over connect),
+**Phase 2 in progress (2026-12-03): WebSocket tunnel.** Landed: RFC 6455 frame parser/writer and
+message reader (`websocket-frames.ts`), client handshake (`websocket-handshake.ts`), guest
+WebSocket client over `connect` (`websocket.ts`), top-window bridge with per-frame/total socket
+limits and shared per-port cookie jars (`ws-bridge.ts`, wired in `install.ts`), streamed HTML
+`<head>` injection of `/preview-ws-shim.js` into guest documents (`html-inject.ts`, port route +
+service worker), shim replacing `window.WebSocket` in preview frames. Verified: `bun run test --
+tests/gateway` 430/430. Not yet run: `bun run acceptance:hmr` (scripts/hmr-acceptance.ts — WS
+echo, relative WS, SSE, Bun HMR JS/CSS at desktop + phone).
+
+Remaining Phase 2: WebSocket tunnel + HMR (injected WebSocket shim, RFC 6455 over connect),
 isolated preview origin (guest owns `/`, no shared app storage), keep-alive pooling, request
 cancellation/size caps end to end, Ports panel stop/inspect/new tab, HMR + multi-workspace
 acceptance. Then agent browser tools (Phase 5). Then PRD 08, 09.

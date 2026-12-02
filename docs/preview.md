@@ -371,10 +371,10 @@ What it does not rewrite, deliberately:
 - **Source-map columns**, which shift by the prefix's length. Having devtools open on a
   dev preview is worth more than perfect columns.
 
-Two consequences worth knowing when previewing a dev server: the HMR **websocket** is not
-carried (a service worker cannot intercept one), so the pane shows the document as it is when
-you press reload rather than live-updating; and a `<base href="/">` in the document still wins
-over the pane's URL, as it does for a built preview.
+Two consequences worth knowing when previewing a dev server through an `app-*` session: the HMR
+**websocket** is not carried there (a service worker cannot intercept one — the WebSocket tunnel
+below exists only for `port-<n>` routes, so open the server as `localhost:<port>` instead), and a
+`<base href="/">` in the document still wins over the pane's URL, as it does for a built preview.
 
 ## Guest ports: `/__preview__/port-<n>/` (PRD 07)
 
@@ -412,11 +412,63 @@ What the gateway does to a request and its answer, and nothing more:
   a status from the error code: 502 "Nothing is listening on port 3000 inside the workspace
   (connection refused)", 504 timeout, 413 too large, 403 for a port the workspace has not
   approved (`isPortAllowed`).
-- **Not carried yet:** WebSocket upgrades (`101` is refused with `upgrade-not-supported`; HMR
-  needs the Phase 2 tunnel), HTTPS to guest servers, keep-alive (one connection per request).
+- **WebSockets and HMR are carried by a tunnel**, not by the worker (next section). The HTTP
+  path itself still refuses a `101` (`upgrade-not-supported`).
+- **Not carried yet:** HTTPS to guest servers, keep-alive (one connection per request).
 
 The attached `app-*` sessions keep their buffered answer and their rewriting (above); they now
 also receive the request's headers and body.
+
+### WebSockets and HMR: the shim and the bridge (PRD 07 §5.3)
+
+A service worker sees a frame's HTTP requests but never `new WebSocket()`, so a dev server's HMR
+socket (`/_bun/hmr`, Vite's `ws://<host>/?token=…`, Next's `/_next/webpack-hmr`) needs a
+different path. Three pieces:
+
+1. **Injection** (`src/gateway/html-inject.ts`): a `text/html` answer to a *document* request
+   (the worker now sends the request's `mode`/`destination`) gets exactly one tag,
+   `<script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script>`, right after `<head …>`
+   (after any leading `<meta charset>` / `http-equiv` so the encoding declaration stays early),
+   or before the first element when there is no `<head>` — never before the doctype. Comments,
+   the doctype, `<?…?>`, a UTF-8 BOM and attributes with `>` in quotes are scanned past; a UTF-16
+   document is left alone. The rest of the body streams untouched; at most 64 KiB is held while
+   looking. A `fetch()` that returns HTML, and every non-HTML answer, are not touched. Answers
+   that got the tag carry `x-larpable-ws-shim: 1`.
+2. **The shim** (`public/preview-ws-shim.js`, served by the worker at `/__preview__/ws-shim.js`):
+   a classic script that runs before the page's own and replaces `window.WebSocket` with a
+   spec-shaped class (`readyState`, constants, `binaryType` blob/arraybuffer, `send` of
+   string/ArrayBuffer/views/Blob in order, `bufferedAmount`, `close(code, reason)` with the
+   browser's validation, `on*` handlers and listeners, `MessageEvent.origin`, `CloseEvent`).
+   URL mapping, captured when the shim loads: a URL on the app's own host maps to
+   `/__preview__/port-<q>/…` → port *q*, otherwise to the frame's own port (that is what
+   `location.host`-based HMR clients produce); `ws(s)://localhost|127.0.0.1|[::1]:<p>/…` → port
+   *p* (default 80/443); relative and `http(s):` URLs are resolved like the browser does. Every
+   other URL goes to the **native** WebSocket untouched.
+3. **The bridge** (`src/gateway/ws-bridge.ts`, installed with the gateway by
+   `installPortGateway`): the shim posts `larpable:ws:open` with a `MessagePort` to its top
+   window (the app). The bridge checks origin, that the sender is a frame of this page, the port
+   (`isPortAllowed`, the same policy as HTTP) and the path, then `openGuestWebSocket`
+   (`src/gateway/websocket.ts`) dials `connect(port)`, sends the RFC 6455 upgrade
+   (`Host`/`Origin` = `localhost:<port>`, the per-port cookie jar) and validates `101` +
+   `Sec-WebSocket-Accept`. Frames (`websocket-frames.ts`) are masked on send and parsed with
+   fragmentation, interleaved control frames, UTF-8 checks (1007), protocol checks (1002) and a
+   16 MiB message limit (1009); pings are answered; a keep-alive ping after 30 s of silence fails
+   a dead server after 30 s more. Whole messages cross the port; the frame acks each one, and
+   past 8 MiB unacknowledged the bridge stops reading the guest socket (backpressure through
+   vsock credit). `bufferedAmount` falls as the bridge reports bytes written to the guest.
+
+Port protocol (v1) — bridge → shim: `accepted`, `open {protocol, extensions}`,
+`message {data, bytes}`, `sent {bytes}`, `error {message}`, `close {code, reason, wasClean}`;
+shim → bridge: `send {data}`, `close {code?, reason?}`, `ack {bytes}`. A failure is `error`
+then `close 1006` (with the reason in the console), as a browser reports it.
+
+Cleanup: the shim closes its sockets on `pagehide` (1001); the bridge also ends a tunnel when
+its `MessagePort` fires `close`, when a sweep finds the frame removed, when discovery reports the
+port closed (`closePort`), and when the gateway is disposed. Limits: 32 sockets per frame, 256 in
+all, 30 s handshake, 5 s for the server's close answer.
+
+Server-Sent Events need none of this: they are a streamed HTTP answer and work through the worker
+as-is (`EventSource` included). Evidence: `docs/evidence/hmr/` (`bun run acceptance:hmr`).
 
 ### The address bar and the Ports panel
 
