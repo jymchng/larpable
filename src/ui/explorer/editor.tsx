@@ -104,7 +104,9 @@ export function CodeEditor({ path, value, readOnly, wordWrap, line, onChange, on
       theme={theme}
       value={value}
       height="100%"
-      className="h-full min-h-0 text-[12px] [&_.cm-editor]:h-full"
+      // 16 px below `lg` and on a coarse pointer: iOS zooms the page into any editable text
+      // smaller than that, and a code editor that zooms on every tap is unusable.
+      className="h-full min-h-0 text-[12px] max-lg:text-base pointer-coarse:text-base [&_.cm-editor]:h-full"
       readOnly={readOnly}
       editable={!readOnly}
       extensions={extensions}

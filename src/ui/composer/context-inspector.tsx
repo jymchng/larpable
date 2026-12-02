@@ -16,6 +16,7 @@ import { collectContextItems, formatBytes, resolveSubmission, STATUS_LABELS } fr
 import type { ComposerAttachment, ComposerDraft, LocalFileStore, ResolvedContextItem } from "@/composer/types";
 import type { WorkspaceService } from "@/workspace/types";
 import { cn } from "@/lib/utils";
+import { TOUCH_TARGET_ICON } from "@/ui/touch";
 import { Popover } from "@/ui/components/popover";
 import { Sheet } from "@/ui/components/sheet";
 import { AttachmentIcon, LoadingLine } from "@/ui/composer/parts";
@@ -148,7 +149,7 @@ function InspectorBody({
                         ) : null}
                       </span>
                       {resolved !== undefined ? (
-                        <span data-testid="composer-context-detail" className="text-muted-foreground block text-[11.5px] leading-snug">
+                        <span data-testid="composer-context-detail" className="text-muted-foreground block text-[11.5px] leading-snug max-lg:text-xs">
                           {resolved.detail}
                         </span>
                       ) : null}
@@ -178,7 +179,7 @@ function InspectorBody({
                       aria-label={`Remove ${attachment.path ?? attachment.name}`}
                       title={attachment.source === "mention" ? "Remove the mention from the prompt" : "Remove from context"}
                       onClick={() => onRemove(attachment)}
-                      className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      className={cn(TOUCH_TARGET_ICON, "text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
                     >
                       <X aria-hidden="true" className="size-3.5" />
                     </button>
@@ -203,7 +204,7 @@ function InspectorBody({
           Could not import: {importError}
         </p>
       ) : null}
-      <p data-testid="composer-context-note" className="text-muted-foreground border-t px-1 pt-1.5 text-[11px] leading-snug">
+      <p data-testid="composer-context-note" className="text-muted-foreground border-t px-1 pt-1.5 text-[11px] leading-snug max-lg:text-xs">
         These are the items you attached, checked again when the message is sent. This is not the model's full context
         window: the conversation, the project's instructions and the files the agent reads with its tools also count.
       </p>

@@ -19,9 +19,12 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-8 px-3 py-1 has-[>svg]:px-2.5",
-        sm: "h-7 gap-1 px-2.5 has-[>svg]:px-2",
-        lg: "h-9 px-4 has-[>svg]:px-3",
+        // Below `lg` a worded button paints at 36 px and `tap-target` adds the 4 px per side
+        // that makes 44 px of hit area (see `@/ui/touch`); the desktop heights are untouched,
+        // and so is the desktop stacking context (the utility is scoped to `max-lg:` here).
+        default: "h-8 px-3 py-1 has-[>svg]:px-2.5 max-lg:min-h-9 max-lg:tap-target",
+        sm: "h-7 gap-1 px-2.5 has-[>svg]:px-2 max-lg:min-h-9 max-lg:tap-target",
+        lg: "h-9 px-4 has-[>svg]:px-3 max-lg:tap-target",
         // A phone gets 36 px of ink and 44 px of hit area (`TOUCH_TARGET_ICON`), not a 44 px
         // painted square: the base no longer forces a phone height, so this is the size that shows.
         icon: "size-8 max-lg:size-9 tap-target",

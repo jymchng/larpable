@@ -288,7 +288,7 @@ export function FileTree({
           return (
             <div key={`error:${row.parent}`} role="none" data-testid="explorer-tree-error" style={indent} className="text-destructive flex min-h-7 flex-wrap items-center gap-1.5 py-1 text-[12px]">
               <AlertTriangle aria-hidden="true" className="size-3.5" /> {row.type === "error" ? row.message : null}
-              <button type="button" onClick={() => onRetry(row.parent)} className="underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+              <button type="button" data-testid="explorer-tree-retry" onClick={() => onRetry(row.parent)} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:min-h-7 lg:min-w-0 lg:px-1">
                 Retry
               </button>
             </div>

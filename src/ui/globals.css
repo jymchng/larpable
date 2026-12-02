@@ -362,6 +362,40 @@
   [data-stage="terminal"] [data-region="terminal"] {
     padding: 0.25rem;
   }
+
+  /*
+   * Every stage fills exactly the stage area — no more. The inspector and the build panel
+   * are desktop columns (`shrink-0`, a 10-15rem band), so on a phone they used to size to
+   * their content: a file open in the Explorer grew the document from 844 to 1557 px and the
+   * bottom bar painted over the code. A phone pane is a flex child that takes the room left
+   * between the header and the bottom bar, and the panes that scroll do it inside themselves.
+   */
+  [data-stage] > [data-pane] {
+    flex: 1 1 0%;
+    min-height: 0;
+    max-height: none;
+  }
+
+  [data-stage] > [data-pane="inspector"],
+  [data-stage] > [data-pane="bottom"],
+  [data-stage] > [data-pane="tools-menu"] {
+    overflow: hidden;
+  }
+
+  /*
+   * One header bar in the workspace. The workspace has its own header (drawer, project,
+   * palette, settings), so the shell's header and surface switcher step aside there — three
+   * stacked bars were ~160 px of a 390 px landscape screen. Their destinations are the
+   * drawer's "App" rows.
+   */
+  [data-surface="workspace"] [data-shell-chrome] {
+    display: none;
+  }
+
+  /* While the keyboard is up the switcher yields its row to the field being typed in. */
+  [data-keyboard="true"] [data-testid="surface-switcher"] {
+    display: none;
+  }
 }
 
 
@@ -503,16 +537,15 @@
   }
 
   /*
-   * Toasts stay at the top (the user's standing request), but on a phone the top chrome
-   * is two bars deep — the app's surface switcher, then the workspace's own header with
-   * its menu, project and status controls — and a toast parked over either is a message
-   * the user cannot dismiss covering the controls that navigate the app. The stack drops
-   * below both, over the pane content: transient news, transiently covering news-adjacent
-   * space, never the navigation. The safe area is spent here rather than on a hardcoded
-   * notch, because the two bars move and the notch does not.
+   * Toasts stay at the top (the user's standing request), but never over the top chrome:
+   * a toast parked over a header is a message covering the controls that navigate the app.
+   * `--top-chrome` is the measured bottom edge of whichever bars the current surface shows
+   * (`app-shell.tsx`, `useTopChromeVariable`) — one bar in the workspace, two on the other
+   * surfaces, none while a landscape keyboard has put the header away — so the stack sits
+   * just below them. The host itself is `pointer-events: none`; only the pills take taps.
    */
   [data-testid="toast-host"] {
-    top: calc(var(--safe-top) + 5.75rem);
+    top: calc(max(var(--top-chrome, calc(var(--safe-top) + 5.75rem)), var(--safe-top)) + 0.375rem);
   }
 }
 

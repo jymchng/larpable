@@ -26,6 +26,13 @@ import { clamp, easeOutCubic, lerp, range } from "@/ui/discovery/scroll-math";
 import { drive, scrollToWithin } from "@/ui/discovery/scroll-engine";
 import type { ReadinessNotice } from "@/ui/readiness";
 import { cn } from "@/lib/utils";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+
+/** The hero's two quiet shortcuts: link-sized on a desktop, 36 px ink / 44 px hit on a phone. */
+const HERO_SHORTCUT = cn(
+  TOUCH_TARGET_BLOCK,
+  "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] max-lg:text-[13px]",
+);
 
 export type ScrollContainerRef = React.RefObject<HTMLDivElement | null>;
 
@@ -145,7 +152,10 @@ export function DiscoveryHero({
                     type="button"
                     data-testid={`readiness-action-${action.kind}`}
                     onClick={action.kind === "diagnostics" ? onOpenDiagnostics : onOpenProviderSettings}
-                    className="border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px]"
+                    className={cn(
+                      TOUCH_TARGET_BLOCK,
+                      "border-border text-foreground hover:border-primary/60 hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center rounded-full border bg-card px-2.5 text-[11.5px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] max-lg:px-3 max-lg:text-[13px]",
+                    )}
                   >
                     {action.label}
                   </button>
@@ -165,7 +175,7 @@ export function DiscoveryHero({
               type="button"
               data-testid="hero-shortcut-templates"
               onClick={onBrowseTemplates}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+              className={HERO_SHORTCUT}
             >
               Start from a template
               <span aria-hidden="true" className="text-[10px]">↓</span>
@@ -176,7 +186,7 @@ export function DiscoveryHero({
               type="button"
               data-testid="hero-shortcut-projects"
               onClick={onBrowseProjects}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px]"
+              className={HERO_SHORTCUT}
             >
               Your projects
               <span aria-hidden="true" className="text-[10px]">→</span>
@@ -715,7 +725,8 @@ function ComposerWithSuggestions({
             onClick={() => fill(suggestion.prompt)}
             title={suggestion.prompt}
             className={cn(
-              "text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
+              TOUCH_TARGET_BLOCK,
+              "text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 max-lg:text-[13px]",
               "bg-card",
             )}
           >

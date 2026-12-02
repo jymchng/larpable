@@ -24,7 +24,7 @@ import { COMPOSER_MODES, type ComposerAttachment, type ComposerMode, type Queued
 import { cn } from "@/lib/utils";
 import { IconButton } from "@/ui/components/icon-button";
 import { Popover } from "@/ui/components/popover";
-import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { TOUCH_TARGET_BLOCK, TOUCH_TARGET_ICON } from "@/ui/touch";
 import { parentLabel, typeLabel } from "@/ui/composer/attachments";
 
 /* ------------------------------------------------------------------ chips */
@@ -61,7 +61,7 @@ export function AttachmentChips({
             <AttachmentIcon attachment={attachment} className={local ? "text-warning" : "text-muted-foreground"} />
             <span className="max-w-[12rem] truncate font-medium">{attachment.name}</span>
             {parent !== null ? <span className="text-muted-foreground max-w-[10rem] truncate">{parent}</span> : null}
-            <span className="text-muted-foreground font-mono text-[10px] tracking-wide uppercase">{typeLabel(attachment)}</span>
+            <span className="text-muted-foreground font-mono text-[10px] tracking-wide uppercase max-lg:text-[11px]">{typeLabel(attachment)}</span>
           </>
         );
         return (
@@ -100,7 +100,7 @@ export function AttachmentChips({
               aria-label={`Remove ${attachment.name}`}
               title={`Remove ${attachment.name}`}
               onClick={() => onRemove(attachment.id)}
-              className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className={cn(TOUCH_TARGET_ICON, "text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
             >
               <X aria-hidden="true" className="size-3" />
             </button>
@@ -170,16 +170,20 @@ export function SuggestionList({
               onClick={() => onPick(index)}
               className={cn(
                 TOUCH_TARGET_BLOCK,
-                "flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12.5px] outline-none",
+                // A full 44 px row below `lg` (a list of options is one target per row, not a
+                // dense toolbar), and 14 px text there so the description is readable.
+                "flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12.5px] outline-none max-lg:min-h-11 max-lg:text-sm",
                 index === active ? "bg-muted" : "hover:bg-muted/60",
               )}
             >
               {item.icon ?? null}
-              <span className="min-w-0 flex-1 truncate">
+              {/* Two lines, not one: a command's description is what tells `/fix` from `/edit`,
+                  and a single truncated line cut it off at every width. */}
+              <span className="line-clamp-2 min-w-0 flex-1 break-words">
                 <span className="font-medium">{item.primary}</span>
                 {item.secondary !== undefined ? <span className="text-muted-foreground"> — {item.secondary}</span> : null}
               </span>
-              {item.badge !== undefined ? <span className="text-muted-foreground shrink-0 text-[10.5px]">{item.badge}</span> : null}
+              {item.badge !== undefined ? <span className="text-muted-foreground shrink-0 text-[10.5px] max-lg:text-xs">{item.badge}</span> : null}
             </button>
           </li>
         ))}
@@ -247,14 +251,14 @@ export function QueueList({
             onClick={onClear}
             className={cn(
               TOUCH_TARGET_BLOCK,
-              "text-muted-foreground hover:text-foreground rounded px-1 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "text-muted-foreground hover:text-foreground rounded px-1 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:text-xs",
             )}
           >
             Clear queue
           </button>
         ) : null}
       </div>
-      <p className="text-muted-foreground text-[11px]">Sent one at a time, in this order, after the current run finishes.</p>
+      <p className="text-muted-foreground text-[11px] max-lg:text-xs">Sent one at a time, in this order, after the current run finishes.</p>
       <ol className="mt-1 space-y-1">
         {queue.map((item, index) => {
           const editable = item.status === "queued";
@@ -425,8 +429,8 @@ export function ModeSelector({ mode, onChange }: { mode: ComposerMode; onChange:
                 >
                   <OptionIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                   <span className="min-w-0">
-                    <span className="block text-[12.5px] font-medium">{entry.label}</span>
-                    <span className="text-muted-foreground block text-[11.5px] leading-snug">{entry.description}</span>
+                    <span className="block text-[12.5px] font-medium max-lg:text-sm">{entry.label}</span>
+                    <span className="text-muted-foreground block text-[11.5px] leading-snug max-lg:text-xs">{entry.description}</span>
                   </span>
                 </button>
               );

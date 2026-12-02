@@ -82,12 +82,14 @@ export type PreviewFields = Pick<
 export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): ReactNode {
   return (
     <fieldset className="space-y-1 border-t pt-1.5">
-      <legend className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+      <legend className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
         Preview
       </legend>
-      <div className="flex flex-wrap items-end gap-1.5">
+      {/* One column below `lg`: side by side, a phone squeezes each field to half a thumb's
+          width and the labels drift out of line with their boxes. */}
+      <div className="flex flex-wrap items-end gap-1.5 max-lg:flex-col max-lg:items-stretch max-lg:gap-2.5">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+          <span className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
             Base URL
           </span>
           <div className="flex items-center gap-1">
@@ -101,7 +103,7 @@ export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): 
               readOnly
               value={`http://${PREVIEW_HOST}`}
               onChange={() => undefined}
-              className="text-muted-foreground w-[8.5rem] font-mono text-[12px]"
+              className="text-muted-foreground w-[8.5rem] font-mono text-[12px] max-lg:min-w-0 max-lg:flex-1"
             />
             <span aria-hidden="true" className="text-muted-foreground font-mono text-[12px]">
               :
@@ -114,13 +116,13 @@ export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): 
               onChange={(event) => preview.setPort(event.target.value)}
               placeholder={String(DEFAULT_PREVIEW_SETTINGS_PORT)}
               spellCheck={false}
-              className="w-16 font-mono text-[12px]"
+              className="w-16 font-mono text-[12px] max-lg:w-24"
             />
           </div>
         </div>
 
         <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+          <span className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
             Build directory
           </span>
           <Input
@@ -139,7 +141,7 @@ export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): 
             phone without stretching the row on a desktop. */}
         <label
           className={cn(
-            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1",
+            "flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 max-lg:self-start",
             TOUCH_TARGET_BLOCK,
             preview.settings.prod ? "border-primary bg-primary/10" : "border-input",
           )}
@@ -150,23 +152,23 @@ export function PreviewSettingsFields({ preview }: { preview: PreviewFields }): 
             checked={preview.settings.prod}
             onChange={(event) => preview.setProd(event.target.checked)}
             aria-label="Prod: build the project and serve its output statically"
-            className="accent-primary size-3.5"
+            className="accent-primary size-3.5 max-lg:size-4"
           />
-          <span className="text-[11px] font-semibold">Prod</span>
+          <span className="text-[11px] max-lg:text-xs font-semibold">Prod</span>
         </label>
       </div>
 
       {/* The fields and the switch are one sentence: what the currently-useful settings
           actually do. It quotes the *last valid* pair, not the draft, because that is what
           the preview would do right now. */}
-      <p data-testid="settings-preview-note" className="text-muted-foreground text-[11px]">
+      <p data-testid="settings-preview-note" className="text-muted-foreground text-[11px] max-lg:text-xs">
         {preview.settings.prod
           ? `The preview reads ${preview.settings.buildDirectory}/ out of the guest and serves it statically on ${baseUrlFor(preview.settings)}.`
           : `The preview runs the project's dev or start script in the guest and shows what it serves on ${baseUrlFor(preview.settings)} \u2014 no build of the preview's own, and nothing for you to start in the terminal.`}
       </p>
 
       {preview.problem !== null ? (
-        <p data-testid="settings-preview-problem" className="text-destructive text-[11.5px]">
+        <p data-testid="settings-preview-problem" className="text-destructive text-[11.5px] max-lg:text-xs">
           {preview.problem}
         </p>
       ) : null}
@@ -218,7 +220,7 @@ export function SettingsPanel({
   return (
     <div data-testid="settings-panel" className={cn("space-y-1.5", className)}>
       <fieldset className="space-y-1">
-        <legend className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+        <legend className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
           Provider
         </legend>
         <div className="flex flex-wrap gap-1.5">
@@ -233,7 +235,7 @@ export function SettingsPanel({
                 aria-pressed={selected}
                 onClick={() => selectProvider(candidate.kind)}
                 className={cn(
-                  "min-h-[32px] rounded-md border px-2 py-1 font-mono text-[11px] transition-colors",
+                  "min-h-[32px] rounded-md border px-2 py-1 font-mono text-[11px] max-lg:text-xs transition-colors",
                   // A provider choice is a tap target on a phone like any other control: the
                   // 32 px that suits a dense desktop row is 12 px short of a fingertip.
                   TOUCH_TARGET_BLOCK,
@@ -247,14 +249,16 @@ export function SettingsPanel({
             );
           })}
         </div>
-        <p data-testid="settings-provider-note" className="text-muted-foreground text-[11px]">
+        <p data-testid="settings-provider-note" className="text-muted-foreground text-[11px] max-lg:text-xs">
           {choice.note}
         </p>
       </fieldset>
 
-      <div className="flex flex-wrap items-end gap-1.5">
+      {/* Model above key below `lg` (see the preview row): side by side, the Model column's
+          status line pushed the "API key" label out of line with "Model". */}
+      <div className="flex flex-wrap items-end gap-1.5 max-lg:flex-col max-lg:items-stretch max-lg:gap-2.5">
         <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+          <span className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
             Model
           </span>
           <Input
@@ -271,13 +275,13 @@ export function SettingsPanel({
               <option key={model} value={model} />
             ))}
           </datalist>
-          <span data-testid="settings-model-status" aria-live="polite" className="text-muted-foreground text-[10px]">
+          <span data-testid="settings-model-status" aria-live="polite" className="text-muted-foreground text-[10px] max-lg:text-xs">
             {settings.provider !== "default" ? null : modelsLoading ? "Loading available models…" : modelsFailed ? "Model list unavailable; showing the default model suggestion." : `${discoveredModels.length} model${discoveredModels.length === 1 ? "" : "s"} available.`}
           </span>
         </label>
 
         <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
+          <span className="text-muted-foreground text-[10px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
             API key
           </span>
           <Input
@@ -302,7 +306,7 @@ export function SettingsPanel({
         </label>
       </div>
 
-      <p data-testid="settings-storage-note" className="text-muted-foreground text-[11px]">
+      <p data-testid="settings-storage-note" className="text-muted-foreground text-[11px] max-lg:text-xs">
         {choice.needsKey
           ? `The key is kept in this browser only${settings.apiKey.trim().length > 0 ? ` (shown as ${redactKey(settings.apiKey)})` : ""}, sent to the provider's API from this page, and never to the guest or into your project files.`
           : choice.kind === "default"
@@ -313,7 +317,7 @@ export function SettingsPanel({
       {preview !== undefined ? <PreviewSettingsFields preview={preview} /> : null}
 
       {issue !== null ? (
-        <p data-testid="settings-problem" className="text-destructive text-[11.5px]">
+        <p data-testid="settings-problem" className="text-destructive text-[11.5px] max-lg:text-xs">
           {issue}
         </p>
       ) : null}

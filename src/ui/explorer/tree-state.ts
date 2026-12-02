@@ -320,6 +320,10 @@ export function applyEvent(state: TreeState, event: WorkspaceEvent): EventResult
       break;
     }
     case "workspace.refreshed":
+      // The workspace answered a full reconciliation, so it is serving files now: a folder
+      // that failed to list earlier (typically "the machine is not ready" during boot) is
+      // listed again instead of keeping a stale error until the user presses Retry.
+      for (const [directory, listing] of listings) if (listing.status === "error") relist.add(directory);
       break;
   }
   return { state: { listings, expanded }, relist: [...relist] };

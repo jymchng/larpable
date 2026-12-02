@@ -272,7 +272,7 @@ export function ConnectorDetails({
                       data-testid="connector-details-account"
                       value={selected.id}
                       onChange={(event) => setSelectedId(event.target.value)}
-                      className="border-input bg-background h-8 w-full rounded-md border px-2 text-[12.5px] max-lg:h-9 max-lg:text-base"
+                      className="border-input bg-background h-8 w-full rounded-md border px-2 text-[12.5px] max-lg:h-11 max-lg:text-base pointer-coarse:text-base"
                     >
                       {connections.map((connection) => (
                         <option key={connection.id} value={connection.id}>

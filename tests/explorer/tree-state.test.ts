@@ -262,3 +262,15 @@ describe("selection", () => {
     expect(typeAheadMatch([], null, "a")).toBeNull();
   });
 });
+
+describe("applyEvent: workspace.refreshed after a failed listing", () => {
+  it("re-lists every folder whose listing failed (e.g. machine not ready during boot)", () => {
+    const failed = setListingError(setListingError(sample(), "", "Could not list this folder: not ready."), "src", "nope");
+    const result = applyEvent(failed, { type: "workspace.refreshed", origin: "observed" });
+    expect(new Set(result.relist)).toEqual(new Set(["", "src"]));
+  });
+
+  it("re-lists nothing when every listing is healthy", () => {
+    expect(applyEvent(sample(), { type: "workspace.refreshed", origin: "observed" }).relist).toEqual([]);
+  });
+});

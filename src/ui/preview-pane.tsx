@@ -86,6 +86,7 @@ import {
   type ViewportName,
   type ViewportPreset,
 } from "@/ui/viewport";
+import { useMediaQuery } from "@/ui/use-media-query";
 import { cn } from "@/lib/utils";
 
 /** How often the address bar re-reads the frame's location. Cheap, and no faster than a eye. */
@@ -277,7 +278,12 @@ export function PreviewPane({
   // `false` in dev: nothing is built and nothing is served from `dist/`, so the empty pane must
   // not point at the hammer. This is the difference the switch exists to make, in one boolean.
   const builds = modeBuilds(plan);
-  const preset = viewportFor(browser.viewport);
+  // Below `lg` the frame is always the pane's own width: the pane is already phone-sized, so a
+  // tablet or desktop preset would only shrink the same page to fit (the toolbar hides the three
+  // buttons there too). The chosen preset is kept, and applies again on a wider window. A media
+  // query that is false without `matchMedia` (jsdom), so tests keep rendering the preset.
+  const phone = useMediaQuery("(max-width: 1023.98px)");
+  const preset = viewportFor(phone ? "desktop" : browser.viewport);
   const ready = state.kind === "ready";
   const buildId = state.kind === "ready" ? state.buildId : null;
   const url = buildId === null ? null : previewUrlFor(buildId);
@@ -421,7 +427,8 @@ export function PreviewPane({
           build === undefined
             ? undefined
             : builds
-              ? "Click the hammer above — Install & build — to build the project in the guest. The real output appears here when it finishes."
+              ? // "Press", not "Click": the same sentence is read on a phone, where nothing is clicked.
+                "Press the hammer above — Install & build — to build the project in the guest. The real output appears here when it finishes."
               : `Prod is off, so nothing is built here: press the reload arrow above and this pane runs the project's dev or start script in the guest, then shows what it serves on guest port ${String(port)}.`
         }
         canGoBack={canGoBack(browser.history)}

@@ -32,6 +32,15 @@ type Listing =
 export const PICKER_DEBOUNCE_MS = 150;
 const PICKER_MAX = 100;
 
+/**
+ * A breadcrumb is a link-sized word on a desktop and a fingertip target on a phone: 36 px of
+ * ink and 44 px of hit area below `lg` (`TOUCH_TARGET_BLOCK`), never narrower than its height.
+ */
+const CRUMB = cn(
+  TOUCH_TARGET_BLOCK,
+  "inline-flex items-center rounded px-0.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:min-w-9 max-lg:justify-center max-lg:px-2",
+);
+
 function usePickerListing(service: WorkspaceService | null, open: boolean, directory: string, query: string): Listing {
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   useEffect(() => {
@@ -151,12 +160,14 @@ function PickerBody({
           spellCheck={false}
           placeholder="Search files by name or path"
           onChange={(event) => setQuery(event.target.value)}
-          className="h-8 min-w-0 flex-1 bg-transparent text-base outline-none sm:text-[12.5px]"
+          // 16 px below `lg` and on any coarse pointer (iOS zooms into smaller fields), and a
+          // 44 px row to aim at; the desktop keeps its 32 px, 12.5 px field.
+          className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] outline-none max-lg:h-11 max-lg:text-base pointer-coarse:text-base"
         />
       </div>
       {query.trim().length === 0 ? (
-        <nav aria-label="Folder" className="text-muted-foreground flex flex-wrap items-center gap-0.5 text-[11.5px]">
-          <button type="button" data-testid="composer-attach-crumb" onClick={() => setDirectory("")} className="rounded px-0.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50">
+        <nav aria-label="Folder" className="text-muted-foreground flex flex-wrap items-center gap-0.5 text-[11.5px] max-lg:text-[13px]">
+          <button type="button" data-testid="composer-attach-crumb" onClick={() => setDirectory("")} className={CRUMB}>
             Workspace
           </button>
           {crumbs.map((part, index) => (
@@ -166,7 +177,7 @@ function PickerBody({
                 type="button"
                 data-testid="composer-attach-crumb"
                 onClick={() => setDirectory(crumbs.slice(0, index + 1).join("/"))}
-                className="rounded px-0.5 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+                className={CRUMB}
               >
                 {part}
               </button>
@@ -265,7 +276,7 @@ function PickerBody({
           <HardDrive aria-hidden="true" className="size-3.5" />
           From this device…
         </button>
-        <p className="text-muted-foreground px-1 text-[11px]">Local files stay in this tab's memory. They are not added to the project unless you import them.</p>
+        <p className="text-muted-foreground px-1 text-[11px] max-lg:text-xs">Local files stay in this tab's memory. They are not added to the project unless you import them.</p>
       </div>
     </div>
   );

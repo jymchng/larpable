@@ -44,7 +44,16 @@ export function InspectorPanel({ tab, onTabChange, bodies, className }: Inspecto
       data-testid="inspector-panel"
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
-      <div className="flex items-center gap-0.5 border-b px-1 py-1">
+      {/*
+        Below `lg` the Files view drops this row: the Explorer carries its own Files / Changes
+        tabs, and two identical tab bars stacked on a phone cost ~45 px and a "which one?"
+        moment. The transcript Changes view (Tools → Changes) still shows it, with thumb-sized
+        tabs, so a phone can always get back to Files from there.
+      */}
+      <div
+        data-testid="inspector-tabbar"
+        className={cn("flex items-center gap-0.5 border-b px-1 py-1", active.kind === "files" && "max-lg:hidden")}
+      >
         <div role="tablist" aria-label="Inspector views" className="flex min-w-0 flex-1 items-center gap-0.5">
           {INSPECTOR_TABS.map((entry) => {
             const selected = entry.kind === tab;
@@ -59,7 +68,7 @@ export function InspectorPanel({ tab, onTabChange, bodies, className }: Inspecto
                 data-testid={`inspector-tab-${entry.kind}`}
                 onClick={() => onTabChange(entry.kind)}
                 className={cn(
-                  "min-h-7 rounded-md px-2 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  "min-h-7 rounded-md px-2 text-[11.5px] font-medium max-lg:min-h-11 max-lg:px-3 max-lg:text-[13px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   selected
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",

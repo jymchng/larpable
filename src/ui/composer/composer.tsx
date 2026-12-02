@@ -46,7 +46,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { useMediaQuery } from "@/ui/use-media-query";
-import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { TOUCH_TARGET_BLOCK, TOUCH_TARGET_ICON } from "@/ui/touch";
 import { WORKSPACE_DRAG_MIME, useWorkspaceIntents } from "@/workspace/intents";
 import type { WorkspaceService } from "@/workspace/types";
 import { AttachPicker, type PickerEntry } from "@/ui/composer/attach-picker";
@@ -706,7 +706,7 @@ export function Composer({
                 type="button"
                 data-testid="composer-draft-notice-dismiss"
                 onClick={onDismissDraftNotice}
-                className="text-muted-foreground hover:text-foreground shrink-0 rounded px-1 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className={cn(TOUCH_TARGET_BLOCK, "text-muted-foreground hover:text-foreground shrink-0 rounded px-1 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:px-2 max-lg:text-xs")}
               >
                 Dismiss
               </button>
@@ -803,7 +803,11 @@ export function Composer({
             placeholder={placeholder ?? (hero ? "Describe the website you want to create…" : "Ask for a change — @ to mention a file, / for commands")}
             className={cn(
               "placeholder:text-muted-foreground block w-full resize-none overflow-y-hidden bg-transparent outline-none disabled:opacity-60",
-              hero ? "min-h-[72px] px-2 pt-1.5 text-[15px] leading-relaxed" : "min-h-[38px] px-1.5 py-1 font-mono text-base sm:text-[12.5px]",
+              // 16 px wherever iOS would zoom into a smaller field: every width below `lg`
+              // (a landscape phone is wider than `sm`) and any coarse pointer above it.
+              hero
+                ? "min-h-[72px] px-2 pt-1.5 text-[15px] leading-relaxed max-lg:text-base pointer-coarse:text-base"
+                : "min-h-[38px] px-1.5 py-1 font-mono text-[12.5px] max-lg:min-h-11 max-lg:py-2 max-lg:text-base pointer-coarse:text-base",
             )}
           />
           <div className="flex items-center justify-between gap-1.5 px-0.5 pt-1">
@@ -889,7 +893,7 @@ export function Composer({
                   disabled={!canSend}
                   aria-label={sendName}
                   title={sendTitle}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 max-lg:tap-target"
                 >
                   {queueing ? (
                     <ListPlus aria-hidden="true" className="size-4" />
@@ -926,7 +930,7 @@ export function Composer({
                 setError(null);
                 setNote(null);
               }}
-              className="hover:bg-muted inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className={cn(TOUCH_TARGET_ICON, "hover:bg-muted inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50")}
             >
               <X aria-hidden="true" className="size-3" />
             </button>

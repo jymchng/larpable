@@ -55,9 +55,28 @@ Verification: targeted suites green; scoped tsc clean; full-suite result recorde
 message. Pre-existing failures unchanged (first-run-readiness, TemplateGallery,
 dashboard-regions, workspace-sheet, surface).
 
-Next: clickable file references in tool activity → `openFile` intent; Playwright acceptance at
-desktop/tablet/mobile; docs. **Then (user request): mobile-friendliness pass** — audit running.
-After that PRD 07, 08, 09.
+Also done: clickable file links in tool activity (`openFile` intent); `docs/workspace.md`.
+
+### Mobile-friendliness pass (user request, 2026-12-02) — done
+
+Audit with Playwright at 375x667, 390x844, 360x740, 844x390 (pre-boot and booted), then fixes:
+- Every phone stage fills exactly the screen (opening a file no longer grows the page to 1557 px
+  with the nav over the code); one header bar in the workspace; bottom nav hides while the soft
+  keyboard is up, compact in landscape; transcript stays pinned to the newest message.
+- No duplicate Files/Changes tab bar; toasts sit below the measured header (`--top-chrome`).
+- Touch palette button; Home/Connectors/palette in the drawer; Terminal lights Tools.
+- All text inputs 16px on phones/coarse pointers (no iOS zoom); shared Button/Input and the
+  audited controls have 44 px hit areas; ≥12px meaningful text; Settings one column; preview
+  frame switch hidden on phones; slash descriptions wrap.
+- Explorer re-lists folders that failed during boot once reconciliation succeeds.
+Desktop (≥1024 px) unchanged apart from slash-row wrapping and hint wording. Evidence:
+scratchpad `mobile-audit/after-layout`, `after-sizing`. Full suite: 2596 passed, same 24
+pre-existing failures.
+
+Remaining phone nits: Settings → Diagnostics summaries 38 px and 10–11.5 px status text; 11 px
+sheet titles (`text-role-meta`); toasts can cover the top of the preview bar.
+
+Next: PRD 06 Playwright acceptance (desktop/tablet/mobile), then PRD 07, 08, 09.
 
 ## History
 

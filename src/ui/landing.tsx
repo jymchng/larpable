@@ -36,6 +36,8 @@ import {
 } from "@/ui/discovery/stages";
 import { useReveals } from "@/ui/discovery/hooks";
 import { scrollToWithin, startDiscoveryScroll } from "@/ui/discovery/scroll-engine";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { cn } from "@/lib/utils";
 import "./discovery/discovery.css";
 
 export interface LandingProps {
@@ -221,13 +223,16 @@ export function Landing({
             Recent projects
           </h2>
           {projectsUnavailable ? (
-            <span className="text-muted-foreground text-[11px]">Available when Linux is ready</span>
+            <span className="text-muted-foreground text-[11px] max-lg:text-xs">Available when Linux is ready</span>
           ) : onViewAllProjects !== undefined ? (
             <button
               type="button"
               data-testid="landing-view-all-projects"
               onClick={onViewAllProjects}
-              className="text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center rounded-full px-2.5 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className={cn(
+                TOUCH_TARGET_BLOCK,
+                "text-muted-foreground hover:text-foreground inline-flex min-h-7 items-center rounded-full px-2.5 text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:text-[13px]",
+              )}
             >
               View all projects
             </button>

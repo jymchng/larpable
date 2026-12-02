@@ -73,7 +73,10 @@ export function PreviewTabStrip({
       data-testid="preview-tab-strip"
       role="tablist"
       aria-label="Preview tabs"
-      className="bg-muted/40 flex h-7 items-end gap-0.5 border-b px-1"
+      // Not painted below `lg`: a phone's preview stage has no other tabs, and this one only
+      // repeats the build the address bar shows — 29 px of a short pane, and a 24 px "tab" that
+      // looks pressable and is not.
+      className="bg-muted/40 flex h-7 items-end gap-0.5 border-b px-1 max-lg:hidden"
     >
       <div
         role="tab"
@@ -254,7 +257,7 @@ export function PreviewBrowserBar({
         <div
           data-testid="preview-address-pill"
           className={cn(
-            "bg-background mx-0.5 flex h-6 min-w-0 flex-1 items-center gap-1 rounded-full border px-1.5",
+            "bg-background mx-0.5 flex h-6 min-w-0 flex-1 items-center gap-1 rounded-full border px-1.5 max-lg:h-11 max-lg:px-3",
             empty && "text-muted-foreground",
           )}
         >
@@ -264,7 +267,7 @@ export function PreviewBrowserBar({
               data-testid="preview-address-origin"
               // An origin plus a path does not fit in a 390 px omnibox; the path is the part that
               // changes, so the origin is the part that goes.
-              className="text-muted-foreground hidden shrink-0 font-mono text-[11px] sm:inline"
+              className="text-muted-foreground hidden shrink-0 font-mono text-[11px] sm:inline max-lg:text-xs"
             >
               {origin}
             </span>
@@ -285,7 +288,10 @@ export function PreviewBrowserBar({
               event.preventDefault();
               onNavigate?.(draft);
             }}
-            className="min-w-0 flex-1 bg-transparent font-mono text-[11.5px] outline-none"
+            // 16 px below `lg` and on a coarse pointer: the address is typed into, and iOS zooms
+            // the whole app into any field with smaller text. `self-stretch` makes the whole pill
+            // height (44 px on a phone) the field's own hit area.
+            className="min-w-0 flex-1 self-stretch bg-transparent font-mono text-[11.5px] outline-none max-lg:text-base pointer-coarse:text-base"
           />
         </div>
 
@@ -395,7 +401,10 @@ export function PreviewDeviceToolbar({
         // No `overflow-hidden` here, and it is not an oversight: a bubble nested inside this
         // row would be clipped by it, so the rounded end is put on the first and last *button*
         // instead. The clipping that was doing that job is now those two radii.
-        className="border-border bg-background flex items-center rounded-md border"
+        // Not offered below `lg`: on a phone the pane *is* a phone-width frame, so desktop and
+        // tablet would only be the same page shrunk to fit; the pane draws the frame at its own
+        // width there (`PreviewPane` ignores the preset) and this row keeps its actions.
+        className="border-border bg-background flex items-center rounded-md border max-lg:hidden"
       >
         {VIEWPORTS.map((preset) => {
           const selected = preset.name === viewport.name;

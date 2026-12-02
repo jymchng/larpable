@@ -14,7 +14,7 @@
  */
 
 import { Check, CircleAlert, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, SquareTerminal, Wrench, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { BUILTIN_COMMANDS } from "@/composer/commands";
 import { EMPTY_DRAFT, type ComposerDraft, type ComposerHostCapabilities } from "@/composer/types";
@@ -113,6 +113,8 @@ export function ChatPanel({
   // Empty and idle is silent now: `describeChat` returns `""` for that state, so the status row
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
+  const transcript = useRef<HTMLOListElement>(null);
+  useStickToBottom(transcript);
 
   const presentation = {
     variant: "chat" as const,
@@ -201,6 +203,7 @@ export function ChatPanel({
       {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} resolveTool={resolveTool} /> : null}
 
       <ol
+        ref={transcript}
         data-testid="chat-transcript"
         aria-label="Transcript"
         className="min-h-0 flex-1 space-y-1 overflow-y-auto px-1.5 py-1"
@@ -224,6 +227,50 @@ export function ChatPanel({
       {composerNode}
     </section>
   );
+}
+
+/** How close to the end (px) still counts as "reading the newest message". */
+export const STICK_TO_BOTTOM_SLACK_PX = 24;
+
+/** Whether a scroll box is showing its end, within `STICK_TO_BOTTOM_SLACK_PX`. */
+export function isScrolledToBottom(box: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean {
+  return box.scrollHeight - box.scrollTop - box.clientHeight <= STICK_TO_BOTTOM_SLACK_PX;
+}
+
+/**
+ * Keep the transcript pinned to its newest message while the user is reading it.
+ *
+ * A phone's keyboard shrinks the transcript from ~600 px to ~150 px; a box that keeps its
+ * scrollTop then shows something from the middle of the conversation, and the reply the user
+ * is answering slides out of view. So when the transcript was at its end before a resize (or
+ * before new content arrived), it is put back at its end; when the user had scrolled up to
+ * read history, it is left exactly where they put it.
+ */
+function useStickToBottom(ref: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const box = ref.current;
+    if (box === null) return undefined;
+    let pinned = true;
+    const onScroll = (): void => {
+      pinned = isScrolledToBottom(box);
+    };
+    const pin = (): void => {
+      if (pinned && box.clientHeight > 0) box.scrollTop = box.scrollHeight;
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(pin);
+    resize?.observe(box);
+    const mutation = typeof MutationObserver === "undefined" ? null : new MutationObserver(pin);
+    mutation?.observe(box, { childList: true, subtree: true, characterData: true });
+    const viewport = typeof window === "undefined" ? null : (window.visualViewport ?? null);
+    viewport?.addEventListener("resize", pin);
+    return () => {
+      box.removeEventListener("scroll", onScroll);
+      resize?.disconnect();
+      mutation?.disconnect();
+      viewport?.removeEventListener("resize", pin);
+    };
+  }, [ref]);
 }
 
 /**

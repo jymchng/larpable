@@ -648,6 +648,9 @@ export function App() {
   const workspaceChangesCount = deriveChanges(chat.state.entries).length;
   const workspaceBuildLabel =
     build.status.kind === "none" ? null : build.status.kind === "running" ? "building" : build.status.kind;
+  // The command palette's open state. Declared before the workspace, whose phone header and
+  // drawer open it (a phone has no shortcut keys).
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const workspace = (
     <Dashboard
       version={__APP_VERSION__}
@@ -666,6 +669,9 @@ export function App() {
       onOpenProject={openProjectFromList}
       onNewProject={() => setSurface("landing")}
       onOpenProjects={() => setSurface("projects")}
+      onOpenHome={() => setSurface("landing")}
+      onOpenConnectors={() => openConnectors()}
+      onOpenPalette={() => setPaletteOpen(true)}
       theme={preferences.theme}
       onToggleTheme={() =>
         updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
@@ -801,8 +807,8 @@ export function App() {
   // ---------------------------------------------------------------------------
   // Command palette (§16): every command maps to a real action, and commands that would
   // do nothing right now remove themselves (`available: false`).
+  // (`paletteOpen` is declared above the workspace: its header has a palette button.)
   // ---------------------------------------------------------------------------
-  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const commands: CommandDef[] = useMemo(() => {
     return [

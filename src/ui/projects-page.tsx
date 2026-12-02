@@ -26,6 +26,7 @@ import { ProjectCard } from "@/ui/project-card";
 import { relativeTime } from "@/ui/project-time";
 import { frameworkLabelForTemplate } from "@/ui/templates";
 import { cn } from "@/lib/utils";
+import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
 
 /** The two viewing densities a directory of projects needs. */
 export type ProjectsViewKind = "grid" | "list";
@@ -114,7 +115,9 @@ export function ProjectsPage({
                 data-testid="projects-search-clear"
                 aria-label="Clear the search"
                 onClick={() => setQuery("")}
-                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 -translate-y-1/2 rounded outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                // `absolute` is kept below `lg` too (the hit margin comes from `::after`, not from
+                // `tap-target`'s own `position`, which would otherwise win over it there).
+                className="text-muted-foreground hover:text-foreground absolute top-1/2 right-1.5 inline-flex -translate-y-1/2 items-center justify-center rounded outline-none after:absolute after:-inset-3 after:content-[''] focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:size-9"
               >
                 <X aria-hidden="true" className="size-3.5" />
               </button>
@@ -142,7 +145,8 @@ export function ProjectsPage({
                 title={candidate.label}
                 onClick={() => setView(candidate.kind)}
                 className={cn(
-                  "inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4",
+                  TOUCH_TARGET_BLOCK,
+                  "inline-flex min-h-7 min-w-7 items-center justify-center rounded px-1.5 outline-none max-lg:min-w-9 transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4",
                   view === candidate.kind
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
