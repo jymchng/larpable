@@ -44,7 +44,69 @@ describe("mobile file explorer", () => {
     expect(breadcrumbs?.className).toContain("overflow-x-auto");
     expect(container!.textContent).toContain("selected file contents");
     const toolbar = container!.querySelector<HTMLElement>('[data-testid="file-viewer"] .flex.max-w-full.flex-wrap.items-center.justify-end');
-    expect(toolbar?.className).toContain("[&>button]:min-h-11");
+    expect(toolbar?.className).toContain("gap-2");
+    const toolbarButton = toolbar?.querySelector("button");
+    expect(toolbarButton?.className).toContain("min-h-11");
+    expect(toolbarButton?.className).toContain("focus-visible:ring");
+  });
+
+  it("keeps file viewer toolbar controls accessible and preserves their actions", () => {
+    const onDownload = vi.fn();
+    mount(<FileViewer path="src/App.tsx" text="contents" note={null} onDownload={onDownload} />);
+
+    const wrapping = container!.querySelector<HTMLButtonElement>('[aria-label="Disable line wrapping"]');
+    const copy = container!.querySelector<HTMLButtonElement>('[aria-label="Copy the file\'s contents"]');
+    const download = container!.querySelector<HTMLButtonElement>('[aria-label="Download file"]');
+    expect(wrapping).not.toBeNull();
+    expect(copy).not.toBeNull();
+    expect(download).not.toBeNull();
+
+    act(() => wrapping!.click());
+    expect(container!.querySelector('[aria-label="Enable line wrapping"]')).not.toBeNull();
+    act(() => download!.click());
+    expect(onDownload).toHaveBeenCalledOnce();
+    expect(onDownload).toHaveBeenCalledWith("src/App.tsx");
+  });
+
+  it("copies file contents through the clipboard and announces success", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    mount(<FileViewer path="src/App.tsx" text="clipboard payload" note={null} />);
+    const copy = container!.querySelector<HTMLButtonElement>('[data-testid="file-viewer-copy"]')!;
+    await act(async () => { copy.click(); await Promise.resolve(); });
+    expect(writeText).toHaveBeenCalledWith("clipboard payload");
+    expect(container!.querySelector('[aria-label="Copied"]')).not.toBeNull();
+  });
+
+  it("switches Markdown between source and rendered preview", () => {
+    mount(<FileViewer path="README.md" text="# Preview title" note={null} />);
+    act(() => container!.querySelector<HTMLButtonElement>('[aria-label="Preview Markdown"]')!.click());
+    expect(container!.querySelector('[data-testid="markdown-preview"]')?.textContent).toBe("Preview title");
+    expect(container!.querySelector('[aria-label="Show Markdown source"]')).not.toBeNull();
+    act(() => container!.querySelector<HTMLButtonElement>('[aria-label="Show Markdown source"]')!.click());
+    expect(container!.querySelector('[data-testid="markdown-preview"]')).toBeNull();
+    expect(container!.querySelector('[aria-label="Preview Markdown"]')).not.toBeNull();
+  });
+
+  it("switches JSON source/tree and supports collapsing nested values", () => {
+    mount(<FileViewer path="data.json" text={'{"user":{"name":"Ada"}}'} note={null} />);
+    act(() => container!.querySelector<HTMLButtonElement>('[aria-label="Show JSON tree"]')!.click());
+    const tree = container!.querySelector<HTMLElement>('[data-testid="json-tree"]')!;
+    const details = tree.querySelector<HTMLDetailsElement>("details")!;
+    expect(details.open).toBe(true);
+    expect(tree.textContent).toContain('"Ada"');
+    act(() => { details.open = false; details.dispatchEvent(new Event("toggle", { bubbles: true })); });
+    expect(details.open).toBe(false);
+    act(() => container!.querySelector<HTMLButtonElement>('[aria-label="Show JSON source"]')!.click());
+    expect(container!.querySelector('[data-testid="json-tree"]')).toBeNull();
+  });
+
+  it("previews images and formats viewer metadata", () => {
+    mount(<FileViewer path="assets/photo.png" text={null} note={null} imageUrl="blob:photo" sizeBytes={1536} />);
+    const image = container!.querySelector<HTMLImageElement>('[data-testid="file-viewer-image"]')!;
+    expect(image.getAttribute("src")).toBe("blob:photo");
+    expect(image.getAttribute("alt")).toBe("Preview of assets/photo.png");
+    expect(container!.textContent).toContain("Plain text · 1.5 KB · assets/photo.png");
   });
 
   it("selects the activated file and marks only it selected in the tree", () => {

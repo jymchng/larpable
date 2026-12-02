@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, normalizeWorkspacePath, readWorkspaceDirectory, renameWorkspacePath, uploadWorkspaceFiles, saveWorkspaceText } from "@/ui/file-operations";
+import { copyWorkspacePath, createWorkspaceDirectory, createWorkspaceFile, deleteWorkspacePath, duplicateWorkspacePath, moveWorkspacePath, normalizeWorkspacePath, readWorkspaceDirectory, renameWorkspacePath, uploadWorkspaceFiles, saveWorkspaceText, remapWorkspacePath } from "@/ui/file-operations";
 
 class MemoryFs {
   files = new Map<string, Uint8Array>();
@@ -28,6 +28,9 @@ describe("workspace file operations", () => {
     expect(normalizeWorkspacePath("././src\\file.txt")).toBe("src/file.txt");
     expect(() => normalizeWorkspacePath("../secret")).toThrow();
     expect(() => normalizeWorkspacePath("/absolute")).toThrow();
+    expect(() => normalizeWorkspacePath("src//file.txt")).toThrow();
+    expect(() => normalizeWorkspacePath("src/./file.txt")).toThrow();
+    expect(() => normalizeWorkspacePath("src/file.txt\0suffix")).toThrow();
   });
   it("creates, copies, duplicates, renames, moves and deletes files", async () => {
     const fs = new MemoryFs();
@@ -61,9 +64,58 @@ describe("workspace file operations", () => {
     await expect(saveWorkspaceText(fs, "src/a.ts", "const a = 1;", "const a = 3;")).rejects.toThrow("changed outside the editor");
     expect(new TextDecoder().decode(await fs.readFile("src/a.ts"))).toBe("const a = 2;");
   });
+  it("rejects copy and move destinations nested inside their source", async () => {
+    const fs = new MemoryFs();
+    await createWorkspaceFile(fs, "tree/file.txt", "payload");
+    await expect(copyWorkspacePath(fs, "tree", "tree/copy")).rejects.toThrow("into itself");
+    await expect(moveWorkspacePath(fs, "tree", "tree/moved")).rejects.toThrow("into itself");
+    expect(new TextDecoder().decode(await fs.readFile("tree/file.txt"))).toBe("payload");
+  });
+  it("rolls back completed and partially-written files after an upload failure", async () => {
+    const fs = new MemoryFs();
+    let writes = 0;
+    const originalWrite = fs.writeFile.bind(fs);
+    fs.writeFile = async (path, data) => {
+      writes += 1;
+      await originalWrite(path, data);
+      if (writes === 2) throw new Error("disk full");
+    };
+    await expect(uploadWorkspaceFiles(fs, "uploads", [
+      { path: "one.txt", bytes: new Uint8Array([1]) },
+      { path: "two.txt", bytes: new Uint8Array([2]) },
+    ])).rejects.toThrow("disk full");
+    expect(fs.files.size).toBe(0);
+    expect(fs.dirs.size).toBe(0);
+  });
+  it("reports paths that could not be removed during upload rollback", async () => {
+    const fs = new MemoryFs();
+    let writes = 0;
+    const originalWrite = fs.writeFile.bind(fs);
+    fs.writeFile = async (path, data) => {
+      writes += 1;
+      await originalWrite(path, data);
+      if (writes === 2) throw new Error("disk full");
+    };
+    const originalRemove = fs.removeFile.bind(fs);
+    fs.removeFile = async (path) => {
+      if (path === "uploads/two.txt") throw new Error("permission denied");
+      await originalRemove(path);
+    };
+    await expect(uploadWorkspaceFiles(fs, "uploads", [
+      { path: "one.txt", bytes: new Uint8Array([1]) },
+      { path: "two.txt", bytes: new Uint8Array([2]) },
+    ])).rejects.toThrow(/Partial upload could not be rolled back.*uploads\/two\.txt/);
+  });
+  it("remaps selected paths within the renamed subtree only", () => {
+    expect(remapWorkspacePath("src/dir/file.ts", "src/dir", "src/renamed")).toBe("src/renamed/file.ts");
+    expect(remapWorkspacePath("src/dir", "src/dir", "src/renamed")).toBe("src/renamed");
+    expect(remapWorkspacePath("src/dir-other/file.ts", "src/dir", "src/renamed")).toBe("src/dir-other/file.ts");
+    expect(remapWorkspacePath(null, "src/dir", "src/renamed")).toBeNull();
+  });
   it("refuses overwrite collisions", async () => {
     const fs = new MemoryFs();
     await createWorkspaceFile(fs, "a", "one");
     await expect(copyWorkspacePath(fs, "a", "a")).rejects.toThrow();
   });
 });
+

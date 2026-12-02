@@ -60,15 +60,18 @@ async function assertAbsent(fs: WorkspaceFileSystem, path: string): Promise<void
   if ((await fs.listFiles(parent(path))).some((entry) => entry.path === path)) throw new Error(`Path already exists: ${path}`);
 }
 
-async function ensureParents(fs: WorkspaceFileSystem, path: string): Promise<void> {
+async function ensureParents(fs: WorkspaceFileSystem, path: string, created: string[] = []): Promise<string[]> {
   const parts = parent(path).split("/").filter(Boolean);
   let current = "";
   for (const part of parts) {
     current = current ? `${current}/${part}` : part;
     const existing = (await fs.listFiles(parent(current))).find((entry) => entry.path === current);
-    if (existing === undefined) await fs.createDirectory(current);
-    else if (existing.kind !== "directory") throw new Error(`Not a directory: ${current}`);
+    if (existing === undefined) {
+      await fs.createDirectory(current);
+      created.push(current);
+    } else if (existing.kind !== "directory") throw new Error(`Not a directory: ${current}`);
   }
+  return created;
 }
 
 export async function createWorkspaceDirectory(fs: WorkspaceFileSystem, path: string): Promise<void> {
@@ -90,7 +93,10 @@ export async function copyWorkspacePath(fs: WorkspaceFileSystem, sourcePath: str
   try {
     await copyTree(fs, source, destination, sourceEntry.kind);
   } catch (error) {
-    try { await deleteWorkspacePath(fs, destination); } catch { /* Destination may not yet exist or cleanup can fail. */ }
+    try { await deleteWorkspacePath(fs, destination); }
+    catch (cleanupError) {
+      throw new Error(`Copy failed: ${error instanceof Error ? error.message : String(error)}. Partial destination ${destination} could not be fully removed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+    }
     throw error;
   }
 }
@@ -112,11 +118,20 @@ export async function moveWorkspacePath(fs: WorkspaceFileSystem, sourceInput: st
   const sourceEntry = (await fs.listFiles(parent(source))).find((entry) => entry.path === source);
   if (!sourceEntry) throw new Error(`Path not found: ${source}`);
   if ((await fs.listFiles(parent(destination))).some((entry) => entry.path === destination)) throw new Error(`Path already exists: ${destination}`);
-  await ensureParents(fs, destination);
+  const createdDirectories = await ensureParents(fs, destination);
   try {
     await copyTree(fs, source, destination, sourceEntry.kind);
   } catch (error) {
-    try { await deleteWorkspacePath(fs, destination); } catch { /* Best-effort cleanup of a partial destination. */ }
+    try { await deleteWorkspacePath(fs, destination); }
+    catch (cleanupError) {
+      throw new Error(`Move failed: ${error instanceof Error ? error.message : String(error)}. Partial destination ${destination} could not be fully removed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+    }
+    for (const directory of [...createdDirectories].reverse()) {
+      try { await fs.removeFile(directory); }
+      catch (cleanupError) {
+        throw new Error(`Move failed and could not remove created directory ${directory}: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+      }
+    }
     throw error;
   }
   // Retain the complete destination if deleting the original fails.
@@ -135,6 +150,13 @@ export async function renameWorkspacePath(fs: WorkspaceFileSystem, source: strin
   return to;
 }
 
+export function remapWorkspacePath(path: string | null, sourceInput: string, destinationInput: string): string | null {
+  if (path === null) return null;
+  const source = normalizeWorkspacePath(sourceInput);
+  const destination = normalizeWorkspacePath(destinationInput);
+  if (path !== source && !path.startsWith(`${source}/`)) return path;
+  return `${destination}${path.slice(source.length)}`;
+}
 export function duplicatePath(path: string): string {
   const normalized = normalizeWorkspacePath(path);
   const extensionIndex = name(normalized).lastIndexOf(".");
@@ -156,19 +178,30 @@ export async function uploadWorkspaceFiles(fs: WorkspaceFileSystem, directory: s
     return { destination: root ? `${root}/${relative}` : relative, bytes: file.bytes };
   });
   if (new Set(destinations.map(({ destination }) => destination)).size !== destinations.length) throw new Error("Upload contains duplicate paths.");
-  for (const { destination } of destinations) {
-    await ensureParents(fs, destination);
-    await assertAbsent(fs, destination);
-  }
   const created: string[] = [];
+  const createdDirectories: string[] = [];
   try {
+    for (const { destination } of destinations) {
+      await ensureParents(fs, destination, createdDirectories);
+      await assertAbsent(fs, destination);
+    }
     for (const { destination, bytes } of destinations) {
-      await fs.writeFile(destination, bytes);
+      // Include the in-flight destination: a failing write may have partially created it.
       created.push(destination);
+      await fs.writeFile(destination, bytes);
     }
   } catch (error) {
+    const incomplete: string[] = [];
     for (const path of created.reverse()) {
-      try { await fs.removeFile(path); } catch { /* Best-effort rollback. */ }
+      try { await fs.removeFile(path); }
+      catch (cleanupError) { incomplete.push(path); }
+    }
+    for (const path of [...createdDirectories].reverse()) {
+      try { await fs.removeFile(path); }
+      catch { incomplete.push(path); }
+    }
+    if (incomplete.length > 0) {
+      throw new Error(`Upload failed: ${error instanceof Error ? error.message : String(error)}. Partial upload could not be rolled back; retained paths: ${incomplete.join(", ")}`);
     }
     throw error;
   }

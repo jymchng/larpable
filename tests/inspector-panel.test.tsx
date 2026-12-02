@@ -170,11 +170,11 @@ describe("FileExplorer", () => {
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).toContain("TypeScript");
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} sizeBytes={12} />)).toContain("TypeScript");
     const md = renderToStaticMarkup(<FileViewer path="README.md" text="# Hello" note={null} />);
-    expect(md).toContain("Preview");
+    expect(md).toContain('aria-label="Preview Markdown"');
     const json = renderToStaticMarkup(<FileViewer path="data.json" text="{&quot;x&quot;:1}" note={null} />);
-    expect(json).toContain("Tree");
-    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).not.toContain("Enable editing");
-    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} onSave={async () => undefined} />)).toContain("Enable editing");
+    expect(json).toContain('aria-label="Show JSON tree"');
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} />)).not.toContain('aria-label="Enable editing"');
+    expect(renderToStaticMarkup(<FileViewer path="a.ts" text="const x = 1" note={null} onSave={async () => undefined} />)).toContain('aria-label="Enable editing"');
     expect(renderToStaticMarkup(<FileViewer path="a.ts" text={null} note={null} loading />)).toContain("Reading");
   });
 });

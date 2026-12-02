@@ -68,6 +68,23 @@ describe("SettingsPage", () => {
     expect(html).not.toContain('data-testid="settings-open-system-status"');
   });
 
+  it("keeps tool descriptions visible in the compact mobile tool cards", () => {
+    const tool = {
+      name: "read_file",
+      description: "Read project files on this device and return their complete contents, including nested files and long descriptions that must wrap without clipping on narrow screens.",
+    };
+    const html = renderToStaticMarkup(
+      <SettingsPage {...pageProps({ toolOptions: [tool], selectedTools: [], onToolsChange: () => undefined })} />,
+    );
+    const card = html.match(/<label[^>]*title="Read project files on this device and return their complete contents, including nested files and long descriptions that must wrap without clipping on narrow screens\."[^>]*>(.*?)<\/label>/)?.[1];
+    expect(card).toBeDefined();
+    expect(card).toContain("Read project files on this device");
+    const descriptionMarkup = card.match(/<span data-testid="settings-tool-description"[^>]*>.*?<\/span>/)?.[0];
+    expect(descriptionMarkup).toMatch(/whitespace-normal break-words/);
+    expect(descriptionMarkup).toMatch(/sm:line-clamp-2/);
+    expect(descriptionMarkup).not.toMatch(/(?<!sm:)line-clamp-2/);
+  });
+
   it("puts per-session tool toggles under the AI Harness subsection", () => {
     const tools = [{ name: "read_file", description: "Read project files" }, { name: "write_file", description: "Write project files" }];
     let selected = ["read_file"];

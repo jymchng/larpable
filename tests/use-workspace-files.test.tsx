@@ -112,6 +112,16 @@ describe("useWorkspaceFiles", () => {
     expect(control!.changes).toEqual([]);
   });
 
+  it("keeps partial tree and reports nested directory listing errors", async () => {
+    const environment = stubEnvironment(seed());
+    (environment as unknown as { listFiles: (path: string) => Promise<FileEntry[]> }).listFiles = async (path) => {
+      if (path === "/workspace/src") throw new Error("permission denied");
+      return seed().get(path) ?? [];
+    };
+    await mountProbe(environment);
+    expect(control!.entries.map((item) => item.path)).toContain("src");
+    expect(control!.error).toContain("Could not list src: permission denied");
+  });
   it("reports writes and deletes observed between listings", async () => {
     const listing = seed();
     await mountProbe(stubEnvironment(listing));

@@ -13,6 +13,7 @@ import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
 import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
 import { downloadZip } from "@/ui/zip-export";
+import { remapWorkspacePath } from "@/ui/file-operations";
 import { type SlashCommand } from "@/ui/slash-commands";
 import { CommandPalette, type CommandDef } from "@/ui/command-palette";
 import { ToastHost } from "@/ui/components/toast";
@@ -509,11 +510,11 @@ export function App() {
         onRefresh={files.refresh}
         onCreateFile={(path) => { void files.createFile(path).then(() => setSelectedPath(path)).catch((error: unknown) => toast.raise({ id: "file-create-failed", message: `Could not create file: ${String(error)}`, tone: "danger" })); }}
         onCreateFolder={(path) => { void files.createDirectory(path).catch((error: unknown) => toast.raise({ id: "folder-create-failed", message: `Could not create folder: ${String(error)}`, tone: "danger" })); }}
-        onRename={(path, newPath) => { const name = newPath.split("/").at(-1) ?? newPath; void files.renamePath(path, name).then((renamed) => { if (selectedPath === path) setSelectedPath(renamed); }).catch((error: unknown) => toast.raise({ id: "file-rename-failed", message: `Could not rename path: ${String(error)}`, tone: "danger" })); }}
+        onRename={(path, newPath) => { const name = newPath.split("/").at(-1) ?? newPath; void files.renamePath(path, name).then((renamed) => setSelectedPath((current) => remapWorkspacePath(current, path, renamed))).catch((error: unknown) => toast.raise({ id: "file-rename-failed", message: `Could not rename path: ${String(error)}`, tone: "danger" })); }}
         onDelete={(path) => { void files.deletePath(path).then(() => { if (selectedPath === path || selectedPath?.startsWith(`${path}/`)) setSelectedPath(null); }).catch((error: unknown) => toast.raise({ id: "file-delete-failed", message: `Could not delete path: ${String(error)}`, tone: "danger" })); }}
         onDuplicate={(path) => { void files.duplicatePath(path).catch((error: unknown) => toast.raise({ id: "file-duplicate-failed", message: `Could not duplicate path: ${String(error)}`, tone: "danger" })); }}
         onCopy={(path, destination) => { void files.copyPath(path, destination).catch((error: unknown) => toast.raise({ id: "file-copy-failed", message: `Could not copy path: ${String(error)}`, tone: "danger" })); }}
-        onMove={(path, destination) => { void files.movePath(path, destination).then(() => { if (selectedPath === path) setSelectedPath(destination); }).catch((error: unknown) => toast.raise({ id: "file-move-failed", message: `Could not move path: ${String(error)}`, tone: "danger" })); }}
+        onMove={(path, destination) => { void files.movePath(path, destination).then(() => setSelectedPath((current) => remapWorkspacePath(current, path, destination))).catch((error: unknown) => toast.raise({ id: "file-move-failed", message: `Could not move path: ${String(error)}`, tone: "danger" })); }}
         onDownloadFile={(path) => { void files.read(path).then((bytes) => { const url = URL.createObjectURL(new Blob([bytes.slice().buffer])); const link = document.createElement("a"); link.href = url; link.download = path.split("/").at(-1) ?? "download"; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1_000); }).catch((error: unknown) => toast.raise({ id: "file-download-failed", message: `Could not download file: ${String(error)}`, tone: "danger" })); }}
         onDownloadFolderZip={(path) => { void files.readDirectory(path).then((archive) => downloadZip(`${path.split("/").at(-1) ?? "folder"}.zip`, archive)).catch((error: unknown) => toast.raise({ id: "folder-download-failed", message: `Could not download folder: ${String(error)}`, tone: "danger" })); }}
         onUpload={(directory, upload) => { void Promise.all(Array.from(upload).map(async (file) => ({ path: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer()) }))).then((items) => files.uploadFiles(directory, items)).catch((error: unknown) => toast.raise({ id: "file-upload-failed", message: `Could not upload files: ${String(error)}`, tone: "danger" })); }}

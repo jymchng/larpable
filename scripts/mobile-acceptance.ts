@@ -391,7 +391,10 @@ const INIT_DEMO_SETTINGS = () => {
 
 async function openApp(page: Page, orientation: Orientation): Promise<void> {
   await page.setViewportSize({ width: orientation.width, height: orientation.height });
-  await page.goto(`${baseUrl}/`, { waitUntil: "load" });
+  // The app may keep network-backed resources or worker connections open; `load` is not a
+  // meaningful readiness signal for this SPA and can hang even after Vite served the document.
+  // Wait for DOM parsing, then use the explicit app controls below as the real readiness checks.
+  await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: SERVER_TIMEOUT_MS });
   // The redesign opens on the landing surface (UI PRD §4); this run tests the workspace's
   // two-pane layout, so it switches surfaces with the phone's own switcher strip — the
   // same control a person uses.
@@ -530,47 +533,70 @@ try {
   // Files is a distinct phone stage: exercise the tree -> viewer -> tree flow with
   // the real files produced above, including the context-menu interaction.
   await page.locator("[data-testid=nav-tab-files]").click();
-  await page.waitForTimeout(300);
+  await page.locator("[data-stage=files]").waitFor({ state: "visible", timeout: 10_000 });
+  await page.locator("[data-testid=file-tree]").waitFor({ state: "visible", timeout: 10_000 });
+  const file = page.locator("[data-testid=file-tree-file]").first();
+  const fileCount = await page.locator("[data-testid=file-tree-file]").count();
   expect(
-    "portrait: Files stage shows the file tree",
-    await page.locator("[data-stage]").getAttribute("data-stage") === "files" &&
-      await page.locator("[data-testid=file-tree]").isVisible(),
+    "portrait: Files stage shows a tree with a selectable file",
+    fileCount > 0,
+    `${String(fileCount)} selectable file row(s)`,
   );
+  if (fileCount === 0) throw new Error("Files stage produced no selectable file; viewer and context actions cannot be tested");
   checkLayout(await audit(page), "portrait live, Files tree");
   expect(
     "portrait: Files stage preserves visible bottom navigation",
     await page.locator("[data-testid=workspace-bottom-nav]").isVisible() &&
       await page.locator("[data-testid=nav-tab-files]").isVisible(),
   );
-  const file = page.locator("[data-testid=file-tree-file]").first();
-  if (await file.count()) {
+  if (fileCount > 0) {
     await file.click();
-    await page.waitForTimeout(250);
+    await page.locator("[data-testid=file-viewer]").waitFor({ state: "visible", timeout: 10_000 });
+    await page.locator("[data-testid=file-tree]").waitFor({ state: "hidden", timeout: 10_000 });
     expect(
       "portrait: selecting a file opens the viewer",
-      await page.locator("[data-testid=file-viewer]").isVisible() &&
-        !(await page.locator("[data-testid=file-tree]").isVisible()) &&
-        await page.locator("[data-testid=file-viewer-back]").isVisible(),
+      await page.locator("[data-testid=file-viewer-back]").isVisible(),
       await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") ?? "missing explorer",
     );
     checkLayout(await audit(page), "portrait live, Files viewer");
     await page.locator("[data-testid=file-viewer-back]").click();
+    await page.locator("[data-testid=file-tree]").waitFor({ state: "visible", timeout: 10_000 });
+    await page.locator("[data-testid=file-viewer]").waitFor({ state: "hidden", timeout: 10_000 });
     expect(
       "portrait: All files returns to the tree",
-      await page.locator("[data-testid=file-tree]").isVisible() &&
-        !(await page.locator("[data-testid=file-viewer]").isVisible()) &&
-        await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") === "tree",
+      await page.locator("[data-testid=file-explorer]").getAttribute("data-mobile-view") === "tree",
     );
-    // Chromium's right-click generates the same contextmenu event used by the touch
-    // long-press path without initiating any destructive action.
-    await file.click({ button: "right" });
-    const contextMenu = page.locator("[data-testid=file-context-menu]");
-    expect("portrait: file context menu opens", await contextMenu.isVisible());
-    if (await contextMenu.isVisible()) {
-      await contextMenu.locator("[role=menuitem]").last().click();
+    // Send a real browser touch sequence through Chromium's input pipeline. Holding
+    // touchStart past the UI's 550 ms threshold exercises hit-testing and pointer synthesis.
+    const box = await file.boundingBox();
+    if (box === null) throw new Error("Selectable file row has no rendered bounding box");
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 7 }],
+      });
+      await page.waitForTimeout(600); // implementation's long-press threshold is 550 ms
+      const contextMenu = page.locator("[data-testid=file-context-menu]");
+      const contextMenuOpened = await contextMenu.isVisible();
+      expect("portrait: touch long-press opens file context menu", contextMenuOpened);
+      if (!contextMenuOpened) throw new Error("Touch long-press did not open the file context menu");
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const downloadAction = contextMenu.getByRole("menuitem", { name: "Download", exact: true });
+      const hasDownload = await downloadAction.isVisible();
+      expect("portrait: file context menu exposes a non-destructive Download action", hasDownload);
+      if (!hasDownload) throw new Error("File context menu did not expose Download");
+      const download = page.waitForEvent("download", { timeout: 10_000 });
+      await downloadAction.click();
+      const downloadedFile = await download;
+      expect(
+        "portrait: Download context action starts a file download",
+        downloadedFile.suggestedFilename().length > 0,
+        downloadedFile.suggestedFilename(),
+      );
+    } finally {
+      await touch.detach();
     }
-  } else {
-    expect("portrait: Files tree contains a selectable file", false, "no file rows produced by the demo prompt");
   }
   await page.locator("[data-testid=nav-tab-agent]").click();
 

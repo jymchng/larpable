@@ -3,7 +3,7 @@
  * File operations are delegated to the parent; this component only presents controls.
  */
 
-import { ArrowLeft, ChevronRight, File, FileCode, FileJson, FolderClosed, RefreshCw, Upload, Pencil, Trash2, Copy, Move, Download, FolderPlus, FilePlus } from "lucide-react";
+import { ArrowLeft, ChevronRight, File, FileCode, FileJson, FolderClosed, RefreshCw, Upload, Pencil, Trash2, Copy, Move, Download, FolderPlus, FilePlus, RotateCcw, Save, X, WrapText, Eye, Code, ListTree, Check } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { javascript } from "@codemirror/lang-javascript";
@@ -205,10 +205,20 @@ export function FileViewer({ path, text, note, sizeBytes = null, imageUrl = null
     <div className="bg-muted/50 flex items-center justify-between gap-2 border-b px-2 py-1">
       <div className="min-w-0 flex-1"><span className="block truncate font-mono text-[11px]" title={path}>{path}</span><span className="text-muted-foreground block truncate text-[9px]">{languageForPath(path)}{sizeBytes === null ? "" : ` · ${formatBytes(sizeBytes)}`} · {path}</span></div>
       {manualChange ? <span data-testid="manual-change-badge" className="text-[10px] text-sky-700">Manual change</span> : null}
-      <div className="flex max-w-full flex-wrap items-center justify-end gap-2 [&>button]:min-h-11 [&>button]:px-2 lg:[&>button]:min-h-8">
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
         {dirty ? <span data-testid="file-editor-dirty" className="text-amber-700 text-[10px]">Unsaved changes</span> : null}
-        {!editing && text !== null && onSave ? <button type="button" data-testid="file-editor-enable" onClick={() => { setDraft(text); setBaseText(text); setEditing(true); }}>Enable editing</button> : null}
-        {editing ? <><button type="button" data-testid="file-editor-revert" disabled={!dirty || saving} onClick={revert}>Revert</button><button type="button" data-testid="file-editor-save" disabled={!dirty || saving} onClick={() => { void save(); }}>{saving ? "Saving…" : "Save"}</button><button type="button" onClick={() => { setDraft(baseText); setEditing(false); setSaveError(null); }}>Cancel</button></> : <><button type="button" aria-label={wrap ? "Disable line wrapping" : "Enable line wrapping"} onClick={() => setWrap((value) => !value)}>{wrap ? "No wrap" : "Wrap"}</button>{/\.md$/i.test(path) && text !== null ? <button type="button" onClick={() => setMarkdownRendered((value) => !value)}>{markdownRendered ? "Source" : "Preview"}</button> : null}{/\.json$/i.test(path) && text !== null ? <button type="button" onClick={() => setJsonTree((value) => !value)}>{jsonTree ? "Source" : "Tree"}</button> : null}<CopyButton text={text} />{onDownload ? <button type="button" aria-label="Download file" onClick={() => onDownload(path)}>Download</button> : null}</>}
+        {!editing && text !== null && onSave ? <IconButton label="Enable editing" testId="file-editor-enable" onClick={() => { setDraft(text); setBaseText(text); setEditing(true); }} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><Pencil /></IconButton> : null}
+        {editing ? <>
+          <IconButton label="Revert changes" testId="file-editor-revert" disabled={!dirty || saving} onClick={revert} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><RotateCcw /></IconButton>
+          <IconButton label={saving ? "Saving changes" : "Save changes"} testId="file-editor-save" disabled={!dirty || saving} onClick={() => { void save(); }} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8">{saving ? <Check /> : <Save />}</IconButton>
+          <IconButton label="Cancel editing" onClick={() => { setDraft(baseText); setEditing(false); setSaveError(null); }} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><X /></IconButton>
+        </> : <>
+          <IconButton label={wrap ? "Disable line wrapping" : "Enable line wrapping"} onClick={() => setWrap((value) => !value)} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><WrapText /></IconButton>
+          {/\.md$/i.test(path) && text !== null ? <IconButton label={markdownRendered ? "Show Markdown source" : "Preview Markdown"} onClick={() => setMarkdownRendered((value) => !value)} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8">{markdownRendered ? <Code /> : <Eye />}</IconButton> : null}
+          {/\.json$/i.test(path) && text !== null ? <IconButton label={jsonTree ? "Show JSON source" : "Show JSON tree"} onClick={() => setJsonTree((value) => !value)} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><ListTree /></IconButton> : null}
+          <CopyButton text={text} />
+          {onDownload ? <IconButton label="Download file" onClick={() => onDownload(path)} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8"><Download /></IconButton> : null}
+        </>}
       </div>
     </div>
       <nav aria-label="File path" data-testid="file-breadcrumbs" className="min-w-0 overflow-x-auto border-b px-2 py-1 [scrollbar-width:thin]">
@@ -268,5 +278,5 @@ function CopyButton({ text }: { text: string | null }): ReactNode {
   const [copied, setCopied] = useState(false);
   if (text === null) return null;
   const copy = () => { void (async () => { try { if (navigator.clipboard !== undefined) await navigator.clipboard.writeText(text); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* Do not announce a refused copy. */ } })(); };
-  return <button type="button" data-testid="file-viewer-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy the file's contents"} className="text-muted-foreground hover:text-foreground shrink-0 rounded px-1 py-0.5 font-mono text-[10.5px] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{copied ? "Copied" : "Copy"}</button>;
+  return <IconButton label={copied ? "Copied" : "Copy the file's contents"} testId="file-viewer-copy" onClick={copy} className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8">{copied ? <Check /> : <Copy />}</IconButton>;
 }

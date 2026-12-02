@@ -7,10 +7,10 @@ tree it did not run against — an unstamped or older-stamped copy is historical
 
 | Field | Value |
 | --- | --- |
-| Generated at | 2026-12-02T06:00:41.213Z |
+| Generated at | 2026-12-02T06:44:29.186Z |
 | App version | v0.5.0 |
-| Source revision | ca86580 |
-| Browser | Chromium 159.0.8154.6 |
+| Source revision | c785ec2 |
+| Browser | Chromium unknown |
 | Orientations | portrait 390x844, landscape 844x390 |
 | Scenario | fresh-load layout + target audits at both orientations, then one live boot (demo provider) with pane switching re-audited after resize |
 
@@ -27,15 +27,8 @@ live pass boots the guest once, has the keyless demo provider write files throug
 resize, exercises the same switch at 844 x 390.
 
 ```
-dev server: started by this script on 127.0.0.1
 
-browser: Chromium 159.0.8154.6
-
-
-ERROR  goto: Timeout 30000ms exceeded.
-Call log:
-  - navigating to "http://127.0.0.1:5173/", waiting until "load"
-
+ERROR  dev server did not answer on http://127.0.0.1:5173 within 60s
 ```
 
 Screenshots: none — the run stopped before the live pass reached them, so no image on disk describes this transcript.

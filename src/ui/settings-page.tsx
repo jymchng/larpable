@@ -189,7 +189,7 @@ export function SettingsPage({
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span>
-                          <span className="text-muted-foreground mt-1 block line-clamp-2 text-[11px] leading-snug">{tool.description}</span>
+                          <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] leading-snug sm:line-clamp-2">{tool.description}</span>
                         </span>
                         <span aria-hidden="true" className={cn("flex size-6 shrink-0 items-center justify-center rounded-full", enabled ? "bg-primary text-primary-foreground" : "border border-border text-transparent")}>
                           {enabled ? <Check className="size-3.5" /> : null}

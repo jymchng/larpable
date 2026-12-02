@@ -50,7 +50,7 @@ export interface WorkspaceFilesControl {
   changes: FileChange[];
   /** Why nothing can be listed (no machine), or null. */
   unavailable: string | null;
-  /** The last poll's failure, or null. The previous listing is kept while this is set. */
+  /** Listing failures; nested failures retain the partial tree, root failures keep last good tree. */
   error: string | null;
   /** Walk again now. */
   refresh: () => void;
@@ -97,10 +97,11 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
   // poll needs, but nothing renders it directly.
   const previous = useRef<Map<string, FlatEntry> | null>(null);
 
-  const walk = useCallback(async (machine: ExecutionEnvironment): Promise<FlatEntry[]> => {
+  const walk = useCallback(async (machine: ExecutionEnvironment): Promise<{ entries: FlatEntry[]; errors: string[] }> => {
     const root = machine.workspacePath;
     const ignore = new Set<string>(FILE_EXPLORER_IGNORED);
     const found: FlatEntry[] = [];
+    const errors: string[] = [];
     const queue: string[] = [root];
     while (queue.length > 0 && found.length < FILE_TREE_MAX_NODES) {
       const directory = queue.shift() ?? "";
@@ -112,6 +113,7 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
         // failing is fatal: the whole listing is gone, and the caller must hear it
         // rather than silently showing the last good tree as if it were current.
         if (directory === root) throw cause;
+        errors.push(`Could not list ${relativeToWorkspace(root, directory)}: ${cause instanceof Error ? cause.message : String(cause)}`);
         continue;
       }
       for (const entry of list) {
@@ -124,7 +126,7 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
         if (found.length >= FILE_TREE_MAX_NODES) break;
       }
     }
-    return found;
+    return { entries: found, errors };
   }, []);
 
   useEffect(() => {
@@ -143,8 +145,9 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
 
     const scan = async () => {
       try {
-        const next = await walk(environment);
+        const result = await walk(environment);
         if (cancelled) return;
+        const next = result.entries;
         // Diff against the previous listing: writes are adds, size changes and kind
         // changes; deletes are paths that vanished. Sizes are from the listing, so this
         // is cheap — and it is an indication, not a diff viewer's word-for-word truth.
@@ -163,7 +166,7 @@ export function useWorkspaceFiles(options: UseWorkspaceFilesOptions): WorkspaceF
           }
         }
         previous.current = after;
-        setError(null);
+        setError(result.errors.length ? result.errors.join("\n") : null);
         setEntries(next);
         if (observed.length > 0) {
           setChanges((current) =>
