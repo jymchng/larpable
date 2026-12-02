@@ -78,9 +78,19 @@ export function InspectorPanel({ tab, onTabChange, bodies, className }: Inspecto
         aria-labelledby={`inspector-tab-${active.kind}`}
         data-testid={`inspector-body-${active.kind}`}
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5"
+        className={cn(
+          "flex min-h-0 flex-1 flex-col",
+          // The Explorer scrolls its tree and editor itself (PRD 06 §6).
+          active.kind === "files" ? "overflow-hidden p-0" : "overflow-y-auto p-1.5",
+        )}
       >
-        {bodies[active.kind]}
+        {/* Every body stays mounted and only the active one is shown: switching tabs must not
+            throw away the Explorer's open tabs and unsaved edits. */}
+        {Object.entries(bodies).map(([kind, body]) => (
+          <div key={kind} className={cn("min-h-0 flex-1 flex-col", kind === active.kind ? "flex" : "hidden")}>
+            {body}
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -26,6 +26,7 @@ import { TemplateGallery } from "@/ui/template-gallery";
 import type { TemplateDef } from "@/ui/templates";
 import type { ProjectMetadata } from "@/projects/store";
 import type { ReadinessNotice } from "@/ui/readiness";
+import type { ComposerBinding } from "@/ui/prompt-composer";
 import {
   AssemblyStage,
   ClosingBand,
@@ -64,6 +65,8 @@ export interface LandingProps {
   onOpenProviderSettings?: () => void;
   autoFocusComposer?: boolean;
   composerBusy?: boolean;
+  /** The full Composer binding (PRD 06 §5); when given it supersedes `draft`/`onSubmitPrompt`. */
+  composer?: ComposerBinding;
 }
 
 /** Projects newest-first, the dashboard's own order (§5.3's default sort). */
@@ -102,6 +105,7 @@ export function Landing({
   onOpenProviderSettings,
   autoFocusComposer = false,
   composerBusy = false,
+  composer,
 }: LandingProps): ReactNode {
   const recent = [...projects].sort(byRecentlyUpdated).slice(0, 6);
   const scroll = useRef<HTMLDivElement | null>(null);
@@ -162,6 +166,7 @@ export function Landing({
         onOpenProviderSettings={onOpenProviderSettings}
         onBrowseTemplates={browseTemplates}
         onBrowseProjects={onViewAllProjects}
+        {...(composer === undefined ? {} : { composer })}
         composerFocusRef={(el) => {
           composerArea.current = el;
         }}

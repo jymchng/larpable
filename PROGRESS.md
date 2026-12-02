@@ -28,14 +28,36 @@ MCP server the user adds and connects (no auth, API key, or MCP OAuth with a pub
 - Known: 24 UI tests (surface, debug-popover, first-run-readiness, landing TemplateGallery,
   status-dot, dashboard-regions, workspace-sheet) already failed on the previous HEAD and still do.
 
-## In progress: PRD 06 — Composer & Workspace Explorer
+## In progress: PRD 06 — Composer & Workspace Explorer (checkpoint 2026-12-02)
 
-Contracts written: `src/workspace/types.ts` (WorkspaceService, events with origin, versions,
-search), `src/workspace/intents.ts` (Explorer ↔ Composer bus), `src/composer/types.ts` (draft,
-attachments, modes, queue, commands, context resolution), `tests/workspace/memory-service.ts`.
-Workers: workspace service, Explorer/editor, Composer. Lead: agent modes (read-only tool set for
-Plan/Ask), message queue in the chat controller, App wiring, file references in tool activity,
-browser acceptance.
+Done and wired into the app:
+- **Workspace service** (`src/workspace/`): one typed API over the guest FS via the
+  ExecutionEnvironment (stat/mv/cp/rm/find/rg through argv guest commands, with fallbacks);
+  path confinement; SHA-256 versions and `CONFLICT` on stale saves; events with origin
+  `ui`/`agent`/`observed`; `find`-based reconciliation every 5 s (`useReconciliation`); bounded
+  search (rg → grep → scan). 157 tests, ~98% line coverage.
+- **Explorer** (`src/ui/explorer/`, `<WorkspaceExplorer>`): tree, tabs, CodeMirror editor,
+  conflict Compare/Reload/Overwrite, previews, search, change log, upload/ZIP, context menu,
+  mobile list/editor stages, Ask-AI/attach intents. 185 tests, 96% statements. Replaces the old
+  FileExplorer/FileViewer in the inspector's Files tab; inspector bodies now stay mounted so
+  switching tabs keeps unsaved edits; inspector column widened to clamp(19rem,36vw,46rem).
+- **Composer** (`src/composer/`, `src/ui/composer/`): one component on landing and in chat;
+  attachments, @mentions, registered commands (only working ones listed), modes, history,
+  per-project persisted draft (no local bytes stored). 194 tests, ~98–100% lines.
+- **Lead**: Plan/Ask modes really restrict the agent to read-only tools (and the prompt lists
+  only those); FIFO message queue in the chat controller (edit/move/remove/clear; Stop pauses);
+  attachments resolved at turn start with a visible notice when limited; agent fs tool events
+  attributed via `noteAgentChange`, reconcile after each turn; App wiring (service, intents,
+  draft store, host capabilities). 56 new tests (agent-modes, chat-queue,
+  use-agent-chat-composer). Old catalogue tests in chat-panel-interaction rewritten.
+
+Verification: targeted suites green; scoped tsc clean; full-suite result recorded in the commit
+message. Pre-existing failures unchanged (first-run-readiness, TemplateGallery,
+dashboard-regions, workspace-sheet, surface).
+
+Next: clickable file references in tool activity → `openFile` intent; Playwright acceptance at
+desktop/tablet/mobile; docs. **Then (user request): mobile-friendliness pass** — audit running.
+After that PRD 07, 08, 09.
 
 ## History
 

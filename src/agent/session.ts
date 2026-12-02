@@ -36,7 +36,7 @@ import {
   type ClaimCheck,
   type WorkflowEvidence,
 } from "./claims";
-import { buildSystemPrompt, type PromptProjectState } from "./prompt";
+import { buildSystemPrompt, type AgentMode, type PromptProjectState } from "./prompt";
 import type {
   ChatMessage,
   ConversationMessage,
@@ -85,6 +85,12 @@ export interface AgentSessionOptions {
 export interface SendOptions {
   /** Cancels this turn and the tool work under it. */
   signal?: AbortSignal;
+  /**
+   * PRD 06 §5.8. `plan` and `ask` run with read-only tools only — every tool whose definition is
+   * not `readOnly` (writes, commands, builds, deploys, connector side effects) is removed from
+   * the turn — and a prompt section that says so. Default `agent`.
+   */
+  mode?: AgentMode;
   /** Per-turn listener, in addition to the session's own. */
   onEvent?: (event: AgentEvent) => void;
 }
@@ -168,19 +174,32 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const fixedNames: ReadonlySet<string> = new Set(tools.map((tool) => tool.definition.name));
 
   /** This turn's tools and prompt: the fixed set plus whatever `dynamicTools` offers now. */
-  function forTurn(prompt: string): { tools: readonly AgentTool[]; prompt: string } {
-    if (options.dynamicTools === undefined) return { tools, prompt: systemPrompt };
-    let dynamic: { tools: readonly AgentTool[]; instructions: string };
-    try {
-      dynamic = options.dynamicTools({ prompt, reservedToolNames: fixedNames });
-    } catch {
-      // A broken connector layer must not take the agent down with it: run with the fixed tools.
-      return { tools, prompt: systemPrompt };
+  function forTurn(prompt: string, mode: AgentMode = "agent"): { tools: readonly AgentTool[]; prompt: string } {
+    const restrict = (set: readonly AgentTool[]) => (mode === "agent" ? set : set.filter((tool) => tool.definition.readOnly));
+    const withMode = mode === "agent" ? {} : { mode };
+    let dynamic: { tools: readonly AgentTool[]; instructions: string } = { tools: [], instructions: "" };
+    if (options.dynamicTools !== undefined) {
+      try {
+        dynamic = options.dynamicTools({ prompt, reservedToolNames: fixedNames });
+      } catch {
+        // A broken connector layer must not take the agent down with it: run with the fixed tools.
+        dynamic = { tools: [], instructions: "" };
+      }
     }
     const extra = dynamic.tools.filter((tool) => !fixedNames.has(tool.definition.name));
+    const connectors = dynamic.instructions.trim() === "" ? {} : { connectors: dynamic.instructions };
+    const plain = mode === "agent" && connectors.connectors === undefined;
     return {
-      tools: [...tools, ...extra],
-      prompt: dynamic.instructions.trim() === "" ? systemPrompt : buildSystemPrompt({ ...promptOptions, connectors: dynamic.instructions }),
+      tools: restrict([...tools, ...extra]),
+      prompt: plain
+        ? systemPrompt
+        : buildSystemPrompt({
+            ...promptOptions,
+            // The prompt names exactly the fixed tools this turn can call (read-only in Plan/Ask).
+            tools: restrict(tools).map((tool) => tool.definition),
+            ...connectors,
+            ...withMode,
+          }),
     };
   }
 
@@ -229,7 +248,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       }
       inFlight = true;
 
-      const turn = forTurn(prompt);
+      const turn = forTurn(prompt, sendOptions.mode);
       const user: ChatMessage = { role: "user", content: prompt };
       const system: ChatMessage = { role: "system", content: turn.prompt };
       const signal = sendOptions.signal;

@@ -18,7 +18,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { PromptComposer } from "@/ui/prompt-composer";
+import { PromptComposer, type ComposerBinding } from "@/ui/prompt-composer";
 import { SUGGESTED_PROMPTS } from "@/ui/suggestions";
 import { ASSEMBLY, CLOSING, FEATURES, HERO, PIPELINE } from "@/ui/discovery/content";
 import { useFitText, useReducedMotion } from "@/ui/discovery/hooks";
@@ -48,6 +48,8 @@ export interface DiscoveryHeroProps {
   onBrowseProjects?: () => void;
   /** Filled by the landing so "Start with a prompt" can focus the composer. */
   composerFocusRef?: (element: HTMLTextAreaElement | null) => void;
+  /** The full Composer binding (PRD 06 §5); when given it supersedes `draft`/`onSubmitPrompt`. */
+  composer?: ComposerBinding;
 }
 
 /** The hero: brand readout, the display headline, and the real composer. */
@@ -64,6 +66,7 @@ export function DiscoveryHero({
   onBrowseTemplates,
   onBrowseProjects,
   composerFocusRef,
+  composer,
 }: DiscoveryHeroProps): ReactNode {
   const reduced = useReducedMotion();
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -117,6 +120,7 @@ export function DiscoveryHero({
             busy={composerBusy}
             autoFocus={autoFocusComposer}
             focusRef={composerFocusRef}
+            {...(composer === undefined ? {} : { composer })}
           />
         </div>
         {readinessNotice !== null ? (
@@ -671,6 +675,7 @@ function ComposerWithSuggestions({
   busy,
   autoFocus,
   focusRef,
+  composer,
 }: {
   draft: string;
   onDraftChange: (draft: string) => void;
@@ -679,7 +684,13 @@ function ComposerWithSuggestions({
   busy: boolean;
   autoFocus: boolean;
   focusRef?: (element: HTMLTextAreaElement | null) => void;
+  composer?: ComposerBinding;
 }): ReactNode {
+  // A suggestion fills the text and keeps whatever is attached.
+  const fill = (prompt: string): void => {
+    if (composer !== undefined) composer.onDraftChange({ ...composer.draft, text: prompt });
+    else onDraftChange(prompt);
+  };
   return (
     <div className="space-y-3">
       <PromptComposer
@@ -692,6 +703,7 @@ function ComposerWithSuggestions({
         busy={busy}
         disabled={disabled}
         focusRef={focusRef}
+        {...(composer === undefined ? {} : { composer })}
       />
       <div className="flex flex-wrap gap-1.5" data-testid="suggested-prompts">
         {SUGGESTED_PROMPTS.map((suggestion) => (
@@ -700,7 +712,7 @@ function ComposerWithSuggestions({
             type="button"
             data-testid={`suggestion-${suggestion.id}`}
             disabled={disabled}
-            onClick={() => onDraftChange(suggestion.prompt)}
+            onClick={() => fill(suggestion.prompt)}
             title={suggestion.prompt}
             className={cn(
               "text-muted-foreground hover:border-primary/50 hover:text-foreground rounded-full border px-3 py-1.5 text-[12px] font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",

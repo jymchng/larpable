@@ -7,28 +7,30 @@
  *
  * - **type and send** (`chat-input`, `chat-send`), disabled with a *reason* when there is
  *   nothing to send to (no machine, no provider, a run in flight);
- * - **stop a run** (`chat-stop`), which is the §13 "cancellation" half of build progress;
+ * - **stop a run** (`chat-stop`, in the composer where Send was — PRD 06 §5.11);
  * - **follow tool activity** (`chat-tool-activity`), shown as compact expandable details.
  *
  * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
-import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, Send, SquareTerminal, Wrench, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, CircleAlert, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, SquareTerminal, Wrench, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { BUILTIN_COMMANDS } from "@/composer/commands";
+import { EMPTY_DRAFT, type ComposerDraft, type ComposerHostCapabilities } from "@/composer/types";
 
 import type { ConnectorToolInfo } from "@/connectors/core/service";
-import { ComposerConnectors } from "@/connectors/ui/composer-connectors";
 import { ConnectorIcon } from "@/connectors/ui/connector-icon";
 import { useConnectorUi, useOptionalConnectorService } from "@/connectors/ui/context";
 import { ConversationConnectorCards } from "@/connectors/ui/conversation-cards";
 
-import { Button } from "@/ui/components/button";
-import { IconButton } from "@/ui/components/icon-button";
+import { Composer } from "@/ui/composer/composer";
+import type { ComposerBinding } from "@/ui/prompt-composer";
 import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/agent-activity";
 import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
 import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
-import { filterSlashCommands, type SlashCommand } from "@/ui/slash-commands";
+import { SLASH_COMMANDS, type SlashCommand } from "@/ui/slash-commands";
 
 export interface ChatPanelProps {
   state: ChatState;
@@ -70,6 +72,12 @@ export interface ChatPanelProps {
   /** Optional owner dispatch for slash commands that require application-level actions. */
   onSlashCommand?: (command: SlashCommand) => void;
   /**
+   * The full Composer binding (PRD 06 §5): structured draft, submission, queue, capabilities and
+   * workspace service. When given, `onSend`/`draft`/`onDraftChange`/`onSlashCommand` are ignored
+   * for the composer (`onStop` is still the default Stop).
+   */
+  composer?: ComposerBinding;
+  /**
    * The conversation's session id, for its connector approvals, connect requests and the
    * composer's per-session connector switches. Defaults to the connector provider's session.
    */
@@ -89,64 +97,84 @@ export function ChatPanel({
   onDraftChange,
   onSlashCommand,
   sessionId: sessionIdProp,
+  composer,
 }: ChatPanelProps) {
   // Connectors are optional: without a provider the pane renders exactly as it always has.
   const connectors = useOptionalConnectorService();
   const connectorUi = useConnectorUi();
   const sessionId = sessionIdProp ?? connectorUi.sessionId;
   const resolveTool = connectors === null ? undefined : (name: string) => connectors.describeTool(name);
-  // Controlled when the caller owns the draft, uncontrolled when it does not — the old
-  // behaviour, kept whole for a pane rendered on its own.
+  // Text-only hosts: controlled when the caller owns the string draft, uncontrolled otherwise.
   const controlled = draft !== undefined && onDraftChange !== undefined;
-  const [internalDraft, setInternalDraft] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const value = controlled ? (draft ?? "") : internalDraft;
-  const setDraft = controlled ? onDraftChange : setInternalDraft;
+  const [ownDraft, setOwnDraft] = useState<ComposerDraft>(EMPTY_DRAFT);
   const blocked = blockedProp ?? unavailableReason !== null;
-  const canSend = !blocked && !state.running && value.trim().length > 0;
   // Empty and idle is silent now: `describeChat` returns `""` for that state, so the status row
   // is not rendered at all and the transcript starts at the top of the pane.
   const status = describeChat(state);
-  const commandActions: Partial<Record<SlashCommand["id"], () => void>> = {
-    ...(onSlashCommand === undefined ? {} : Object.fromEntries(
-      filterSlashCommands("").map((command) => [command.id, () => onSlashCommand(command)]),
-    )),
-    ...(state.running ? { stop: onStop } : {}),
-    help: () => setHelpOpen(true),
-  };
-  const slashQuery = value.match(/^\/(\S*)$/);
-  const slashSuggestions = slashQuery === null ? [] : filterSlashCommands(slashQuery[1]!);
-  const dispatchSlashCommand = (command: SlashCommand) => {
-    if (commandActions[command.id] !== undefined) commandActions[command.id]!();
-    else if (command.requiresModel === true) onSend(command.id === "compact"
-      ? "Summarize and compact the conversation context so far."
-      : "Explain the current project and conversation context.");
-    setDraft("");
-  };
 
-  // Controlled drafts may arrive from the landing composer or survive a hidden-tab switch;
-  // size them on render as well as on keystrokes so prefilled multiline drafts fit immediately.
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (textarea === null) return;
-    textarea.style.height = "auto";
-    const maxHeight = 160;
-    textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
-    textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
-  }, [value]);
-
-  const submit = () => {
-    const text = value.trim();
-    if (text.length === 0 || blocked || state.running) return;
-    setDraft("");
-    const textarea = textareaRef.current;
-    if (textarea) {
-      textarea.style.height = "auto";
-      textarea.style.overflowY = "hidden";
-    }
-    onSend(text);
+  const presentation = {
+    variant: "chat" as const,
+    testIds: {
+      root: "chat-composer",
+      input: "chat-input",
+      inputId: "chat-prompt",
+      send: "chat-send",
+      form: "chat-form",
+      stop: "chat-stop",
+      commands: "chat-slash-suggestions",
+    },
+    label: "Ask the agent to build or change something",
+    className: "border-t px-1.5 py-1",
+    sessionId,
+    ...(blocked ? { placeholder: "The agent is not available yet." } : {}),
   };
+  // The reason, and only when there *is* one to print: `blocked` can be true without a sentence
+  // (a booting machine), and an empty paragraph under the prompt would be a layout gap with no
+  // message. The machine's own reason reaches the user as the send button's tooltip only.
+  const note =
+    unavailableReason !== null ? (
+      <p data-testid="chat-unavailable" className="text-muted-foreground mt-1 flex items-start gap-1 text-[11.5px]">
+        <Info aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+        {unavailableReason}
+      </p>
+    ) : null;
+
+  const composerNode =
+    composer !== undefined ? (
+      <Composer
+        {...presentation}
+        {...composer}
+        running={composer.running ?? state.running}
+        {...(composer.onStop === undefined ? { onStop } : {})}
+        disabled={composer.disabled ?? blocked}
+        disabledReason={composer.disabledReason ?? blockedReason}
+      >
+        {note}
+      </Composer>
+    ) : (
+      <Composer
+        {...presentation}
+        draft={controlled ? { ...ownDraft, text: draft ?? "" } : ownDraft}
+        onDraftChange={(next) => {
+          setOwnDraft(next);
+          if (controlled) onDraftChange?.(next.text);
+        }}
+        onSubmit={(submission) => {
+          onSend(submission.text);
+        }}
+        running={state.running}
+        onStop={onStop}
+        canQueue={false}
+        disabled={blocked}
+        disabledReason={blockedReason}
+        projectKey="workspace"
+        host={legacyHost(onSlashCommand, state.running ? onStop : undefined)}
+        commands={LEGACY_COMMANDS}
+        features={{ attachments: false, mentions: false, modes: false, commands: true }}
+      >
+        {note}
+      </Composer>
+    );
 
   return (
     <section
@@ -154,7 +182,7 @@ export function ChatPanel({
       aria-label="Agent conversation"
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
-      {status.length > 0 || state.running ? (
+      {status.length > 0 ? (
         <div className="flex items-center gap-1.5 border-b px-2 py-0.5">
           <p
             data-testid="chat-status"
@@ -163,17 +191,6 @@ export function ChatPanel({
           >
             {status}
           </p>
-          {state.running ? (
-            <IconButton
-              testId="chat-stop"
-              label="Stop the run"
-              hint="Stop the agent after the current tool call"
-              tone="stop"
-              onClick={onStop}
-            >
-              <CircleStop aria-hidden="true" />
-            </IconButton>
-          ) : null}
         </div>
       ) : null}
 
@@ -201,105 +218,40 @@ export function ChatPanel({
         <ConversationConnectorCards sessionId={sessionId} />
       </ol>
 
-      <form
-        data-testid="chat-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-        className="border-t px-1.5 py-1"
-      >
-        {slashQuery !== null ? (
-          <ul data-testid="chat-slash-suggestions" role="listbox" className="mb-1 rounded border p-1">
-            {slashSuggestions.length > 0 ? slashSuggestions.map((command) => (
-              <li key={command.id} role="option">
-                <button type="button" className="w-full rounded px-2 py-1 text-left text-xs hover:bg-muted" onClick={() => dispatchSlashCommand(command)}>{command.label} — {command.description}</button>
-              </li>
-            )) : <li className="text-muted-foreground px-2 py-1 text-xs">No matching commands</li>}
-          </ul>
-        ) : null}
-        {helpOpen ? (
-          <div data-testid="chat-slash-help" role="region" aria-label="Slash command help" className="mb-1 max-h-32 overflow-y-auto rounded border p-1">
-            {filterSlashCommands("").map((command) => (
-              <p key={command.id} className="text-[11px]"><code>{command.label}</code> — {command.description}</p>
-            ))}
-          </div>
-        ) : null}
-        <label htmlFor="chat-prompt" className="sr-only">
-          Ask the agent to build or change something
-        </label>
-        <div className="flex items-end gap-1.5">
-          <ComposerConnectors sessionId={sessionId} className="self-end pb-0.5" />
-          <textarea
-            ref={textareaRef}
-            id="chat-prompt"
-            data-testid="chat-input"
-            value={value}
-            onChange={(event) => {
-              const textarea = event.currentTarget;
-              textarea.style.height = "auto";
-              const maxHeight = 160;
-              textarea.style.height = `${Math.min(textarea.scrollHeight, maxHeight)}px`;
-              textarea.style.overflowY = textarea.scrollHeight > maxHeight ? "auto" : "hidden";
-              setDraft(textarea.value);
-            }}
-            // Focusing the box on a phone scrolls the keyboard up over the composer unless the
-            // browser is told to keep it in view; `block: nearest` is the least jarring scroll.
-            onFocus={(event) => {
-              event.currentTarget.scrollIntoView({ block: "nearest" });
-            }}
-            rows={1}
-            // Writable even while blocked (audit PRD §4.1: the prompt survives setup and can
-            // be resumed): the send control and `submit()` enforce availability, not the box.
-            // A greyed-out box would make the user wait for the boot and then retype from
-            // memory; a writable one hands the same wait a sentence and a kept draft.
-            enterKeyHint="enter"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder={
-              blocked ? "The agent is not available yet." : "Build me a landing page with a hero…"
-            }
-            // 16 px below `lg` is not a style choice: iOS Safari zooms the page when a focused
-            // field's text is smaller than that, and a zoomed app is a broken app. The laptop
-            // size stays 12.5 px, where density is worth more than a magnifier.
-            className="border-input bg-background focus-visible:ring-ring min-h-[38px] max-h-[160px] flex-1 resize-none overflow-y-hidden rounded-md border px-1.5 py-0.5 font-mono text-base outline-none focus-visible:ring-[3px] disabled:opacity-60 sm:text-[12.5px]"
-          />
-          {/* Enter in the composer always inserts a newline; Send submits explicitly. */}
-          {/* Send is the prompt's primary action, so it keeps the filled (primary) variant
-              rather than the ghost one: the pictogram is the label, the fill is the emphasis. */}
-          <Button
-            type="submit"
-            size="icon"
-            data-testid="chat-send"
-            aria-label={state.running ? "Sending…" : "Send the prompt"}
-            // The machine's own reason, when there is one, without printing it in the pane.
-            title={blockedReason ?? "Send the prompt"}
-            disabled={!canSend}
-            className="size-9 lg:size-8"
-          >
-            {state.running ? (
-              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-            ) : (
-              <Send aria-hidden="true" className="size-4" />
-            )}
-          </Button>
-        </div>
-        {/* The reason, and only when there *is* one to print: `blocked` can be true without a
-            sentence (a booting machine), and an empty paragraph under the prompt would be the
-            worst of both worlds — a layout gap with no message. */}
-        {unavailableReason !== null ? (
-          <p
-            data-testid="chat-unavailable"
-            className="text-muted-foreground mt-1 flex items-start gap-1 text-[11.5px]"
-          >
-            <Info aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-            {unavailableReason}
-          </p>
-        ) : null}
-      </form>
+      {/* The one shared Composer (PRD 06 §5): Stop replaces Send while a run is active. */}
+      {composerNode}
     </section>
   );
+}
+
+/**
+ * Text-only hosts (an `onSend(text)` caller) cannot carry a mode, so only the commands that run
+ * correctly in the default Agent mode are offered: the actions, `/fix` and `/test`.
+ */
+const LEGACY_COMMANDS = BUILTIN_COMMANDS.filter(
+  (command) => command.kind === "action" || command.name === "fix" || command.name === "test",
+);
+
+/** Map the old `onSlashCommand(SlashCommand)` owner onto the registry's host capabilities. */
+function legacyHost(
+  onSlashCommand: ((command: SlashCommand) => void) | undefined,
+  stop: (() => void) | undefined,
+): ComposerHostCapabilities {
+  const host: ComposerHostCapabilities = stop === undefined ? {} : { stop };
+  if (onSlashCommand === undefined) return host;
+  const fire = (id: SlashCommand["id"]) => () => {
+    const command = SLASH_COMMANDS.find((candidate) => candidate.id === id);
+    if (command !== undefined) onSlashCommand(command);
+  };
+  return {
+    ...host,
+    openFiles: fire("files"),
+    openTerminal: fire("terminal"),
+    openPreview: fire("preview"),
+    build: fire("build"),
+    openSettings: fire("settings"),
+    clearConversation: fire("clear"),
+  };
 }
 
 type ToolResolver = ((toolName: string) => ConnectorToolInfo | null) | undefined;

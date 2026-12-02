@@ -412,7 +412,7 @@ export function Dashboard({
               aria-label="Inspector"
               data-testid="inspector-pane"
               className={cn(
-                "hidden min-h-0 w-full shrink-0 flex-col lg:w-[19rem]",
+                "hidden min-h-0 w-full shrink-0 flex-col lg:w-[clamp(19rem,36vw,46rem)]",
                 inspectorVisible ? "lg:flex" : "lg:hidden",
               )}
             >
