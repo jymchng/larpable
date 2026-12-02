@@ -8,11 +8,9 @@
  * - **type and send** (`chat-input`, `chat-send`), disabled with a *reason* when there is
  *   nothing to send to (no machine, no provider, a run in flight);
  * - **stop a run** (`chat-stop`), which is the §13 "cancellation" half of build progress;
- * - **follow tool activity** (`chat-tool-activity`), shown as a compact status line without
- *   expandable tool-call cards or raw tool output.
+ * - **follow tool activity** (`chat-tool-activity`), shown as compact expandable details.
  *
- * Tool statuses remain the loop's own (`running`/`ok`/`failed`); raw output stays out of the
- * conversation UI.
+ * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
 import { Check, CircleAlert, CircleStop, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Send, SquareTerminal, Wrench, X } from "lucide-react";
@@ -345,23 +343,51 @@ function ChatRow({ entry }: { entry: ChatEntry }): ReactNode {
 }
 
 function ToolRow({ entry }: { entry: ChatToolEntry }): ReactNode {
+  const args = "argumentsJson" in entry ? entry.argumentsJson : undefined;
   return (
     <li
       data-testid="chat-tool-activity"
       data-tool={entry.name}
       data-status={entry.status}
-      aria-label={`${entry.label}: ${entry.status}`}
-      className="text-muted-foreground flex items-center gap-1 px-2 py-0.5 text-[11px]"
+      className="text-muted-foreground px-1 py-0.5 text-[11px]"
     >
-      {entry.status === "running" ? (
-        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
-      ) : entry.status === "ok" ? (
-        <Check aria-hidden="true" className="size-3" />
-      ) : (
-        <CircleAlert aria-hidden="true" className="text-destructive size-3" />
-      )}
-      <span className="truncate">{entry.label}</span>
+      <details className="group rounded-md border border-transparent open:border-border/60 open:bg-muted/20">
+        <summary
+          data-testid="chat-tool-toggle"
+          aria-label={`${entry.label}: ${entry.status}; show details`}
+          className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded px-1.5 py-1 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden motion-reduce:transition-none"
+        >
+          {entry.status === "running" ? (
+            <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
+          ) : entry.status === "ok" ? (
+            <Check aria-hidden="true" className="size-3" />
+          ) : (
+            <CircleAlert aria-hidden="true" className="text-destructive size-3" />
+          )}
+          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+          <span className="shrink-0 capitalize">{entry.status}</span>
+          <span aria-hidden="true" className="transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>
+        </summary>
+        <div data-testid="chat-tool-details" className="animate-in fade-in-0 slide-in-from-top-1 duration-150 px-2 pb-2 pt-1 motion-reduce:animate-none">
+          {args !== undefined ? <ToolDetail label="Arguments" value={args} testId="chat-tool-arguments" /> : null}
+          {entry.output.length > 0 ? <ToolDetail label="Output" value={entry.output} testId="chat-tool-output" /> : null}
+          {entry.result !== null ? <ToolDetail label="Result" value={entry.result} testId="chat-tool-result" /> : null}
+          {entry.error !== null ? <ToolDetail label="Error" value={entry.error} testId="chat-tool-error" /> : null}
+          <p data-testid="chat-tool-status" className="text-[10px]">Status: {entry.status}</p>
+          {entry.durationMs !== null ? <p data-testid="chat-tool-duration" className="text-[10px]">Duration: {entry.durationMs} ms</p> : null}
+          {entry.truncated ? <p data-testid="chat-tool-truncated" className="text-[10px]">Output truncated</p> : null}
+        </div>
+      </details>
     </li>
+  );
+}
+
+function ToolDetail({ label, value, testId }: { label: string; value: string; testId: string }): ReactNode {
+  return (
+    <section className="mb-1 last:mb-0">
+      <h3 className="text-[10px] font-semibold">{label}</h3>
+      <pre data-testid={testId} className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-background/70 p-1 font-mono text-[10px]">{value}</pre>
+    </section>
   );
 }
 

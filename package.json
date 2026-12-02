@@ -34,7 +34,8 @@
     "evidence:touch-dispatch": "bun scripts/touch-dispatch-evidence.ts",
     "evidence:icons": "bun scripts/icon-buttons-evidence.ts",
     "evidence:spacing": "bun scripts/spacing-evidence.ts",
-    "evidence:workspace-overhaul": "bun scripts/workspace-overhaul-visualqa.ts"
+    "evidence:workspace-overhaul": "bun scripts/workspace-overhaul-visualqa.ts",
+    "acceptance:mcp-worker": "bun scripts/mcp-worker-acceptance.ts"
   },
   "dependencies": {
     "@codemirror/lang-css": "^6.3.1",

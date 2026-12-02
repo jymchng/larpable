@@ -210,3 +210,39 @@ describe("ChatPanel run controls", () => {
     expect(input().value).toBe("try another task");
   });
 });
+
+
+describe("ChatPanel tool-call details", () => {
+  it("keeps tool details collapsed initially and reveals arguments, output, result, and error on demand", () => {
+    const tool = {
+      kind: "tool" as const,
+      id: "call-details",
+      name: "build_project",
+      label: "Building the site",
+      summary: "/workspace",
+      parallel: false,
+      status: "failed" as const,
+      error: "Build exited with code 1",
+      durationMs: 1200,
+      output: "vite build\\n",
+      result: "The build failed: TS2307",
+      argumentsJson: '{"directory":"/workspace"}',
+      truncated: false,
+    };
+    mount(<ChatPanel {...base} state={{ entries: [tool], running: false, toolsRunning: 0, lastStop: "tool-errors" }} />);
+
+    const disclosure = container!.querySelector("details") as HTMLDetailsElement;
+    expect(disclosure).not.toBeNull();
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.textContent).toContain("Building the site");
+    // Native <details> retains its content in the DOM while collapsed; `open` is the
+    // semantic visibility state to assert here.
+
+    act(() => (disclosure.querySelector("summary") as HTMLElement).click());
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.textContent).toContain('{"directory":"/workspace"}');
+    expect(disclosure.textContent).toContain("vite build");
+    expect(disclosure.textContent).toContain("TS2307");
+    expect(disclosure.textContent).toContain("Build exited with code 1");
+  });
+});

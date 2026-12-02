@@ -73,7 +73,7 @@ describe("ChatPanel", () => {
     expect(render(initialChat())).not.toContain('data-testid="chat-stop"');
   });
 
-  it("keeps tool calls as compact status activity without exposing call details or output", () => {
+  it("keeps tool calls collapsed by default and exposes details only through the disclosure", () => {
     const html = render({
       entries: [failedTool],
       running: false,
@@ -85,10 +85,11 @@ describe("ChatPanel", () => {
     expect(html).toContain('data-status="failed"');
     expect(html).toContain("Building the site");
     expect(html).not.toContain('data-testid="chat-tool"');
-    expect(html).not.toContain('data-testid="chat-tool-output"');
-    expect(html).not.toContain('data-testid="chat-tool-error"');
-    expect(html).not.toContain("TS2307");
-    expect(html).not.toContain("vite build");
+    expect(html).toContain('data-testid="chat-tool-output"');
+    expect(html).toContain('data-testid="chat-tool-error"');
+    expect(html).toContain("TS2307");
+    expect(html).toContain("vite build");
+    expect(html).toMatch(/<details class="[^"]*">/);
   });
 
   it("renders a stop as a notice with its tone", () => {

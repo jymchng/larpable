@@ -353,6 +353,7 @@ export function toolEntryFrom(execution: ToolExecution, call: { name: string; ar
     name: call.name,
     label,
     summary,
+    argumentsJson: call.arguments,
     parallel,
     status: execution.ok ? "ok" : "failed",
     error: execution.error,
