@@ -30,6 +30,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Plus,
   Settings as SettingsIcon,
   Sparkles,
@@ -58,6 +59,7 @@ export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
   { kind: "projects", label: SURFACE_LABEL.projects, hint: SURFACE_HINT.projects },
   { kind: "workspace", label: SURFACE_LABEL.workspace, hint: SURFACE_HINT.workspace },
   { kind: "templates", label: "Templates", hint: "Start from a template" },
+  { kind: "connectors", label: SURFACE_LABEL.connectors, hint: SURFACE_HINT.connectors },
   { kind: "settings", label: SURFACE_LABEL.settings, hint: SURFACE_HINT.settings },
 ];
 
@@ -89,6 +91,7 @@ const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
   projects: <FolderKanban aria-hidden="true" />,
   workspace: <LayoutDashboard aria-hidden="true" />,
   templates: <Plus aria-hidden="true" />,
+  connectors: <Plug aria-hidden="true" />,
   settings: <SettingsIcon aria-hidden="true" />,
 };
 
@@ -169,7 +172,8 @@ export function AppSidebar({
               data-testid={`sidebar-nav-${item.kind}`}
               aria-current={isCurrent ? "page" : undefined}
               aria-label={collapsed ? item.label : undefined}
-              disabled={projectsUnavailable && item.kind !== "settings" && item.kind !== "landing"}
+              // Connectors live in the browser, not the guest: they work before the machine boots.
+              disabled={projectsUnavailable && item.kind !== "settings" && item.kind !== "landing" && item.kind !== "connectors"}
               onClick={() => onNavigate(item.kind)}
               className={cn(
                 "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",

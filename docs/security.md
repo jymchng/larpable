@@ -127,7 +127,8 @@ Two different keys, two different arrangements:
 
 ## 10. Explicit approval for sensitive operations
 
-**Not implemented.** The agent runs shell commands and writes files without asking, in the
+**Implemented for connectors** (§11): every non-read connector call needs the user's approval.
+**Not implemented for the guest.** The agent runs shell commands and writes files without asking, in the
 guest, under the limits above. This is a documented gap rather than an implied guarantee:
 there is no confirmation dialog for `rm -rf`, for a deploy, or for spending tokens.
 
@@ -135,6 +136,36 @@ What limits the damage today: the guest is a disposable VM, the host filesystem 
 to `/workspace`, the preview cannot navigate or download, and the community tooling has a
 per-command time and output budget. What does *not* limit it: anything the user's own
 credentials could do outside the guest. Approval gates are the work that would change this.
+
+## 11. Connector credentials and external content
+
+Connectors (`docs/connectors.md`) add third-party servers and the user's credentials for them.
+What is enforced:
+
+- **Credentials live only in worker memory** (`src/connectors/auth/vault-worker.ts`). They are
+  never persisted, never sent to the main thread after entry (OAuth tokens never at all), never
+  put in tool arguments, tool results, the transcript, the project files or the guest. The worker
+  attaches them only to requests for the connection's own origin, refuses redirects, sends no
+  cookies, and bounds time and response size. `tests/connectors/security.test.ts` asserts the key
+  reaches the server and appears in none of: provider requests, the transcript, the snapshot,
+  storage, the guest.
+- **External content is untrusted data**: wrapped in an escaped `<external_content
+  trust="untrusted">` envelope, truncated, and covered by explicit prompt-injection rules.
+- **Side effects need approval per call**, resolvable only from the UI; permissions are
+  re-checked at execution time; disabled tools are never offered.
+- **Server URLs are policed**: https only (http for localhost), no private addresses unless the
+  app itself runs on one, no credentials in URLs.
+
+What is **not** solved, stated plainly:
+
+- The preview iframe is same-origin (§1). It cannot read the worker's memory, and no secret is
+  in origin storage, but a malicious previewed page running *while the user types an API key*
+  into the add dialog could in principle observe that DOM input. IndexedDB, encryption or Wasm
+  do not change this; serving the preview from a separate origin would.
+- A server can echo a credential back in its own content; content is redacted for known token
+  shapes, not for arbitrary secrets.
+- MCP servers are not trusted, but the user chose to connect them: an approved call does what
+  the server does.
 
 ## Failure reporting (PRD §16)
 
@@ -161,7 +192,9 @@ credentials could do outside the guest. Approval gates are the work that would c
    exfiltrates anything; the exposure is structural. The fix is to stop persisting the key in
    origin storage (keep it in memory for the session, or serve the preview from a separate
    origin), and it is tracked as work rather than described as done.
-2. **No approval gate for sensitive operations** (§10 above).
+2. **No approval gate for guest operations** (§10 above); connector side effects are gated (§11).
+6. **Connector credentials are memory-only**, so they must be re-entered after a reload, and the
+   same-origin preview could observe an API key while it is being typed (§11).
 3. **The Wisp proxy sees non-TLS guest traffic.** Self-host if that matters.
 4. **WebAssembly isolation is not a security boundary.** It protects the host from the guest's
    syscalls well enough for a development machine, but it is not audited as a sandbox for

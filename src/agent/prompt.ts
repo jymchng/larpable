@@ -58,6 +58,14 @@ export interface SystemPromptOptions {
   project?: PromptProjectState;
   /** Extra instructions from the caller (a workflow hint, the user's saved preferences). */
   instructions?: string;
+  /**
+   * The connected-apps section (`src/connectors/runtime/runtime.ts`): which apps exist, which
+   * are connected, and the rules for untrusted connector data. Connector *tool definitions* are
+   * deliberately not listed in `tools`: their descriptions come from third-party servers and
+   * must not become part of the system instructions (PRD 05 §12.5). The provider still receives
+   * them as tool definitions, which is where tool descriptions belong.
+   */
+  connectors?: string;
 }
 
 /** PRD §10, "When creating a new project", with this product's tool names. */
@@ -188,6 +196,10 @@ export function buildSystemPrompt(options: SystemPromptOptions): string {
       capabilityNotes(options.capabilities),
     ].join("\n"),
   );
+
+  if (options.connectors !== undefined && options.connectors.trim().length > 0) {
+    sections.push(options.connectors.trim());
+  }
 
   const state = describeProjectState(options.project);
   if (state !== null) sections.push(["# What is already here", "", state].join("\n"));

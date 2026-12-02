@@ -4,7 +4,8 @@
  * The information-architecture remediation (docs/ui-information-architecture.md) reorganises
  * the app around five principal destinations — Home, Projects, Templates, Workspace and
  * Settings. Templates is a view of Home (the landing page scrolled to the gallery),
- * so it is not its own surface here.
+ * so it is not its own surface here. Connectors (PRD 05) joined later: the user's MCP
+ * servers, their connections and the connector activity log.
  *
  * The workspace keeps every surface mounted — the same trick the phone's stage switcher
  * uses (`src/ui/stage.ts`) — so switching surfaces can never drop a streaming reply, a
@@ -16,12 +17,13 @@
  */
 
 /** The surfaces, in the order the sidebar lists them. */
-export type SurfaceKind = "landing" | "projects" | "workspace" | "settings";
+export type SurfaceKind = "landing" | "projects" | "workspace" | "connectors" | "settings";
 
 export const SURFACES: readonly SurfaceKind[] = [
   "landing",
   "projects",
   "workspace",
+  "connectors",
   "settings",
 ];
 
@@ -30,6 +32,7 @@ export const SURFACE_LABEL: Record<SurfaceKind, string> = {
   landing: "Home",
   projects: "Projects",
   workspace: "Workspace",
+  connectors: "Connectors",
   settings: "Settings",
 };
 
@@ -38,6 +41,7 @@ export const SURFACE_HINT: Record<SurfaceKind, string> = {
   landing: "Describe a website and create a project",
   projects: "Find, open, rename or delete a project",
   workspace: "Build with the agent and preview the site",
+  connectors: "Connect apps and MCP servers to the agent",
   settings: "Configure providers, preview and appearance",
 };
 
@@ -50,6 +54,7 @@ export function isSurface(value: unknown): value is SurfaceKind {
     value === "landing" ||
     value === "projects" ||
     value === "workspace" ||
+    value === "connectors" ||
     value === "settings"
   );
 }

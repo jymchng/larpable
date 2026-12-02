@@ -33,6 +33,7 @@ import { executeComposerCommand } from "@/ui/composer-command";
 import { createChatController, type ChatController } from "@/ui/chat-controller";
 import type { ChatState } from "@/ui/chat";
 import { initialChat } from "@/ui/chat";
+import type { ConnectorPlatform } from "@/connectors/core/manager";
 
 export interface UseAgentChatOptions {
   environment: ExecutionEnvironment | null;
@@ -43,6 +44,14 @@ export interface UseAgentChatOptions {
   /** Guest-absolute project root. Defaults to the environment's workspace. */
   root?: string;
   selectedTools?: readonly string[];
+  /**
+   * The connector platform (PRD 05 §10). Its tools are computed per turn, for this conversation
+   * (`sessionId`), from the permissions and connections as they are at that moment — so a tool
+   * the user disables disappears from the next request without restarting the conversation.
+   */
+  connectors?: ConnectorPlatform | null;
+  /** The conversation the connector selections and approvals belong to. Default `default`. */
+  sessionId?: string;
 }
 
 export interface AgentChatControl {
@@ -71,6 +80,8 @@ export interface AgentChatControl {
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   const { environment, settings, build, netlify, preview, root, selectedTools } = options;
+  const connectorsRef = useRef<{ platform: ConnectorPlatform | null; sessionId: string }>({ platform: null, sessionId: "default" });
+  connectorsRef.current = { platform: options.connectors ?? null, sessionId: options.sessionId ?? "default" };
   const availableTools = useMemo(() => {
     if (environment === null) return [];
     return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes: new ProcessRegistry() })
@@ -120,6 +131,13 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             preview: current.preview ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],
+            // Read through the ref at each turn: the platform and the conversation id may change
+            // without the session being rebuilt, and the tools must follow them.
+            dynamicTools: ({ prompt: turnPrompt, reservedToolNames }) => {
+              const { platform, sessionId } = connectorsRef.current;
+              if (platform === null) return { tools: [], instructions: "" };
+              return platform.agentTools({ sessionId, prompt: turnPrompt, reservedToolNames });
+            },
           });
         }
         const session = sessionRef.current;

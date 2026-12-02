@@ -492,8 +492,6 @@ export function Dashboard({
         onNewProject={onNewProject ?? (() => undefined)}
         onOpenProjects={onOpenProjects ?? (() => undefined)}
         activeProjectName={activeProjectName}
-        theme={theme}
-        onToggleTheme={onToggleTheme ?? (() => undefined)}
         version={version}
       />
 

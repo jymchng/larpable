@@ -483,6 +483,7 @@
   [data-surface="landing"] [data-surface-pane="landing"],
   [data-surface="projects"] [data-surface-pane="projects"],
   [data-surface="workspace"] [data-surface-pane="workspace"],
+  [data-surface="connectors"] [data-surface-pane="connectors"],
   [data-surface="settings"] [data-surface-pane="settings"],
   [data-surface="status"] [data-surface-pane="status"] {
     display: flex;

@@ -90,7 +90,7 @@ try {
   output.push(`ERROR ${failures.at(-1)}`);
 } finally {
   await browser?.close();
-  server?.kill("SIGTERM");
+  (server as ChildProcess | null)?.kill("SIGTERM");
 }
 console.log(output.join("\n"));
 console.log(`\n[composer] ${failures.length === 0 ? "PASS" : "FAIL"}: ${failures.length} failure(s)`);

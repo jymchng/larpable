@@ -133,8 +133,18 @@ function oneLine(text: string, limit = 90): string {
  * still render when the JSON is invalid (that is precisely the call the user needs to see),
  * so a parse failure yields an empty summary instead of an exception.
  */
-export function describeToolCall(name: string, argsJson: string): { label: string; summary: string } {
-  const label = TOOL_LABELS[name] ?? `Running ${name}`;
+export function describeToolCall(
+  name: string,
+  argsJson: string,
+  /**
+   * Optional: what a connector tool name refers to (`ConnectorService.describeTool`). A
+   * connector tool is labelled with its connector and operation ("Acme Docs · Search files")
+   * rather than its namespaced tool name. Built-in tools are never resolved.
+   */
+  resolveTool?: (toolName: string) => { connectorName: string; title: string } | null,
+): { label: string; summary: string } {
+  const connector = TOOL_LABELS[name] === undefined ? (resolveTool?.(name) ?? null) : null;
+  const label = connector !== null ? `${connector.connectorName} · ${connector.title}` : (TOOL_LABELS[name] ?? `Running ${name}`);
   let parsed: unknown;
   try {
     parsed = JSON.parse(argsJson);

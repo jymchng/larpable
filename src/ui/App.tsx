@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 
+import { createConnectorService } from "@/connectors/core/manager";
+import { ConnectorServiceProvider, type OpenConnectorsTarget } from "@/connectors/ui/context";
+import { ConnectorsPage, type ConnectorsIntent } from "@/connectors/ui/connectors-page";
 import { DEFAULT_WORKSPACE_PATH } from "@/env/default-project";
 import { summarizeDistro } from "@/env/distro";
 import { distroAssetsQueryOptions } from "@/env/queries";
@@ -168,6 +171,16 @@ export function App() {
     environment: environment.environment,
     lastBuild: () => build.port?.lastSuccessfulBuild() ?? null,
   });
+  // Connectors: ONE service for the whole app. The Connectors surface, the composer's
+  // per-session switches, the chat's approval cards and the agent's tools all read and drive
+  // this same instance. `initialize` only loads persisted state; it opens no connection.
+  const connectorService = useMemo(() => createConnectorService(), []);
+  useEffect(() => {
+    void connectorService.initialize().catch(() => {
+      // A storage failure is published as the snapshot's `storageWarning`, which the
+      // Connectors page shows; nothing else to do here.
+    });
+  }, [connectorService]);
   // The tools receive the same objects the panes render: one build, one preview, one truth.
   const chat = useAgentChat({
     environment: environment.environment,
@@ -176,6 +189,8 @@ export function App() {
     netlify: netlify.port,
     preview: preview.port,
     ...(selectedTools === null ? {} : { selectedTools }),
+    connectors: connectorService,
+    sessionId: sessionKey,
   });
 
   // Everything the app has to *announce* is a toast. `notifications.ts` derives one
@@ -283,6 +298,14 @@ export function App() {
       }
       section.focus({ preventScroll: true });
     });
+  }, []);
+
+  // "Open Connectors" from anywhere — the sidebar, the composer's "Manage connectors", an
+  // agent's connect request. The intent carries a nonce so asking twice still lands.
+  const [connectorsIntent, setConnectorsIntent] = useState<ConnectorsIntent | null>(null);
+  const openConnectors = useCallback((target?: OpenConnectorsTarget) => {
+    setConnectorsIntent((current) => ({ ...(target ?? {}), nonce: (current?.nonce ?? 0) + 1 }));
+    setSurface("connectors");
   }, []);
 
   // The prompt the landing page and the chat composer share: a prompt typed on the
@@ -666,6 +689,7 @@ export function App() {
       chat={
         <ChatPanel
           state={chat.state}
+          sessionId={sessionKey}
           onSend={chat.send}
           onStop={chat.stop}
           // `problem` is a *setting* gap (no key, no model) and is printed under the prompt;
@@ -831,6 +855,18 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
+  // Connectors (PRD 05): the user's MCP servers, their connections and the audit trail.
+  // ---------------------------------------------------------------------------
+  const connectorsPage = (
+    <ConnectorsPage
+      intent={connectorsIntent}
+      sessionLabel={(id) =>
+        id === "default" ? "Default conversation" : (projects.state.projects.find((project) => project.id === id)?.name ?? id)
+      }
+    />
+  );
+
+  // ---------------------------------------------------------------------------
   // Command palette (§16): every command maps to a real action, and commands that would
   // do nothing right now remove themselves (`available: false`).
   // ---------------------------------------------------------------------------
@@ -848,6 +884,13 @@ export function App() {
       { id: "go-landing", label: "Go to Home", group: "Navigate", run: () => { setSurface("landing"); } },
       { id: "go-projects", label: "Go to Projects", group: "Navigate", run: () => { setSurface("projects"); } },
       { id: "go-workspace", label: "Go to Workspace", group: "Navigate", run: () => { setSurface("workspace"); } },
+      {
+        id: "go-connectors",
+        label: "Open Connectors",
+        group: "Navigate",
+        keywords: "mcp apps integrations plugins tools",
+        run: () => openConnectors(),
+      },
       { id: "go-settings", label: "Go to Settings", group: "Navigate", run: () => { navigateToSettings(null); } },
       {
         id: "go-settings-ai",
@@ -932,7 +975,7 @@ export function App() {
         },
       },
     ];
-  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, navigateToSettings, navigateToDiagnostics, applyPreset, updatePreferences]);
+  }, [preferences, preview.available, lastSuccessful?.id, navigateToTemplates, navigateToSettings, navigateToDiagnostics, applyPreset, updatePreferences, openConnectors]);
 
   useKeyboardShortcuts(
     useMemo(
@@ -973,7 +1016,7 @@ export function App() {
   );
 
   return (
-    <>
+    <ConnectorServiceProvider service={connectorService} sessionId={sessionKey} onOpenConnectors={openConnectors}>
       <AppShell
         surface={surface}
         onNavigate={setSurface}
@@ -982,11 +1025,12 @@ export function App() {
         projects={projectsPage}
         workspace={workspace}
         settings={settingsPage}
+        connectors={connectorsPage}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a
           container with `overflow-x-clip` would be clipped by it. */}
       <ToastHost toasts={toast.toasts} onDismiss={toast.dismiss} />
-    </>
+    </ConnectorServiceProvider>
   );
 }

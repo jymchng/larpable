@@ -26,7 +26,7 @@ describe("surface vocabulary", () => {
       expect(SURFACE_LABEL[surface].length).toBeGreaterThan(0);
       expect(SURFACE_HINT[surface].length).toBeGreaterThan(0);
     }
-    expect(SURFACE_LABEL.status).toBe("System Status");
+    expect((SURFACE_LABEL as Record<string, string>).status).toBe("System Status");
   });
 
   it("parses ?surface= links and rejects anything else", () => {
@@ -45,6 +45,15 @@ describe("surface vocabulary", () => {
     for (const surface of SURFACES) expect(isSurface(surface)).toBe(true);
     expect(isSurface("dashboard")).toBe(false);
     expect(isSurface(null)).toBe(false);
+  });
+
+  it("has a Connectors surface, linkable with ?surface=connectors", () => {
+    expect(SURFACES).toContain("connectors");
+    expect(SURFACES.indexOf("connectors")).toBeGreaterThan(SURFACES.indexOf("workspace"));
+    expect(SURFACE_LABEL.connectors).toBe("Connectors");
+    expect(SURFACE_HINT.connectors).toBe("Connect apps and MCP servers to the agent");
+    expect(isSurface("connectors")).toBe(true);
+    expect(surfaceFromSearch("?surface=connectors")).toBe("connectors");
   });
 });
 

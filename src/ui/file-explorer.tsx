@@ -56,7 +56,7 @@ export function FileExplorer({
   };
   const closeContext = (): void => setContextPath(null);
   const uploadRef = useRef<HTMLInputElement>(null);
-  const folderUploadRef = useRef<HTMLInputElement>(null);
+  const folderUploadRef = useRef<HTMLInputElement | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggered = useRef(false);
   const clearLongPress = (): void => {

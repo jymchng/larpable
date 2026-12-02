@@ -66,6 +66,16 @@ describe("AppSidebar", () => {
     expect(html).toContain('data-testid="sidebar-new-project"');
   });
 
+  it("lists Connectors after Workspace, usable before the machine is ready", () => {
+    const kinds = SIDEBAR_NAV.map((item) => item.kind);
+    expect(kinds).toContain("connectors");
+    expect(kinds.indexOf("connectors")).toBeGreaterThan(kinds.indexOf("workspace"));
+    const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ projectsUnavailable: true, surface: "connectors" })} />);
+    expect(html).toMatch(/data-testid="sidebar-nav-connectors"[^>]*aria-current="page"/);
+    expect(html).not.toMatch(/data-testid="sidebar-nav-connectors"[^>]*disabled=""/);
+    expect(html).toMatch(/data-testid="sidebar-nav-projects"[^>]*disabled=""/);
+  });
+
   it("marks the current surface with aria-current", () => {
     const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ surface: "workspace" })} />);
     expect(html).toMatch(/data-testid="sidebar-nav-workspace"[^>]*aria-current="page"/);

@@ -11,3 +11,8 @@
 
 - Do not run `bun run typecheck` during routine agent work; it is slow in this repository.
 - The Git Husky pre-commit hook runs the typecheck automatically before commits. Keep that hook enabled and do not bypass it.
+
+## Commits, worktrees and progress
+
+- Subagents working in a Git worktree must commit their work and push their branch to the remote regularly — at every meaningful checkpoint and always before reporting back. Never bypass the pre-commit hook.
+- The foreground agent records progress in `PROGRESS.md` (what is done, how it was verified, what is next) and commits and pushes it to the remote regularly, together with all the code changes.
