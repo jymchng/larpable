@@ -62,6 +62,32 @@ export interface ForwardRequestOptions {
   /** What to answer when no page claims the request: the snapshot path's own response. */
   fallback?: () => Response;
   post: (message: unknown) => void;
+  /** The URL to forward, when it is not `request.url` (a port frame's routed subresource). */
+  url?: string;
+  /** The `buildId` the message names. Default: the installed forwarder's session. */
+  buildId?: string | null;
+  /** Adjust a streamed answer's headers. Default: `x-larpable-served-by: app`. */
+  decorate?: (headers: Headers) => void;
+  /** How long a streamed body may go without a chunk. Default 5 min. */
+  stallMs?: number;
+}
+
+/** The request shape the worker reads. A DOM `Request` satisfies it. */
+export interface ForwardableRequest {
+  url: string;
+  method?: string;
+  headers?: Headers;
+  mode?: string;
+  destination?: string;
+  arrayBuffer?: () => Promise<ArrayBuffer>;
+}
+
+/** The worker's end of a stream channel: a `MessagePort` or anything shaped like one. */
+export interface StreamPortLike {
+  postMessage(message: unknown, transfer?: Transferable[]): void;
+  onmessage: ((event: MessageEvent) => void) | null;
+  close(): void;
+  start?(): void;
 }
 
 /**
@@ -71,7 +97,7 @@ export interface ForwardRequestOptions {
  * ownership window, or with a 504 when a claim is never answered.
  */
 export function forwardRequest(
-  request: { url: string; method?: string },
+  request: ForwardableRequest,
   options: ForwardRequestOptions,
 ): Promise<Response>;
 
@@ -82,4 +108,28 @@ export function settleForward(message: {
   body?: ArrayBuffer | null;
 }): boolean;
 
-export function claimForward(message: { requestId: string }): boolean;
+/** A page owns the request; with a port (or `message.port`) the answer is streamed. */
+export function claimForward(message: { requestId: string; port?: StreamPortLike }, port?: StreamPortLike | null): boolean;
+
+/** `/__preview__/port-<n>/<path>?q` → its port and origin-form target, or null. */
+export function portRouteOf(url: string): { routeId: string; port: number; target: string } | null;
+
+/** A port frame's same-origin, out-of-scope request → the port route URL to forward, or null. */
+export function clientRouteFor(requestUrl: string, clientUrl: string): string | null;
+
+/** CORP on every port answer; COEP/COOP on documents unless the guest set them. */
+export function decoratePortResponseHeaders(headers: Headers, request: { mode?: string; destination?: string }): void;
+
+/** The 502 when no page claims a port-route request. */
+export function noGatewayResponse(port: number): Response;
+
+/** A request's headers as ordered, lower-cased pairs. */
+export function requestHeaderPairs(request: { headers?: Headers }): Array<[string, string]>;
+
+/** The worker's end of a streamed forward: sends the body, resolves on the page's head. */
+export function streamForwardReply(
+  port: StreamPortLike,
+  options: { body: ArrayBuffer | null; decorate?: (headers: Headers) => void; stallMs?: number },
+): Promise<Response>;
+
+export function forwardResponse(reply: { status?: number; headers?: Record<string, string>; body?: ArrayBuffer | null }): Response;

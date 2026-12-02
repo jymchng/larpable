@@ -3,8 +3,9 @@
  *
  * The guest serves `/workspace/dist` over HTTP on its own loopback (`guest-server.ts`).
  * Nothing on the host can read that socket directly: it only exists inside the machine.
- * unkernel exposes exactly one way in — `kernel.fetch()`, which speaks HTTP/1.1 over a
- * guest TCP connection — and this module is the only place in Larpable that knows it.
+ * unkernel offers two ways in: `kernel.connect()` (raw TCP to the guest's loopback, which the
+ * port gateway in `src/gateway/` builds on) and `kernel.fetch()` (HTTP/1.1 over that same
+ * connection). The static and attached previews use `kernel.fetch()` through this module.
  *
  * Two consequences, both deliberate:
  *
@@ -24,18 +25,39 @@ export interface PreviewHttpResponse {
   body: Uint8Array;
 }
 
+/** One request through a transport: everything but the path. */
+export interface PreviewTransportRequest {
+  method?: string;
+  signal?: AbortSignal;
+  /** Request headers to forward (filtered: no hop-by-hop, no `cookie`, no `host`). */
+  headers?: Array<[string, string]>;
+  body?: ArrayBuffer | Uint8Array | null;
+}
+
 /** How the preview reaches the guest's server. Injected, so tests need no kernel. */
 export interface PreviewTransport {
   /** `path` starts with `/` and is resolved against the transport's own base URL. */
-  fetch(
-    path: string,
-    options?: { method?: string; signal?: AbortSignal },
-  ): Promise<PreviewHttpResponse>;
+  fetch(path: string, options?: PreviewTransportRequest): Promise<PreviewHttpResponse>;
+}
+
+/** The optional parts of a request, only when present (so a call's shape stays minimal). */
+function requestExtras(options: PreviewTransportRequest): { headers?: Array<[string, string]>; body?: ArrayBuffer } {
+  const body = options.body;
+  return {
+    ...(options.headers !== undefined && options.headers.length > 0 ? { headers: options.headers } : {}),
+    // Always a plain `ArrayBuffer`: it is a valid `BodyInit` everywhere, whatever backs a view.
+    ...(body !== undefined && body !== null && body.byteLength > 0
+      ? { body: body instanceof ArrayBuffer ? body : new Uint8Array(body).buffer }
+      : {}),
+  };
 }
 
 /** The slice of the unkernel kernel this module needs. Structural, so no vendor type leaks. */
 export interface GuestKernelFetch {
-  fetch(input: string, init?: RequestInit): Promise<Response>;
+  fetch(
+    input: string,
+    init?: { method?: string; signal?: AbortSignal; headers?: Array<[string, string]>; body?: ArrayBuffer },
+  ): Promise<Response>;
 }
 
 export interface KernelTransportOptions {
@@ -72,9 +94,12 @@ export function kernelPreviewTransport(
       const onAbort = () => controller.abort();
       requestOptions.signal?.addEventListener("abort", onAbort, { once: true });
       try {
+        const extras = requestExtras(requestOptions);
         const response = await kernel.fetch(`${base}${path}`, {
           method: requestOptions.method ?? "GET",
           signal: controller.signal,
+          ...(extras.headers !== undefined ? { headers: extras.headers } : {}),
+          ...(extras.body !== undefined ? { body: extras.body } : {}),
         });
         const bytes = new Uint8Array(await response.arrayBuffer());
         const headers: Record<string, string> = {};
@@ -115,7 +140,15 @@ export class PreviewTransportError extends Error {
  * tests exercise is the code the browser runs.
  */
 export function fetchTransport(
-  implementation: (url: string, init?: { method?: string; signal?: AbortSignal }) => Promise<Response>,
+  implementation: (
+    url: string,
+    init?: {
+      method?: string;
+      signal?: AbortSignal;
+      headers?: Array<[string, string]>;
+      body?: ArrayBuffer | Uint8Array | null;
+    },
+  ) => Promise<Response>,
   options: { baseUrl: string; timeoutMs?: number },
 ): PreviewTransport {
   const base = options.baseUrl.replace(/\/+$/, "");
@@ -131,6 +164,7 @@ export function fetchTransport(
         const response = await implementation(`${base}${path}`, {
           method: requestOptions.method ?? "GET",
           signal: controller.signal,
+          ...requestExtras(requestOptions),
         });
         const bytes = new Uint8Array(await response.arrayBuffer());
         const headers: Record<string, string> = {};

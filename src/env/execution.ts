@@ -19,6 +19,7 @@
  */
 
 import type { EnvironmentSnapshot, EnvironmentStatus } from "./status";
+import type { GuestConnectOptions, GuestSocketLike } from "./guest-connect";
 import type { GuestHttpFetch } from "./unkernel-kernel";
 
 /** Which pipe a streamed chunk came from. */
@@ -180,15 +181,27 @@ export interface ExecutionEnvironment {
    * such door.
    *
    * Optional because the capability belongs to the kernel, not to the contract: a test
-   * double can answer every file operation and still have no network stack. The preview is
-   * the caller — its guest-side server listens on a loopback port that only exists inside
-   * the machine, so `kernel.fetch()` is the single way in, and pretending otherwise would
-   * turn a missing capability into a `404`.
+   * double can answer every file operation and still have no network stack. The static
+   * preview is the caller — its guest-side server listens on a loopback port that only exists
+   * inside the machine. `kernel.fetch()` is one way in (HTTP/1.1, `Connection: close`, no
+   * upgrades); `guestConnect()` below is the lower-level one the port gateway uses.
    *
    * The URL's port selects the guest port; the host only becomes the `Host` header. Pair it
    * with `src/preview/transport.ts`, which owns the timeout and the header normalisation.
    */
   guestHttp?(): GuestHttpFetch | null;
+
+  /**
+   * A raw TCP connection to `127.0.0.1:<port>` inside the guest (PRD 07 §3, the Unkernel
+   * adapter). It can only reach the guest's own loopback, never the host or the network.
+   *
+   * Rejects with `GuestConnectError`: `invalid-port` for anything but an integer in 1–65535,
+   * `unsupported` when the kernel has no `connect`, `connection-refused` when nothing listens,
+   * `timeout`, `aborted`, … Throws `NotReadyError` before `ready`, like every guest operation.
+   * Optional so a test double need not implement it; `src/gateway/` treats a missing method as
+   * `unsupported`.
+   */
+  guestConnect?(port: number, options?: GuestConnectOptions): Promise<GuestSocketLike>;
 
   /** PRD §5.3: boot, mount, verify filesystem, verify shell, detect runtimes. */
   initialize(options?: InitializeOptions): Promise<void>;

@@ -202,6 +202,13 @@ export function clearSnapshot() {
 const FORWARD_TIMEOUT_MS = 30_000;
 
 /**
+ * How long a streamed answer may go without a chunk after the browser asked for one. Long, because
+ * Server-Sent Events are legitimately quiet; finite, because a page that died mid-answer must not
+ * leave the frame loading forever.
+ */
+const FORWARD_STREAM_STALL_MS = 5 * 60_000;
+
+/**
  * How long the worker waits for a page to *claim* a forward request before it answers from the
  * snapshot path instead.
  *
@@ -247,6 +254,233 @@ export function forwardResponse(reply) {
   return new Response(reply.body ?? null, { status: reply.status ?? 502, headers });
 }
 
+// ---------------------------------------------------------------------------
+// Port routes: `/__preview__/port-<n>/…` is `http://localhost:<n>/…` in the guest
+// ---------------------------------------------------------------------------
+
+const PORT_ROUTE = /^port-([1-9]\d{0,4})$/;
+
+/**
+ * `https://app/__preview__/port-3000/a/b?x=1#f` → `{ routeId: "port-3000", port: 3000,
+ * target: "/a/b?x=1" }`. Null for any other URL, a port outside 1–65535, or a leading zero.
+ * The fragment never leaves the browser.
+ */
+export function portRouteOf(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if (!url.pathname.startsWith(SCOPE)) return null;
+  const rest = url.pathname.slice(SCOPE.length);
+  const slash = rest.indexOf("/");
+  const routeId = slash === -1 ? rest : rest.slice(0, slash);
+  const match = PORT_ROUTE.exec(routeId);
+  if (match === null) return null;
+  const port = Number(match[1]);
+  if (port < 1 || port > 65535) return null;
+  return { routeId, port, target: `${slash === -1 ? "/" : rest.slice(slash)}${url.search}` };
+}
+
+/**
+ * Route a port frame's root-absolute subresource request to its port, by *who asked*.
+ *
+ * A dev server's page asks for `/src/main.ts` and `/api/todos`. Those URLs are outside this
+ * worker's scope, but a controlled client's subresource requests still come here, and the client
+ * that asked is a `/__preview__/port-3000/` document — so the request means `localhost:3000`'s
+ * `/src/main.ts`. This is routing, not rewriting: no body is touched (PRD 07 §5.6). Only
+ * same-origin requests are routed; cross-origin ones (a CDN) go to the network untouched.
+ *
+ * Returns the preview URL to forward, or null.
+ */
+export function clientRouteFor(requestUrl, clientUrl) {
+  let request;
+  let client;
+  try {
+    request = new URL(requestUrl);
+    client = new URL(clientUrl);
+  } catch {
+    return null;
+  }
+  if (request.origin !== client.origin) return null;
+  if (request.pathname.startsWith(SCOPE)) return null;
+  const route = portRouteOf(clientUrl);
+  if (route === null) return null;
+  return `${request.origin}${SCOPE}${route.routeId}${request.pathname}${request.search}`;
+}
+
+/** Headers every port-route answer needs to load inside this cross-origin-isolated app. */
+export function decoratePortResponseHeaders(headers, request) {
+  headers.set("cross-origin-resource-policy", "cross-origin");
+  const isDocument =
+    request.mode === "navigate" || request.destination === "iframe" || request.destination === "document";
+  if (isDocument) {
+    // The frame lives inside a `require-corp` app: without its own COEP it is refused outright.
+    // The guest's own values win when it sent them.
+    if (!headers.has("cross-origin-embedder-policy")) headers.set("cross-origin-embedder-policy", "require-corp");
+    if (!headers.has("cross-origin-opener-policy")) headers.set("cross-origin-opener-policy", "same-origin");
+  }
+}
+
+/** The answer when no page claims a port-route request. */
+export function noGatewayResponse(port) {
+  return textResponse(
+    502,
+    `No Larpable tab is serving the workspace's ports, so localhost:${String(port)} cannot be reached. ` +
+      "Open Larpable (with the machine running) and reload this preview.",
+  );
+}
+
+/** A request's headers as ordered pairs (the shape the page's gateway takes). */
+export function requestHeaderPairs(request) {
+  const pairs = [];
+  request.headers?.forEach?.((value, name) => {
+    pairs.push([name.toLowerCase(), value]);
+  });
+  return pairs;
+}
+
+function hasRequestBody(request) {
+  const method = (request.method ?? "GET").toUpperCase();
+  return method !== "GET" && method !== "HEAD";
+}
+
+async function requestBodyOf(request) {
+  if (!hasRequestBody(request) || typeof request.arrayBuffer !== "function") return null;
+  try {
+    const body = await request.arrayBuffer();
+    return body.byteLength === 0 ? null : body;
+  } catch {
+    return null;
+  }
+}
+
+/** Build a `Response` from a page's head message, falling back for a status `Response` refuses. */
+function responseFrom(head, body, decorate) {
+  const headers = new Headers();
+  for (const pair of head.headers ?? []) {
+    try {
+      headers.append(pair[0], pair[1]);
+    } catch {
+      // A forbidden or invalid header (Set-Cookie): the browser would drop it anyway.
+    }
+  }
+  decorate(headers);
+  const status = head.status ?? 502;
+  try {
+    return new Response(body, { status, statusText: head.statusText ?? "", headers });
+  } catch {
+    try {
+      return new Response(body, { status, headers });
+    } catch {
+      return textResponse(502, `The app answered with a status the browser cannot represent (${String(status)}).`);
+    }
+  }
+}
+
+/**
+ * The worker's end of a streamed forward (`src/preview/forward-channel.ts` is the page's end).
+ *
+ * Sends the request body, then resolves with a `Response` as soon as the page sends the head. The
+ * body is a pull stream: each `pull` asks the page for one chunk, so the browser's reading pace
+ * is the guest's sending pace. Cancelling it (navigation, abort) tells the page, which closes the
+ * guest socket. A page that stops answering mid-body errors the stream after `stallMs`, rather
+ * than leaving the frame loading forever.
+ */
+export function streamForwardReply(port, options) {
+  const decorate = options.decorate ?? (() => undefined);
+  const stallMs = options.stallMs ?? FORWARD_STREAM_STALL_MS;
+
+  return new Promise((resolve) => {
+    let controller = null;
+    let pendingPull = null;
+    let stallTimer = null;
+    let done = false;
+
+    const clearStall = () => {
+      if (stallTimer !== null) clearTimeout(stallTimer);
+      stallTimer = null;
+    };
+    const finish = () => {
+      done = true;
+      clearStall();
+      const resume = pendingPull;
+      pendingPull = null;
+      resume?.();
+      try {
+        port.close();
+      } catch {
+        // already closed
+      }
+    };
+
+    port.onmessage = (event) => {
+      const message = event.data ?? {};
+      if (done) return;
+      if (message.t === "head") {
+        if (!message.hasBody) {
+          resolve(responseFrom(message, null, decorate));
+          finish();
+          return;
+        }
+        const body = new ReadableStream({
+          start(c) {
+            controller = c;
+          },
+          pull() {
+            if (done) return undefined;
+            return new Promise((resume) => {
+              pendingPull = resume;
+              port.postMessage({ t: "pull" });
+              clearStall();
+              stallTimer = setTimeout(() => {
+                if (done) return;
+                controller?.error(new Error("The app stopped sending data."));
+                try {
+                  port.postMessage({ t: "cancel", reason: "stalled" });
+                } catch {
+                  // gone
+                }
+                finish();
+              }, stallMs);
+            });
+          },
+          cancel(reason) {
+            if (done) return;
+            try {
+              port.postMessage({ t: "cancel", reason: String(reason ?? "cancelled") });
+            } catch {
+              // gone
+            }
+            finish();
+          },
+        });
+        resolve(responseFrom(message, body, decorate));
+      } else if (message.t === "chunk") {
+        clearStall();
+        if (message.bytes) controller?.enqueue(new Uint8Array(message.bytes));
+        const resume = pendingPull;
+        pendingPull = null;
+        resume?.();
+      } else if (message.t === "end") {
+        controller?.close();
+        finish();
+      } else if (message.t === "error") {
+        if (controller === null) {
+          resolve(textResponse(502, `The app's answer failed: ${String(message.message ?? "unknown error")}`));
+        } else {
+          controller.error(new Error(String(message.message ?? "The app's answer failed.")));
+        }
+        finish();
+      }
+    };
+    port.start?.();
+    const transfer = options.body ? [options.body] : [];
+    port.postMessage({ t: "body", body: options.body ?? null }, transfer);
+  });
+}
+
 /**
  * Ask the page for one request's bytes, with a budget and an ownership window.
  *
@@ -257,23 +491,30 @@ export function forwardResponse(reply) {
  * take", and only starts once a claim arrives: an iframe waiting on a page that is itself waiting
  * on a guest app that never answers would hang forever, and a hanging preview looks like a frozen
  * tab. 504 says "the app did not answer", which is the truth.
+ *
+ * The message carries the request's headers and says whether it has a body (`hasBody`); a page
+ * that claims with a `MessagePort` (`stream: true`) gets the body over the port and streams the
+ * answer back (`streamForwardReply`). A page that claims without one answers with a single
+ * `larpable:preview:forward:reply`, as before.
  */
 export function forwardRequest(request, options) {
   const requestId =
     options.requestId ?? `f-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`;
   const timeoutMs = options.timeoutMs ?? FORWARD_TIMEOUT_MS;
   const ownershipMs = options.ownershipMs ?? FORWARD_OWNERSHIP_MS;
+  const url = options.url ?? request.url;
 
   const tooSlow = () =>
     textResponse(
       504,
-      `The app did not answer for ${request.url} within ${String(Math.round(timeoutMs / 1000))} s. ` +
+      `The app did not answer for ${url} within ${String(Math.round(timeoutMs / 1000))} s. ` +
         "It may still be compiling; reload the preview.",
     );
 
   return new Promise((resolve) => {
     let timer = null;
     let settled = false;
+    let streamPort = null;
 
     const settle = (response) => {
       if (settled) return;
@@ -291,10 +532,29 @@ export function forwardRequest(request, options) {
 
     pendingForwards.set(requestId, {
       /** A page said "this session is mine": the guest now has a real budget. */
-      claim() {
+      claim(port) {
         if (settled) return;
         if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(() => settle(tooSlow()), timeoutMs);
+        timer = setTimeout(() => {
+          if (streamPort !== null) {
+            try {
+              streamPort.postMessage({ t: "cancel", reason: "timeout" });
+              streamPort.close();
+            } catch {
+              // gone
+            }
+          }
+          settle(tooSlow());
+        }, timeoutMs);
+        if (port === undefined || port === null || streamPort !== null) return;
+        streamPort = port;
+        void requestBodyOf(request).then((body) =>
+          streamForwardReply(port, {
+            body,
+            decorate: options.decorate ?? ((headers) => headers.set("x-larpable-served-by", "app")),
+            ...(options.stallMs === undefined ? {} : { stallMs: options.stallMs }),
+          }).then(settle),
+        );
       },
       /** The page's bytes. */
       reply(reply) {
@@ -305,9 +565,12 @@ export function forwardRequest(request, options) {
     options.post({
       type: "larpable:preview:forward",
       requestId,
-      url: request.url,
+      url,
       method: request.method ?? "GET",
-      buildId: forwarder?.buildId ?? null,
+      buildId: options.buildId !== undefined ? options.buildId : (forwarder?.buildId ?? null),
+      headers: requestHeaderPairs(request),
+      hasBody: hasRequestBody(request),
+      stream: true,
     });
   });
 }
@@ -320,11 +583,15 @@ export function settleForward(message) {
   return true;
 }
 
-/** Record that a page owns this request's session, so the long budget applies. */
-export function claimForward(message) {
+/**
+ * Record that a page owns this request's session, so the long budget applies. A claim that
+ * carries a `MessagePort` (the message event's `ports[0]`, or `message.port` in tests) switches
+ * the request to the streamed answer.
+ */
+export function claimForward(message, port) {
   const pending = pendingForwards.get(message.requestId);
   if (pending === undefined) return false;
-  pending.claim();
+  pending.claim(port ?? message.port ?? null);
   return true;
 }
 
@@ -336,6 +603,37 @@ const inServiceWorker =
   typeof self !== "undefined" &&
   typeof globalThis.ServiceWorkerGlobalScope !== "undefined" &&
   self instanceof globalThis.ServiceWorkerGlobalScope;
+
+/**
+ * Which controlled clients are port frames: `clientId` → preview URL of the client (or null for a
+ * client known *not* to be one). Filled from navigations (`resultingClientId`) and, after a worker
+ * restart, from `clients.get()`. A cache, never the authority.
+ */
+const clientRoutes = new Map();
+const MAX_CLIENT_ROUTES = 500;
+
+function rememberClientRoute(clientId, url) {
+  if (clientRoutes.size >= MAX_CLIENT_ROUTES) {
+    const oldest = clientRoutes.keys().next().value;
+    if (oldest !== undefined) clientRoutes.delete(oldest);
+  }
+  clientRoutes.set(clientId, url);
+}
+
+function forwardPortRequest(request, url, route) {
+  return forwardRequest(request, {
+    url,
+    buildId: route.routeId,
+    ...(forwarder === null ? {} : { timeoutMs: forwarder.timeoutMs }),
+    fallback: () => noGatewayResponse(route.port),
+    decorate: (headers) => decoratePortResponseHeaders(headers, request),
+    post: (message) => {
+      void self.clients.matchAll({ includeUncontrolled: true, type: "window" }).then((clients) => {
+        for (const client of clients) client.postMessage(message);
+      });
+    },
+  });
+}
 
 if (inServiceWorker) {
   self.addEventListener("install", (event) => {
@@ -363,7 +661,7 @@ if (inServiceWorker) {
       const buildId = installForwarder(message);
       event.source?.postMessage?.({ type: "larpable:preview:forward:installed", buildId });
     } else if (message.type === "larpable:preview:forward:claim") {
-      claimForward(message);
+      claimForward(message, event.ports?.[0]);
     } else if (message.type === "larpable:preview:forward:reply") {
       settleForward(message);
     }
@@ -371,13 +669,45 @@ if (inServiceWorker) {
 
   self.addEventListener("fetch", (event) => {
     const request = event.request;
+
+    // A port route: always the guest, never a snapshot.
+    const direct = portRouteOf(request.url);
+    if (direct !== null) {
+      if (event.resultingClientId) rememberClientRoute(event.resultingClientId, request.url);
+      event.respondWith(forwardPortRequest(request, request.url, direct));
+      return;
+    }
+
     const snapshotAnswer = handlePreviewRequest(request, {
       get snapshot() {
         return snapshot;
       },
     });
-    // `null` means "not a preview request": let the network have it, untouched.
-    if (snapshotAnswer === null) return;
+    // `null` means "not a preview URL". It may still be a port frame's root-absolute request.
+    if (snapshotAnswer === null) {
+      if (!event.clientId) return;
+      const known = clientRoutes.get(event.clientId);
+      if (known === null) return;
+      if (known !== undefined) {
+        const routed = clientRouteFor(request.url, known);
+        const route = routed === null ? null : portRouteOf(routed);
+        if (route !== null) event.respondWith(forwardPortRequest(request, routed, route));
+        return;
+      }
+      // Unknown client (the worker restarted): ask once, then remember.
+      if (new URL(request.url).origin !== self.location.origin) return;
+      event.respondWith(
+        self.clients.get(event.clientId).then((client) => {
+          const clientUrl = client?.url ?? null;
+          const routed = clientUrl === null ? null : clientRouteFor(request.url, clientUrl);
+          const route = routed === null ? null : portRouteOf(routed);
+          rememberClientRoute(event.clientId, route === null ? null : clientUrl);
+          if (route === null) return fetch(request);
+          return forwardPortRequest(request, routed, route);
+        }),
+      );
+      return;
+    }
 
     const target = parsePath(request.url);
     if (target === null) {

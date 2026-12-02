@@ -39,6 +39,7 @@ import {
   rebaseModule,
   rebaseStylesheet,
 } from "./routing";
+import { filterRequestHeaders } from "../gateway/headers";
 import type { PreviewTransport } from "./transport";
 
 /** The result shape `proxy.ts` uses, so a caller can treat both modes alike. */
@@ -71,6 +72,20 @@ function text(status: number, message: string): AppPreviewResponse {
   };
 }
 
+/**
+ * The browser headers worth passing on to the app: hop-by-hop and gateway-owned names dropped
+ * (`filterRequestHeaders`), and `origin`/`referer` dropped because they name the Larpable origin,
+ * not the app's. A header that cannot be sent safely drops the whole set rather than the request.
+ */
+function forwardableHeaders(headers: Array<[string, string]> | undefined): Array<[string, string]> {
+  if (headers === undefined) return [];
+  try {
+    return filterRequestHeaders(headers).filter(([name]) => name !== "origin" && name !== "referer");
+  } catch {
+    return [];
+  }
+}
+
 /** The guest's own content type, or a guess from the path when it sent none. */
 function contentTypeFor(path: string, headers: Record<string, string>): string {
   const sent = headers["content-type"];
@@ -86,7 +101,13 @@ function contentTypeFor(path: string, headers: Record<string, string>): string {
  * guest app did not answer is worth more than a blank frame.
  */
 export async function serveAppRequest(
-  request: { path: string; method?: string },
+  request: {
+    path: string;
+    method?: string;
+    /** The browser's request headers, as the worker saw them; filtered here. */
+    headers?: Array<[string, string]>;
+    body?: ArrayBuffer | Uint8Array | null;
+  },
   options: AppPreviewOptions,
 ): Promise<AppPreviewResponse> {
   const method = (request.method ?? "GET").toUpperCase();
@@ -94,7 +115,14 @@ export async function serveAppRequest(
 
   let answer;
   try {
-    answer = await options.transport.fetch(path, { method: method === "HEAD" ? "GET" : method });
+    const forwarded = forwardableHeaders(request.headers);
+    answer = await options.transport.fetch(path, {
+      method: method === "HEAD" ? "GET" : method,
+      ...(forwarded.length > 0 ? { headers: forwarded } : {}),
+      ...(method !== "HEAD" && method !== "GET" && request.body !== undefined && request.body !== null
+        ? { body: request.body }
+        : {}),
+    });
   } catch (error) {
     return text(
       502,

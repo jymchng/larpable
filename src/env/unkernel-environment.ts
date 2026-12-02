@@ -51,6 +51,12 @@ import {
   parseBashProbe,
   planShellAttempts,
 } from "./shell";
+import {
+  guestConnectFrom,
+  unsupportedGuestConnect,
+  type GuestConnectOptions,
+  type GuestSocketLike,
+} from "./guest-connect";
 import type { EnvironmentSnapshot, EnvironmentStatus } from "./status";
 import { browserKernelFactory, createMemoryWorkspace } from "./unkernel-kernel";
 import type {
@@ -234,7 +240,7 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
    * The host's door into the guest's HTTP stack.
    *
    * The preview needs it: the guest's static file server listens on a loopback port that
-   * exists only inside the machine, and `kernel.fetch()` is the one documented way in. This
+   * exists only inside the machine, and `kernel.fetch()` (HTTP over `connect()`) reaches it. This
    * accessor exists so that the kernel handle stays private — a caller gets a function, not
    * the kernel, and the rest of the app keeps coding against `ExecutionEnvironment` plus one
    * narrow function type.
@@ -255,6 +261,25 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
 
     const fetchFromGuest = kernel.fetch.bind(kernel);
     return (input, init) => fetchFromGuest(input, init as RequestInit);
+  }
+
+  /**
+   * Raw TCP to `127.0.0.1:<port>` inside the guest, through `kernel.connect()`.
+   *
+   * The port is validated before the kernel sees it, and every failure becomes a
+   * `GuestConnectError` (`connection-refused`, `timeout`, …), so the gateway can tell the user
+   * "nothing is listening on 3000" instead of quoting kwtty. A kernel without `connect` (a test
+   * double) rejects with `unsupported`. Throws `NotReadyError` before `ready`.
+   */
+  async guestConnect(port: number, options?: GuestConnectOptions): Promise<GuestSocketLike> {
+    this.#requireReady("connect to a port inside the guest");
+    const kernel = this.#kernel;
+    if (kernel === null || typeof kernel.connect !== "function") {
+      return unsupportedGuestConnect(
+        "This machine's kernel cannot open TCP connections into the guest, so its ports cannot be reached.",
+      )(port, options);
+    }
+    return guestConnectFrom(kernel.connect.bind(kernel))(port, options);
   }
 
   async initialize(options: InitializeOptions = {}): Promise<void> {

@@ -27,6 +27,13 @@ import type {
   TerminalEnd,
   TerminalSession,
 } from "./execution";
+import {
+  guestConnectFrom,
+  unsupportedGuestConnect,
+  type GuestConnect,
+  type GuestConnectOptions,
+  type GuestSocketLike,
+} from "./guest-connect";
 import { joinGuestPath, resolveWorkspacePath, toMountedPath } from "./paths";
 import type { EnvironmentSnapshot, EnvironmentStatus } from "./status";
 import type { GuestHttpFetch } from "./unkernel-kernel";
@@ -71,6 +78,11 @@ export interface FakeEnvironmentOptions {
    * without pretending such a guest answered.
    */
   guestHttp?: GuestHttpFetch;
+  /**
+   * The guest's raw TCP door, as `UnkernelEnvironment.guestConnect()` provides it (pair with
+   * an in-memory duplex in tests). Left out, `guestConnect()` rejects with `unsupported`.
+   */
+  guestConnect?: GuestConnect;
 }
 
 export type FakeCall =
@@ -252,6 +264,24 @@ export class FakeEnvironment implements ExecutionEnvironment {
   guestHttp(): GuestHttpFetch | null {
     this.#requireReady("reach the guest's HTTP stack");
     return this.#options.guestHttp ?? null;
+  }
+
+  /**
+   * The configured guest TCP door, validated and gated like the real adapter: `NotReadyError`
+   * before `ready`, `invalid-port` for a bad port, `unsupported` when none was configured.
+   */
+  async guestConnect(port: number, options?: GuestConnectOptions): Promise<GuestSocketLike> {
+    this.#requireReady("connect to a port inside the guest");
+    const connect = this.#options.guestConnect;
+    if (connect === undefined) {
+      return unsupportedGuestConnect("This fake environment has no guest TCP connections.")(port, options);
+    }
+    return guestConnectFrom((p, opts) =>
+      connect(p, {
+        ...(opts?.signal === undefined ? {} : { signal: opts.signal }),
+        ...(opts?.timeout === undefined ? {} : { timeoutMs: opts.timeout }),
+      }),
+    )(port, options);
   }
 
   async initialize(options: InitializeOptions = {}): Promise<void> {
