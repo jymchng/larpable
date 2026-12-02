@@ -83,6 +83,12 @@ describe("AppShell", () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
   });
 
+  it("links the Larpable header brand to the Home landing page", () => {
+    const html = renderToStaticMarkup(shell("workspace", () => undefined));
+    expect(html).toContain('<a href="/" aria-label="Larpable home"');
+    expect(html).toContain(">Larpable</a>");
+  });
+
   it("keeps every pane mounted when the surface switches, and hides the outgoing one", () => {
     function Shell() {
       const [current, setCurrent] = useState<SurfaceKind>("landing");
@@ -130,12 +136,13 @@ describe("AppShell", () => {
     expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
   });
 
-  it("shows the phone's surface switcher with three buttons and no Settings entry", () => {
+  it("shows Projects and Workspace without a Home or Settings entry", () => {
     const html = renderToStaticMarkup(<SurfaceSwitcher surface="workspace" onNavigate={() => undefined} />);
-    expect(html).toContain('data-testid="surface-tab-landing"');
+    expect(html).not.toContain('data-testid="surface-tab-landing"');
     expect(html).toContain('data-testid="surface-tab-projects"');
     expect(html).toContain('data-testid="surface-tab-workspace"');
     expect(html).not.toContain('data-testid="surface-tab-settings"');
+    expect((html.match(/data-testid="surface-tab-/g) ?? [])).toHaveLength(2);
     expect(html).toMatch(/data-testid="surface-tab-workspace"[^>]*aria-pressed="true"/);
   });
 });

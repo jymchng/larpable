@@ -109,6 +109,9 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
     const html = dashboard();
 
     expect(html).toContain('data-testid="workspace-bottom-nav"');
+    // Use the theme background token, not the always-light card surface.
+    expect(html).toContain("bg-background/95");
+    expect(html).not.toContain("bg-card/70");
     expect(html).toContain('aria-label="Workspace sections"');
     expect(html).toContain('data-testid="nav-tab-agent"');
     expect(html).toContain('data-testid="nav-tab-preview"');

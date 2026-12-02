@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** Focused mobile-facing file explorer interaction and layout contracts. */
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +34,14 @@ function explorer(selectedPath: string | null, onSelect = vi.fn()): React.ReactN
 }
 
 describe("mobile file explorer", () => {
+  it("styles CodeMirror surfaces and gutters from the active theme palette", () => {
+    const css = readFileSync("src/ui/globals.css", "utf8");
+    expect(css).toMatch(/\.cm-editor[\s\S]*?background-color:\s*var\(--background\)/);
+    expect(css).toMatch(/\.cm-editor[\s\S]*?color:\s*var\(--foreground\)/);
+    expect(css).toContain(".cm-editor .cm-gutters");
+    expect(css).toContain("var(--muted-foreground)");
+  });
+
   it("shows the empty viewer until a file is selected, then shows that file", () => {
     mount(explorer(null));
     expect(container!.querySelector('[data-testid="file-viewer-empty"]')).not.toBeNull();
@@ -48,6 +57,10 @@ describe("mobile file explorer", () => {
     const toolbarButton = toolbar?.querySelector("button");
     expect(toolbarButton?.className).toContain("min-h-11");
     expect(toolbarButton?.className).toContain("focus-visible:ring");
+    const explorerToolbar = container!.querySelector<HTMLElement>('[data-testid="file-explorer-toolbar"]');
+    expect(explorerToolbar?.className).toContain("max-[1023px]:hidden");
+    expect(container!.querySelector('[data-testid="file-viewer-back"]')?.textContent).toContain("All files");
+    expect(container!.querySelector('[data-testid="file-viewer"] [aria-label="Disable line wrapping"]')).not.toBeNull();
   });
 
   it("keeps file viewer toolbar controls accessible and preserves their actions", () => {

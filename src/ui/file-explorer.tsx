@@ -115,7 +115,7 @@ export function FileExplorer({
   });
   return <div data-testid="file-explorer" data-mobile-view={selectedPath === null ? "tree" : "viewer"} className={cn("flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1 overflow-x-hidden", className)}>
     <div className="flex items-center justify-between gap-1 px-0.5"><h3 className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">Files</h3>
-      <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
+      <div data-testid="file-explorer-toolbar" className={cn("flex max-w-full flex-wrap items-center justify-end gap-1", selectedPath !== null && "max-[1023px]:hidden")}>
         {onCreateFile ? <Action label="Create file" onClick={() => { const p = askPath("New file path"); if (p) onCreateFile(p); }}><FilePlus /></Action> : null}
         {onCreateFolder ? <Action label="Create folder" onClick={() => { const p = askPath("New folder path"); if (p) onCreateFolder(p); }}><FolderPlus /></Action> : null}
         {onUpload ? <><input ref={uploadRef} type="file" multiple className="sr-only" aria-label="Choose files to upload" onChange={(e) => { if (e.currentTarget.files?.length) onUpload("", e.currentTarget.files); e.currentTarget.value = ""; }} /><input ref={(element) => { folderUploadRef.current = element; element?.setAttribute("webkitdirectory", ""); }} type="file" multiple className="sr-only" aria-label="Choose a folder to upload" onChange={(e) => { if (e.currentTarget.files?.length) onUpload("", e.currentTarget.files); e.currentTarget.value = ""; }} /><Action label="Upload files" onClick={() => uploadRef.current?.click()}><Upload /></Action><Action label="Upload folder" onClick={() => folderUploadRef.current?.click()}><FolderClosed /></Action></> : null}

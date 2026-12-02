@@ -236,6 +236,21 @@
   color: var(--primary);
 }
 
+/* CodeMirror ships a fixed light editor surface; bind it to the app's semantic palette. */
+.cm-editor,
+.cm-editor .cm-gutters {
+  background-color: var(--background);
+  color: var(--foreground);
+}
+.cm-editor .cm-gutters {
+  border-right-color: var(--border);
+  color: var(--muted-foreground);
+}
+.cm-editor .cm-activeLineGutter,
+.cm-editor .cm-activeLine {
+  background-color: var(--muted);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -20,7 +20,7 @@
  * navigation and drawer (`workspace-nav.tsx`, `workspace-drawer.tsx`).
  */
 
-import { FolderKanban, Home, LayoutDashboard, Settings as SettingsIcon, LogIn } from "lucide-react";
+import { FolderKanban, LayoutDashboard, Settings as SettingsIcon, LogIn } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AppSidebar } from "@/ui/app-sidebar";
@@ -77,7 +77,7 @@ export function AppShell({
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip"
       >
         <header className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
-          <span className="font-semibold tracking-tight" aria-label="Larpable">Larpable</span>
+          <a href="/" aria-label="Larpable home" className="font-semibold tracking-tight">Larpable</a>
           <div className="flex items-center gap-1">
             <button type="button" aria-label="Login" disabled className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground")}><LogIn aria-hidden="true" className="size-4" /></button>
             <button ref={settingsTrigger} type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)} className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}><SettingsIcon aria-hidden="true" className="size-4" /></button>
@@ -106,7 +106,7 @@ export function AppShell({
 }
 
 /**
- * The phone's surface switcher: Home, Projects, Workspace.
+ * The phone's surface switcher: Projects, Workspace.
  *
  * The same pressed-button pattern the stage switcher uses (`stage-switcher.tsx`) — a tab
  * list would promise panels that exist only while selected, and here all the surfaces are
@@ -120,7 +120,6 @@ export function SurfaceSwitcher({
   onNavigate: (surface: SurfaceKind) => void;
 }): ReactNode {
   const items: { kind: SurfaceKind; label: string; icon: ReactNode }[] = [
-    { kind: "landing", label: SURFACE_LABEL.landing, icon: <Home aria-hidden="true" /> },
     { kind: "projects", label: SURFACE_LABEL.projects, icon: <FolderKanban aria-hidden="true" /> },
     { kind: "workspace", label: SURFACE_LABEL.workspace, icon: <LayoutDashboard aria-hidden="true" /> },
   ];

@@ -101,7 +101,7 @@ export function WorkspaceBottomNav({
     <nav
       data-testid="workspace-bottom-nav"
       aria-label="Workspace sections"
-      className="bg-card/70 flex items-stretch gap-0 border-t pt-0.5 pb-[max(0.25rem,var(--safe-bottom))] lg:hidden"
+      className="bg-background/95 flex items-stretch gap-0 border-t pt-0.5 pb-[max(0.25rem,var(--safe-bottom))] lg:hidden"
     >
         {WORKSPACE_NAV_STAGES.map((item) => {
           const selected = item === stage;
