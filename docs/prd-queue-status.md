@@ -27,6 +27,18 @@ This file records what the *repository* shows, not what PROGRESS.md claims.
 | 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
 | 09 | Concurrent agents / subagent orchestration (all 7 phases) | NOT STARTED | `grep -ri "subagent\|orchestrator\|worktree\|delegate"` over `src` + `tests` → one hit, `src/workspace/types.ts:190` (a `.worktrees` ignore-list literal); no orchestrator module (`src/agent/` = `background,claims,loop,page-lifecycle,prompt,session,tools`); no git or worktree code (`grep '"git"'` → a comment); no concurrency settings; only unrelated Worker is `src/connectors/auth/vault-worker.ts` | Everything: task/run model, worker execution, worktrees, delegation tools, integration, UI, hardening. Accidental groundwork only: `agent/session.ts:119` (concurrent `send` throws), `ui/chat-controller.ts` FIFO queue, `agent/background.ts` Web Lock |
 
+## What can be verified in this environment (corrected)
+
+An earlier note in this file implied guest-level work was unverifiable here. It is verifiable:
+`LARPABLE_GUEST_TESTS=1 vitest run tests/guest/environment.guest.test.ts` boots the real Unkernel
+Debian guest and passes in ~16.5 s (measured 2026-12-03). Seven guest suites exist under
+`tests/guest/` — `environment`, `preview`, `build`, `netlify`, `nextjs`, `agent-workflow`,
+`runtime-bootstrap` — and are skipped without the variable.
+
+So "needs the guest" is **not** a reason to leave something untested; "needs a real `git` binary
+in the guest" (PRD 09's prerequisite) is a different and genuine blocker, because nothing in the
+repo installs one.
+
 ## Highest-value next three
 
 1. ~~**PRD 08 §6 — Process Manager UI + unified process model.**~~ **Done** (commits `3bb789f`, `12634fd`, and the `source` field after them): the panel exists, and `ProcessInfo` gained `cwd` and `source`. What is left of this item is the *terminal half*: `ProcessRegistry` still only sees agent commands, because a terminal session is a pty with no exit status to record. That is the next step for this area, not a fresh start.
