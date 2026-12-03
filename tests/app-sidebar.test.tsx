@@ -293,6 +293,19 @@ describe("AppSidebar", () => {
     expect(rail).toMatch(/data-testid="sidebar-nav-projects"[^>]*class="[^"]*pointer-coarse:min-h-11/);
   });
 
+  it("aligns the help tooltip inward in the sheet and outward on the rail", () => {
+    // The same tooltip serves both presentations, and the correct alignment differs because the
+    // boxes sit at different places. In the sheet (a panel up to 85vw wide, at most 19rem) an
+    // end-aligned bubble fits; left-aligned it reached 148 px past the panel's right edge and
+    // turned the Menu into a horizontal scroller. On the desktop rail, pinned to the left of the
+    // viewport, an end-aligned bubble hangs off screen (measured: left edge at -168 px), so it
+    // stays start-aligned.
+    const rail = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
+    expect(rail).toMatch(/data-testid="sidebar-help-tip"[^>]*data-align="start"/);
+    const sheet = renderToStaticMarkup(<AppSidebar {...sidebarProps({ presentation: "sheet" })} />);
+    expect(sheet).toMatch(/data-testid="sidebar-help-tip"[^>]*data-align="end"/);
+  });
+
   it("never scrolls sideways, with or without the rail's tooltips", () => {
     // `overflow-y: auto` computes `overflow-x` to `auto` too, and the collapsed rail's tooltips
     // are absolutely-positioned *inside* the scroll box: at 47 px wide their bubbles made the

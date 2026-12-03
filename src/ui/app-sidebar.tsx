@@ -354,7 +354,12 @@ export function AppSidebar({
             >
               <HelpCircle aria-hidden="true" />
             </IconButton>
-            <Tooltip id="sidebar-help-tip" side="top">Help and documentation</Tooltip>
+            {/* In the sheet, "end" keeps the bubble inside the panel: right-aligned it fits
+                (197 px wide, ending at 280 in a 303 px body), left-aligned it reached 148 px
+                past the edge and turned the panel into a horizontal scroller. The desktop
+                rail keeps "start" — it is pinned to the left of the viewport, so an end-aligned
+                bubble there would hang off the screen entirely. */}
+            <Tooltip id="sidebar-help-tip" side="top" align={inSheet ? "end" : "start"}>Help and documentation</Tooltip>
           </span>
           {inSheet ? null : (
             <span className={TOOLTIP_ANCHOR}>

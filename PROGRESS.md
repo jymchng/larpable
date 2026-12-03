@@ -603,3 +603,33 @@ inside it". Mutation-checked: removing the class fails it (8 → 1 failed).
 
 **Also added**, in the earlier `app-sidebar` fix's spirit but now proven insufficient alone:
 `tests/app-sidebar.test.tsx`'s "never scrolls sideways" still holds for the inner scroller.
+
+### Follow-up: remove the overflow instead of only clipping it
+
+An independent reproduction subagent confirmed the fix commit (`7396a0f`) — wrapper
+`303 / 451`, wheel `0 → 148` before; `0 → 0` after at 390 and 768 — and made a fair criticism:
+the fix **clips** the axis rather than removing the overflow, so `scrollWidth` stayed 451 and a
+regression test must assert the gesture, not `scrollWidth == clientWidth`. It also measured an
+alternative: `align="end"` on the help tooltip drops the scroll width to 303.
+
+That alternative was checked rather than taken on trust, and it is **half right**:
+
+- In the **sheet**, end-aligning the help bubble removes the overflow at source. Measured:
+  `scrollWidth` 451 → **303**, the bubble 197 px wide sitting at 83–280 inside a 303 px body,
+  `opacity: 1` on hover — so it still works, and nothing is merely clipped.
+- On the **desktop rail** the same change is a regression: the rail is pinned to the left of the
+  viewport, so an end-aligned bubble hung off screen — left edge at **-84 px** expanded and
+  **-168 px** collapsed.
+
+So the alignment is now `align={inSheet ? "end" : "start"}`, with the measurements in a comment.
+Both remain in place: the tooltip no longer overflows the sheet, *and* the body keeps
+`overflow-x-hidden` so the next absolutely-positioned bubble cannot reintroduce the scroll.
+
+**Verified:** at 390x844 and 768x1024 the sheet body now measures **303 / 303** with clipping
+disabled — the overflow is genuinely gone, not hidden — and a horizontal wheel leaves
+`scrollLeft` at 0. The rail's tooltip stays on screen in both states (92–299 expanded, 8–215
+collapsed).
+
+**Tests:** `tests/app-sidebar.test.tsx` gains "aligns the help tooltip inward in the sheet and
+outward on the rail", mutation-checked (forcing `align="start"` fails it). 18 pass there, 57
+across the four sheet/sidebar suites.
