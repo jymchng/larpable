@@ -331,19 +331,40 @@ export function decoratePortResponseHeaders(headers, request) {
 export const WS_SHIM_PATH = `${PREVIEW_PREFIX}/ws-shim.js`;
 export const WS_SHIM_FILE = "/preview-ws-shim.js";
 
-/** True for the shim's URL on this origin. */
-export function isWsShimRequest(rawUrl, origin) {
+/**
+ * Console and network capture (PRD 07 §18.5), served the same way for the same reason: it lives
+ * under this worker's scope so a port frame's request is never mistaken for one of the guest's own
+ * root-absolute files.
+ */
+export const CAPTURE_SHIM_PATH = `${PREVIEW_PREFIX}/capture-shim.js`;
+export const CAPTURE_SHIM_FILE = "/preview-capture-shim.js";
+
+/** Every shim the worker serves, so adding one means adding a row rather than another branch. */
+const SHIMS = [
+  { path: WS_SHIM_PATH, file: WS_SHIM_FILE, what: "WebSocket" },
+  { path: CAPTURE_SHIM_PATH, file: CAPTURE_SHIM_FILE, what: "console and network capture" },
+];
+
+/** The shim this URL names, or null. */
+export function shimForRequest(rawUrl, origin) {
+  let url;
   try {
-    const url = new URL(rawUrl);
-    return url.origin === origin && url.pathname === WS_SHIM_PATH;
+    url = new URL(rawUrl);
   } catch {
-    return false;
+    return null;
   }
+  if (url.origin !== origin) return null;
+  return SHIMS.find((shim) => shim.path === url.pathname) ?? null;
 }
 
-async function wsShimResponse(origin) {
+/** True for any shim's URL on this origin. Kept for callers that only need the yes/no. */
+export function isWsShimRequest(rawUrl, origin) {
+  return shimForRequest(rawUrl, origin) !== null;
+}
+
+async function wsShimResponse(origin, shim = SHIMS[0]) {
   try {
-    const upstream = await fetch(new URL(WS_SHIM_FILE, origin).href, { credentials: "same-origin" });
+    const upstream = await fetch(new URL(shim.file, origin).href, { credentials: "same-origin" });
     const headers = new Headers(upstream.headers);
     headers.set("content-type", "text/javascript; charset=utf-8");
     headers.set("cross-origin-resource-policy", "same-origin");
@@ -352,7 +373,7 @@ async function wsShimResponse(origin) {
   } catch (error) {
     // A script that says what went wrong beats a silent 404: the page still loads, without WebSockets.
     return new Response(
-      `console.warn(${JSON.stringify(`Larpable: the preview WebSocket shim could not be loaded (${String(error)}).`)});`,
+      `console.warn(${JSON.stringify(`Larpable: the preview ${shim.what} shim could not be loaded (${String(error)}).`)});`,
       { status: 200, headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" } },
     );
   }
@@ -882,8 +903,9 @@ if (inServiceWorker) {
   self.addEventListener("fetch", (event) => {
     const request = event.request;
 
-    if (isWsShimRequest(request.url, self.location.origin)) {
-      event.respondWith(wsShimResponse(self.location.origin));
+    const shim = shimForRequest(request.url, self.location.origin);
+    if (shim !== null) {
+      event.respondWith(wsShimResponse(self.location.origin, shim));
       return;
     }
 

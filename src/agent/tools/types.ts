@@ -96,6 +96,31 @@ export interface BrowserPort {
   click(target: BrowserActionTarget, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
   type(target: BrowserActionTarget, text: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
   navigate(path: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
+  /**
+   * The page's console history (PRD 07 §18.5 "read console errors").
+   *
+   * History, not state: a `console.error` that fired while the app mounted left no DOM trace, so it
+   * cannot be read from the document the way a snapshot is. The page reports as it happens and this
+   * returns what was kept. Already redacted and fenced by the time it reaches here.
+   */
+  consoleLog(options?: { signal?: AbortSignal | undefined }): Promise<BrowserCaptureReport>;
+  /** The page's request history (§18.5 "detect failed requests"). Same rules as `consoleLog`. */
+  networkLog(options?: { signal?: AbortSignal | undefined }): Promise<BrowserCaptureReport>;
+}
+
+/**
+ * A capture answer, already formatted for the model.
+ *
+ * `available` is separate from the text because "nobody is watching this page" and "the page did
+ * nothing" are different facts, and reporting the first as the second is how a tool teaches a model
+ * to trust a blank answer.
+ */
+export interface BrowserCaptureReport {
+  available: boolean;
+  /** Fenced, bounded, already redacted. Empty when unavailable. */
+  text: string;
+  /** The counts a transcript line wants, present even when unavailable (all zero). */
+  counts: { console: number; errors: number; requests: number; failed: number };
 }
 
 /** What to act on: a CSS selector, or a role and/or accessible name, as a snapshot describes it. */

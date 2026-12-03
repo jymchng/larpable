@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   MAX_PROLOG_BYTES,
+  CAPTURE_SHIM_TAG,
+  SHIM_TAGS,
   WS_SHIM_TAG,
   findInjectionPoint,
   injectIntoDocument,
@@ -93,6 +95,18 @@ describe("findInjectionPoint / injectIntoDocument", () => {
     const out = decoder.decode(injectIntoDocument(encoder.encode("<head></head>")));
     expect(out).toBe(`<head>${WS_SHIM_TAG}</head>`);
     expect(WS_SHIM_TAG).toBe('<script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script>');
+  });
+
+  it("injects both shims together, so neither can be forgotten at a call site", () => {
+    // The capture shim has to be installed before the page's own code runs, for the same reason the
+    // WebSocket shim does: the first console line and the first fetch are the ones worth seeing.
+    const out = decoder.decode(injectIntoDocument(encoder.encode("<head></head>"), SHIM_TAGS));
+    expect(out).toContain(WS_SHIM_TAG);
+    expect(out).toContain(CAPTURE_SHIM_TAG);
+    expect(SHIM_TAGS).toBe(`${WS_SHIM_TAG}${CAPTURE_SHIM_TAG}`);
+    expect(CAPTURE_SHIM_TAG).toBe('<script src="/__preview__/capture-shim.js" data-larpable-capture></script>');
+    // Both inside <head>, in one insertion, rather than one of them landing after the document.
+    expect(out).toBe(`<head>${WS_SHIM_TAG}${CAPTURE_SHIM_TAG}</head>`);
   });
 
   it("keeps everything after the insertion point byte for byte", () => {

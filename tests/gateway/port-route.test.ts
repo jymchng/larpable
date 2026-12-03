@@ -14,6 +14,7 @@ import {
   decoratePortResponseHeaders,
   forwardRequest,
   isWsShimRequest,
+  shimForRequest,
   noGatewayResponse,
   portRouteOf,
   readRequestBody,
@@ -918,8 +919,13 @@ describe("WebSocket shim injection (PRD §5.3)", () => {
     const guest = fakeConnect(guestAnswers(html));
     const gateway = attachPortGateway({ container: page, connect: guest.connect });
     const response = await viaWorker(page, asNavigation(new Request(`${ORIGIN}/__preview__/port-3000/`), "navigate", "iframe"));
+    // Both shims, in that order: the WebSocket shim (PRD §5.3) and the console/network capture shim
+    // (PRD 07 §18.5), injected as one insertion so a call site cannot ship one without the other.
     expect(await response.text()).toBe(
-      '<!doctype html><head><script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script><title>t</title></head>x',
+      '<!doctype html><head>' +
+        '<script src="/__preview__/ws-shim.js" data-larpable-ws-shim></script>' +
+        '<script src="/__preview__/capture-shim.js" data-larpable-capture></script>' +
+        '<title>t</title></head>x',
     );
     expect(response.headers.get("x-larpable-ws-shim")).toBe("1");
     gateway.dispose();
@@ -971,5 +977,16 @@ describe("the shim's URL (worker)", () => {
     expect(isWsShimRequest("https://evil.test/__preview__/ws-shim.js", ORIGIN)).toBe(false);
     expect(isWsShimRequest(`${ORIGIN}/__preview__/port-3000/ws-shim.js`, ORIGIN)).toBe(false);
     expect(isWsShimRequest("not a url", ORIGIN)).toBe(false);
+  });
+
+  it("serves the capture shim by path, and says which file it is", () => {
+    // One table drives both shims, so a third would be a row rather than another branch. The file
+    // name has to match what is actually in `public/`, or the worker 404s and the shim silently
+    // never runs — a failure mode with no visible symptom except tools that see nothing.
+    const shim = shimForRequest(`${ORIGIN}/__preview__/capture-shim.js`, ORIGIN);
+    expect(shim).not.toBeNull();
+    expect(shim?.file).toBe("/preview-capture-shim.js");
+    expect(shimForRequest(`${ORIGIN}/__preview__/capture-shim.js`, "https://evil.test")).toBeNull();
+    expect(shimForRequest(`${ORIGIN}/__preview__/port-3000/capture-shim.js`, ORIGIN)).toBeNull();
   });
 });

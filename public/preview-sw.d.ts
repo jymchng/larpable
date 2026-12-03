@@ -168,5 +168,14 @@ export function forwardResponse(reply: { status?: number; headers?: Record<strin
 export const WS_SHIM_PATH: string;
 /** The static file the worker serves for it. */
 export const WS_SHIM_FILE: string;
-/** True for the shim's URL on `origin`. */
+/** `/__preview__/capture-shim.js`: console and network capture (PRD 07 §18.5). */
+export const CAPTURE_SHIM_PATH: string;
+/** The static file the worker serves for it. */
+export const CAPTURE_SHIM_FILE: string;
+/** The shim a URL names, or null. One entry exists per injected shim. */
+export function shimForRequest(
+  rawUrl: string,
+  origin: string,
+): { path: string; file: string; what: string } | null;
+/** True for any shim's URL on `origin`. */
 export function isWsShimRequest(rawUrl: string, origin: string): boolean;

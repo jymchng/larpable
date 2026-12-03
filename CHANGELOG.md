@@ -4,6 +4,50 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — console and network capture for the preview
+
+PRD 07 §18.5: *read console errors*, *detect failed requests*. The other browser tools read the
+preview frame's DOM, which answers "what does the page look like *now*" but cannot answer "what did
+it do": a `console.error` thrown while React mounted, or a fetch that failed two seconds ago, left no
+trace in the document. So the page reports as it happens, over the same `postMessage` channel the
+WebSocket shim already uses.
+
+### Added
+- **`public/preview-capture-shim.js`** — patches `console.{log,info,warn,error,debug}`, `fetch` and
+  `XMLHttpRequest`. The original is always called first, so the page's own devtools are unchanged and
+  a failure inside the shim cannot swallow a log. Injected alongside the WebSocket shim
+  (`SHIM_TAGS` in `src/gateway/html-inject.ts`), so neither can be shipped without the other; the
+  service worker serves it from a one-row-per-shim table.
+- **`src/preview/capture.ts`** — the pure half: a bounded buffer per category, redaction, and
+  fence-wrapped formatting. `src/preview/capture-bridge.ts` — the app-side listener, which checks
+  **origin and frame identity** (any same-origin iframe could otherwise report as the preview) and
+  drops a `null`-source message outright.
+- **`browser_console` / `browser_network`** (read-only), plus `consoleLog`/`networkLog` on
+  `BrowserPort`. `available: false` means *nobody was listening*, which the tools report as such
+  rather than as "the page logged nothing" — conflating those teaches a model that a blank answer
+  means a healthy page.
+
+### Security
+- **Redaction runs before storage, not before display.** A console line or a failed URL is the
+  likeliest place a credential reaches a model, so nothing secret is ever held in the buffer for a
+  later reader to forget to clean. Measured gap, fixed: the connector `sanitizeText` leaves bare
+  `token=`, `secret=` and `sig=` untouched and only recognises a JWT when the segments are long
+  enough, so capture applies a second, broader pass (`CAPTURE_SECRETS`). URLs lose their query and
+  fragment entirely rather than being partially redacted.
+- **Page output stays fenced.** Console and network text is wrapped in the same `﹏page-content`
+  marker as the snapshot outline, with the sentence that says it is data and not instructions.
+- The configured API key is redacted by exact value, through the same settings the agent uses.
+
+### Verified
+- 92 tests across the four capture suites, every guard mutation-checked (skipping either redaction
+  pass, keeping the query, unbounded buffer, dropping the fence sentence, treating 4xx as success,
+  and each of the six bridge refusals were each caught by a named failing test).
+- `scripts/probe-capture-shim.mjs` drives **real Chromium** with the shim in an iframe: all five
+  console levels, a thrown error, a stringified object argument, a 500, a 404, an aborted request and
+  an XHR all arrive, and the message carries the app origin. 10/10 checks pass.
+- `tests/preview-capture-live.test.ts` takes the *strings Chromium actually produced* and proves the
+  `?token=…` the page sent does not survive into a tool result.
+
 ## [0.5.0] — UI/UX audit enhancement: modal correctness, evidence, first-run clarity
 
 The ten-specialist audit (`prds/03-uiux-audit-enhancement-prd.md`) converted into

@@ -1,5 +1,57 @@
 # Progress
 
+## Done: 07 §18.5 — read console errors, detect failed requests (2026-12-03)
+
+**Why this could not be a DOM read.** Every other browser tool reads the preview frame's document,
+which answers "what does the page look like right now". Console and network are *history*: a
+`console.error` thrown while React mounted, or a fetch that failed two seconds ago, left nothing in
+the DOM. By the time a tool looks, the evidence is gone. So the page reports as it happens — over the
+`postMessage` channel the WebSocket shim already uses, not a second mechanism.
+
+**The shape.** `public/preview-capture-shim.js` patches `console.*`, `fetch` and `XMLHttpRequest`,
+always calling the original first so a failure inside the shim cannot swallow a log.
+`src/preview/capture.ts` is the pure half (bounded buffers, redaction, fence-wrapped formatting);
+`src/preview/capture-bridge.ts` is the listener; `browser_console`/`browser_network` are the tools.
+It is injected alongside the ws shim through one `SHIM_TAGS` constant, so a call site cannot ship one
+without the other — and the service worker serves it from a per-shim table rather than a second
+branch.
+
+**Two security decisions, both tested by mutation.**
+
+1. *Trust is frame identity, not origin.* The preview is same-origin by construction, so any iframe
+   the page itself creates shares its origin and could post capture messages. The listener requires
+   the message source to be the exact `contentWindow` this app is showing, and refuses a `null`
+   source outright. Each of the six refusals is pinned by a named test, and deleting any one of them
+   fails exactly that test.
+2. *Redaction happens before storage.* A console line or a failed URL is the likeliest place a
+   credential reaches a model. Nothing secret is ever *held* in the buffer, so no later reader can
+   leak it by forgetting to clean.
+
+**A measured gap, not an assumed one.** I expected the connector `sanitizeText` to cover page output
+and wrote the first test assuming it did. It failed. Probing eight credential shapes showed bare
+`token=`, `secret=`, `sig=` and short JWTs all pass through untouched — that function's keyed pattern
+is an allowlist written for *connector errors*. Capture therefore applies a second, broader pass
+(`CAPTURE_SECRETS`), and URLs lose their query and fragment entirely rather than being partially
+redacted. The test that reads "the connector sanitizer lets this through" now records the gap so it is
+not re-learned.
+
+**Verified, not assumed.**
+
+- 92 tests across four suites; every guard mutation-checked. Skiping either redaction pass, keeping
+  the query string, an unbounded buffer, dropping the fence sentence, treating 4xx as success, and
+  each of the six bridge refusals were **each** caught by a named failing test.
+- `scripts/probe-capture-shim.mjs` drives **real Chromium** with the shim in an iframe — the shape
+  the app actually uses. All five console levels, a thrown error, a stringified object argument, a
+  500, a 404, an aborted request and an XHR all arrive; 10/10 checks pass. My first probe rendered
+  the page top-level, where the shim has nobody to post to, and reported nine failures — the probe
+  was wrong, not the shim, and the fix was to test it in a frame.
+- `tests/preview-capture-live.test.ts` feeds the *strings Chromium actually produced* through the
+  real parse path and proves the `?token=abc123secretvalue` the page sent does not survive into a
+  tool result.
+
+**What is still absent.** Screenshot (it needs a capture path the app window does not have) and
+§18.2's activity grouping. Both are named in `docs/prd-queue-status.md`.
+
 ## Done: 08 §10 — reconcile processes when the runtime goes away (2026-12-03)
 
 **The defect.** Start a long build, shut the guest down, and the process manager kept the row green

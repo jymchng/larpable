@@ -38,7 +38,7 @@ import {
   mapRequestOrigin,
   type HeaderPairs,
 } from "./headers";
-import { injectShimStream, shouldInjectShim } from "./html-inject";
+import { injectShimStream, shouldInjectShim, SHIM_TAGS } from "./html-inject";
 import { DEFAULT_GUEST_HTTP_LIMITS, guestHttpRequest, type GuestHttpLimits } from "./http";
 import { FORWARD_CLAIM_MESSAGE, FORWARD_REQUEST_MESSAGE } from "../preview/forwarder";
 import { claimWithStream, type ClaimTarget, type StreamedAnswer } from "../preview/forward-channel";
@@ -230,8 +230,9 @@ export async function servePortRequest(request: PortRequest, options: PortGatewa
     headers = decoded.headers;
     let body = decoded.body;
     if (body !== null && shouldInjectShim({ isDocument: request.isDocument === true, status: response.status, headers })) {
-      // The one byte-level change a document gets: the WebSocket shim's <script> (PRD §5.3).
-      body = injectShimStream(body);
+      // The byte-level changes a document gets: the WebSocket shim's <script> (PRD §5.3) and the
+      // console/network capture shim (PRD 07 §18.5), injected together so neither can be forgotten.
+      body = injectShimStream(body, SHIM_TAGS);
       headers.push(["x-larpable-ws-shim", "1"]);
     }
     headers.push(["x-larpable-served-by", portRouteId(request.port)]);

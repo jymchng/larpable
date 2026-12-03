@@ -27,6 +27,7 @@
 import type {
   BrowserActionTarget,
   BrowserActionResult,
+  BrowserCaptureReport,
   BrowserPort,
   BrowserSnapshot,
 } from "@/agent/tools/types";
@@ -442,6 +443,15 @@ export function createBrowserPort(
    * and `snapshot` never consults it, because reading is not a takeover.
    */
   arbiter?: TabArbiter | null,
+  /**
+   * The console/network history for the frame the app is showing (PRD 07 §18.5).
+   *
+   * Optional because a capture bridge is only created once the pane exists, and because the rest of
+   * the port — snapshot, click, type, navigate — is useful without it. Absent, the two capture tools
+   * report "not available" rather than an empty history, which is the difference between "the page
+   * logged nothing" and "nobody was listening".
+   */
+  capture?: () => { console: BrowserCaptureReport; network: BrowserCaptureReport } | null,
 ): BrowserPort {
   /**
    * Run one mutating action under §9.3 arbitration.
@@ -504,7 +514,31 @@ export function createBrowserPort(
     return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
   };
 
+  const UNAVAILABLE: BrowserCaptureReport = {
+    available: false,
+    text: "",
+    counts: { console: 0, errors: 0, requests: 0, failed: 0 },
+  };
+
+  /**
+   * Both capture methods share everything but which report they hand back.
+   *
+   * `available: false` is not an empty history: it means nobody was listening (no capture bridge, no
+   * page). The tool says that out loud, because a model told "nothing logged" will conclude the page
+   * is fine.
+   */
+  const captureReport =
+    (kind: "console" | "network") =>
+    (options?: { signal?: AbortSignal | undefined }): Promise<BrowserCaptureReport> => {
+      if (options?.signal?.aborted === true) return Promise.resolve(UNAVAILABLE);
+      const both = capture?.() ?? null;
+      if (both === null) return Promise.resolve(UNAVAILABLE);
+      return Promise.resolve(both[kind]);
+    };
+
   return {
+    consoleLog: captureReport("console"),
+    networkLog: captureReport("network"),
     click: (target, options) => act((document) => resolveAnd(document, target, clickElement), options),
     type: (target, text, options) =>
       act((document) => resolveAnd(document, target, (element) => typeIntoElement(element, text)), options),

@@ -31,8 +31,24 @@ import { headerValue, type HeaderPairs } from "./headers";
 /** Where the worker serves the shim (`public/preview-sw.js` maps it to `/preview-ws-shim.js`). */
 export const WS_SHIM_PATH = "/__preview__/ws-shim.js";
 
-/** The injected tag. Marked so a test, or a curious developer, can tell it from the app's own. */
+/** Where the worker serves the capture shim (`public/preview-capture-shim.js`). */
+export const CAPTURE_SHIM_PATH = "/__preview__/capture-shim.js";
+
+/** The injected tags. Marked so a test, or a curious developer, can tell them from the app's own. */
 export const WS_SHIM_TAG = `<script src="${WS_SHIM_PATH}" data-larpable-ws-shim></script>`;
+
+/**
+ * Console and network capture (PRD 07 §18.5), injected right after the WebSocket shim.
+ *
+ * Both shims are classic scripts placed as early as the injection point allows, for the same
+ * reason: they must be installed before the page's own code runs, or the first console line and
+ * the first fetch — the ones a person actually wants to see — are missed. Order between them does
+ * not matter; they do not interact.
+ */
+export const CAPTURE_SHIM_TAG = `<script src="${CAPTURE_SHIM_PATH}" data-larpable-capture></script>`;
+
+/** Everything injected into a preview document, in one place so a caller cannot forget one. */
+export const SHIM_TAGS = `${WS_SHIM_TAG}${CAPTURE_SHIM_TAG}`;
 
 /** How much of a document's start is scanned for the insertion point before giving up. */
 export const MAX_PROLOG_BYTES = 64 * 1024;

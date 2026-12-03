@@ -21,6 +21,7 @@ import { IconButton } from "@/ui/components/icon-button";
 import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
+import { createCaptureBridge } from "@/preview/capture-bridge";
 import { TabArbiter } from "@/ui/tab-arbiter";
 import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
@@ -222,9 +223,56 @@ export function App() {
     useCallback((onChange: () => void) => tabArbiter.subscribe(onChange), [tabArbiter]),
     () => tabArbiter.ownership,
   );
+  // The latest settings, for callbacks that outlive a render (the capture listener is one).
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  // Console and network history (PRD 07 §18.5). Created once: the listener has to be live before the
+  // page logs anything, and a page that logged before the listener existed cannot be asked to
+  // repeat itself.
+  //
+  // `trusted` is the frame identity rule, not the origin rule: the preview is same-origin, so any
+  // iframe the page itself adds shares its origin and could post capture messages. Only the frame
+  // this app is showing is believed — the same two-part check `src/gateway/ws-bridge.ts` uses.
+  const captureBridge = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    return createCaptureBridge({
+      window,
+      appOrigin: window.location.origin,
+      trusted: (source) => source !== null && source === previewFrameRef.current?.contentWindow,
+      // The same secret the agent's own redaction uses (`use-agent-chat.ts`), so a configured key
+      // cannot escape through a console line just because it has no recognisable shape. Read through
+      // a ref-like closure so a settings change does not tear down and rebuild the listener.
+      secrets: () => {
+        const key = settingsRef.current.settings.apiKey.trim();
+        return key.length > 0 ? [key] : [];
+      },
+    });
+  }, []);
+  useEffect(() => () => captureBridge?.dispose(), [captureBridge]);
+
   const browserPort = useMemo(
-    () => createBrowserPort(() => previewFrameRef.current, tabArbiter),
-    [tabArbiter],
+    () =>
+      createBrowserPort(
+        () => previewFrameRef.current,
+        tabArbiter,
+        () =>
+          captureBridge === null
+            ? null
+            : {
+                console: {
+                  available: true,
+                  text: captureBridge.describeConsole(),
+                  counts: captureBridge.summary(),
+                },
+                network: {
+                  available: true,
+                  text: captureBridge.describeNetwork(),
+                  counts: captureBridge.summary(),
+                },
+              },
+      ),
+    [tabArbiter, captureBridge],
   );
 
   // The tools receive the same objects the panes render: one build, one preview, one truth.
@@ -965,6 +1013,10 @@ export function App() {
           // active tab's frame, and the port reads it. A ref, because the pane replaces the frame
           // on every tab switch and viewport change.
           onFrameReady={(frame) => {
+            // A replaced frame is a different page: its console and requests are not this one's.
+            // Clearing on the *change* rather than on every read keeps history across a re-render,
+            // which is the common case since the pane hands out the same frame until it navigates.
+            if (frame !== previewFrameRef.current) captureBridge?.clear();
             previewFrameRef.current = frame;
           }}
           // PRD 07 §9.3: who holds the preview tab, visible and changeable by the user.

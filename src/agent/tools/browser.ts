@@ -245,9 +245,56 @@ export const browserNavigateTool: AgentTool = defineTool(
   },
 );
 
+/**
+ * The two capture tools (§18.5).
+ *
+ * Both are read-only: they report what the page already did. Neither needs §9.3 arbitration for the
+ * same reason the snapshot does not — reading is not a takeover.
+ */
+function captureTool(kind: "console" | "network"): AgentTool {
+  const noun = kind === "console" ? "console" : "network";
+  return defineTool(
+    {
+      name: `browser_${noun}`,
+      description:
+        kind === "console"
+          ? "Read what the page has logged to the console since it was opened, including errors it threw while mounting. Use it to find out why a page is blank or broken — the DOM will not show a failed render."
+          : "Read the requests the page has made since it was opened, and which of them failed. Use it when a page loads but shows no data.",
+      readOnly: true,
+      parameters: {
+        type: "object",
+        description: `browser_${noun} arguments`,
+        properties: {},
+        required: [],
+      },
+    },
+    async (_args, context) => {
+      if (context.browser == null) {
+        return failure(
+          `This run has no browser, so its ${noun} was not read. Do not describe it as if you had seen it.`,
+        );
+      }
+      if (context.signal?.aborted === true) return failure("The turn was cancelled before the page was read.");
+      const report = await (kind === "console" ? context.browser.consoleLog({ signal: context.signal }) : context.browser.networkLog({ signal: context.signal }));
+      if (!report.available) {
+        return failure(
+          `No page is open in the preview, so there is no ${noun} to read. Publish a build first, then look again.`,
+          report.counts,
+        );
+      }
+      return success(clampText(report.text), report.counts);
+    },
+  );
+}
+
+export const browserConsoleTool: AgentTool = captureTool("console");
+export const browserNetworkTool: AgentTool = captureTool("network");
+
 export const BROWSER_TOOLS: readonly AgentTool[] = [
   browserSnapshotTool,
   browserClickTool,
   browserTypeTool,
   browserNavigateTool,
+  browserConsoleTool,
+  browserNetworkTool,
 ];
