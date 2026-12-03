@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { browserSnapshotTool, BROWSER_TOOLS } from "../src/agent/tools/browser";
 import { toolsFor } from "../src/agent/tools";
 import { ProcessRegistry } from "../src/agent/tools/processes";
-import type { BrowserPort, BrowserSnapshot, ToolContext } from "../src/agent/tools/types";
+import type {
+  BrowserActionResult,
+  BrowserPort,
+  BrowserSnapshot,
+  ToolContext,
+} from "../src/agent/tools/types";
 import {
   CONTROL_COUNT_LIMIT,
   OUTLINE_MAX_LINES,
@@ -24,8 +29,21 @@ function snapshot(extra: Partial<BrowserSnapshot> = {}): BrowserSnapshot {
   };
 }
 
+/**
+ * A read-only port for the snapshot tests.
+ *
+ * The mutating methods are present but refuse: the snapshot tool must never reach them, and a fake
+ * that quietly succeeded would hide a tool that had started clicking things.
+ */
 function port(result: BrowserSnapshot | null): BrowserPort {
-  return { snapshot: () => Promise.resolve(result) };
+  const refuse = (): Promise<BrowserActionResult> =>
+    Promise.resolve({ ok: false, detail: "this fake does not act" });
+  return {
+    snapshot: () => Promise.resolve(result),
+    click: refuse,
+    type: refuse,
+    navigate: refuse,
+  };
 }
 
 /** The minimum a tool needs; the browser port is the subject, so the rest is inert. */
@@ -168,7 +186,14 @@ describe("browser_snapshot", () => {
     expect(toolsFor(context(null)).some((tool) => tool.definition.name === "browser_snapshot")).toBe(false);
     expect(toolsFor(context(undefined)).some((tool) => tool.definition.name === "browser_snapshot")).toBe(false);
     expect(toolsFor(context(port(snapshot()))).some((tool) => tool.definition.name === "browser_snapshot")).toBe(true);
-    expect(BROWSER_TOOLS).toHaveLength(1);
+    // Four tools now: the snapshot plus the three mutating ones §9.3 made safe to ship.
+    expect(BROWSER_TOOLS).toHaveLength(4);
+    expect(BROWSER_TOOLS.map((tool) => tool.definition.name)).toEqual([
+      "browser_snapshot",
+      "browser_click",
+      "browser_type",
+      "browser_navigate",
+    ]);
   });
 
   it("is read-only, so a plan or ask mode may keep it", () => {
@@ -216,5 +241,98 @@ describe("browser_snapshot", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.content).toContain("cancelled");
+  });
+});
+
+describe("the mutating tools (PRD 07 §9.1 + §9.3)", () => {
+  /** A port that records the call and answers with `result`. */
+  function actingPort(result: Partial<BrowserActionResult> = {}): {
+    port: BrowserPort;
+    calls: { method: string; target?: unknown; text?: string; path?: string }[];
+  } {
+    const calls: { method: string; target?: unknown; text?: string; path?: string }[] = [];
+    const answer = (detail: string) =>
+      Promise.resolve({ ok: true, detail, ...result } as BrowserActionResult);
+    return {
+      calls,
+      port: {
+        snapshot: () => Promise.resolve(null),
+        click: (target) => {
+          calls.push({ method: "click", target });
+          return answer("button \"Save\"");
+        },
+        type: (target, text) => {
+          calls.push({ method: "type", target, text });
+          return answer("text input \"Email\"");
+        },
+        navigate: (path) => {
+          calls.push({ method: "navigate", path });
+          return answer("/login");
+        },
+      },
+    };
+  }
+
+  it("browser_click passes the selector through and reports what it hit", async () => {
+    const { port, calls } = actingPort();
+    const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === "browser_click")!;
+    const result = await tool.run({ selector: "#save" }, context(port));
+    expect(calls[0]).toEqual({ method: "click", target: { selector: "#save", role: undefined, name: undefined } });
+    expect(result.ok).toBe(true);
+    expect(result.content).toContain("Clicked");
+  });
+
+  it("browser_type requires text and passes it on", async () => {
+    const { port, calls } = actingPort();
+    const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === "browser_type")!;
+    await tool.run({ role: "text input", name: "Email", text: "a@b.co" }, context(port));
+    expect(calls[0]?.method).toBe("type");
+    expect(calls[0]?.text).toBe("a@b.co");
+  });
+
+  it("browser_navigate only ever gets a path", async () => {
+    const { port, calls } = actingPort();
+    const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === "browser_navigate")!;
+    await tool.run({ path: "/login" }, context(port));
+    expect(calls[0]).toEqual({ method: "navigate", path: "/login" });
+  });
+
+  it("turns a §9.3 refusal into a failure that says why", async () => {
+    // The model must not read this as "the thing does not exist": the page is there, it is the
+    // *user* who has it. The message is what stops it retrying blindly.
+    const { port } = actingPort({
+      ok: false,
+      detail: "Nothing was done: the tab is the user's.",
+      refusal: { code: "not-granted", message: "The preview tab belongs to the user right now." },
+    });
+    const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === "browser_click")!;
+    const result = await tool.run({ selector: "#save" }, context(port));
+    expect(result.ok).toBe(false);
+    expect(result.content).toContain("belongs to the user");
+    expect((result.data as { refused?: boolean }).refused).toBe(true);
+  });
+
+  it("fails honestly when there is no browser at all", async () => {
+    for (const name of ["browser_click", "browser_type", "browser_navigate"]) {
+      const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === name)!;
+      const result = await tool.run(name === "browser_navigate" ? { path: "/x" } : { selector: "#x" }, context(null));
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it("is only offered when the run has a browser", () => {
+    const withBrowser = toolsFor({ ...context(actingPort().port) }).map((tool) => tool.definition.name);
+    const without = toolsFor({ ...context(null) }).map((tool) => tool.definition.name);
+    expect(withBrowser).toContain("browser_click");
+    expect(without).not.toContain("browser_click");
+  });
+
+  it("marks every mutating tool as not read-only", () => {
+    // The definition's `readOnly` is what the runtime uses to decide a tool changes state.
+    for (const name of ["browser_click", "browser_type", "browser_navigate"]) {
+      const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === name)!;
+      expect(tool.definition.readOnly).toBe(false);
+    }
+    expect(BROWSER_TOOLS.find((tool) => tool.definition.name === "browser_snapshot")?.definition.readOnly).toBe(true);
   });
 });

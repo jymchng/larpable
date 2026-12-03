@@ -86,6 +86,33 @@ export interface BrowserPort {
    * empty page, because those are different facts.
    */
   snapshot(options?: { signal?: AbortSignal | undefined }): Promise<BrowserSnapshot | null>;
+  /**
+   * Click, type or navigate — the mutating half of PRD 07 §9.1.
+   *
+   * Every method reports an outcome rather than throwing, because each one is turned straight into
+   * a sentence for the model and a stack trace is not that sentence. `refusal` is set when §9.3's
+   * arbitration said no, so the tool can say *why* nothing happened rather than "failed".
+   */
+  click(target: BrowserActionTarget, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
+  type(target: BrowserActionTarget, text: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
+  navigate(path: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
+}
+
+/** What to act on: a CSS selector, or a role and/or accessible name, as a snapshot describes it. */
+export interface BrowserActionTarget {
+  selector?: string | undefined;
+  role?: string | undefined;
+  name?: string | undefined;
+}
+
+export interface BrowserActionResult {
+  ok: boolean;
+  /** What happened, or why nothing did. Always present. */
+  detail: string;
+  /** Set when §9.3 arbitration refused the action; `ok` is then false. */
+  refusal?: { code: string; message: string } | undefined;
+  /** The page after the action, when one could be read — so a tool need not snapshot separately. */
+  url?: string | undefined;
 }
 
 /** The page's own description of itself. Everything here is read, never written. */

@@ -21,6 +21,7 @@
  */
 
 import { clampText, defineTool, failure, success, type AgentTool } from "./types";
+import type { BrowserActionTarget } from "./types";
 
 export const browserSnapshotTool: AgentTool = defineTool(
   {
@@ -74,4 +75,135 @@ export const browserSnapshotTool: AgentTool = defineTool(
   },
 );
 
-export const BROWSER_TOOLS: readonly AgentTool[] = [browserSnapshotTool];
+/**
+ * The target parameters every mutating tool shares.
+ *
+ * Described in the tool's own words because the model chooses from them: a selector when it knows
+ * the markup, otherwise the role and name a snapshot showed it. All three are optional at the schema
+ * level and validated by the resolver, which explains a miss far better than a schema error can.
+ */
+const TARGET_PARAMETERS = {
+  selector: {
+    type: "string",
+    description: "A CSS selector for the element, e.g. `#login button[type=submit]`. Most precise; try it first.",
+  },
+  role: {
+    type: "string",
+    description: "The element's role as the snapshot reported it: button, link, text input, select, textarea.",
+  },
+  name: {
+    type: "string",
+    description: "Part of the element's visible or accessible name, case-insensitive, e.g. `Save`.",
+  },
+} as const;
+
+/** Read a target out of tool arguments, ignoring anything that is not a string. */
+function targetOf(args: Record<string, unknown>): BrowserActionTarget {
+  const pick = (key: string): string | undefined => {
+    const value = args[key];
+    return typeof value === "string" && value.trim() !== "" ? value : undefined;
+  };
+  return { selector: pick("selector"), role: pick("role"), name: pick("name") };
+}
+
+/** The failure a model gets when it has not been granted the tab, worded so it stops and asks. */
+function refusalFailure(refusal: { code: string; message: string }): ReturnType<typeof failure> {
+  return failure(refusal.message, { refused: true, code: refusal.code });
+}
+
+export const browserClickTool: AgentTool = defineTool(
+  {
+    name: "browser_click",
+    description:
+      "Click an element in the preview. Name it with a CSS selector, or by its role and/or name as " +
+      "`browser_snapshot` reported them. The tab must have been handed to you first; if the user is " +
+      "using the page this refuses and tells you so.",
+    // Mutating: it changes the page, and the schema has no "do not replay" flag, so the
+    // description says so and the tool reports exactly what it did.
+    readOnly: false,
+    parameters: {
+      type: "object",
+      description: "browser_click arguments",
+      properties: { ...TARGET_PARAMETERS },
+      required: [],
+    },
+  },
+  async (args, context) => {
+    const browser = context.browser;
+    if (browser == null) {
+      return failure("This run has no browser, so nothing was clicked. Do not describe the page as if you had.");
+    }
+    const result = await browser.click(targetOf(args), { signal: context.signal });
+    if (result.refusal !== undefined) return refusalFailure(result.refusal);
+    return result.ok
+      ? success(`Clicked ${result.detail}.`, { url: result.url ?? null })
+      : failure(result.detail, { url: result.url ?? null });
+  },
+);
+
+export const browserTypeTool: AgentTool = defineTool(
+  {
+    name: "browser_type",
+    description:
+      "Type text into a field in the preview. Name the field with a CSS selector or by its role and " +
+      "name. The value is set the way the page's own handlers observe it, so React inputs update; " +
+      "this is not a real keystroke and the result says so.",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      description: "browser_type arguments",
+      properties: {
+        ...TARGET_PARAMETERS,
+        text: { type: "string", description: "The text to put in the field." },
+      },
+      required: ["text"],
+    },
+  },
+  async (args, context) => {
+    const browser = context.browser;
+    if (browser == null) {
+      return failure("This run has no browser, so nothing was typed. Do not describe the field as if you had filled it.");
+    }
+    const text = typeof args.text === "string" ? args.text : "";
+    const result = await browser.type(targetOf(args), text, { signal: context.signal });
+    if (result.refusal !== undefined) return refusalFailure(result.refusal);
+    return result.ok
+      ? success(`Typed into ${result.detail}.`, { url: result.url ?? null })
+      : failure(result.detail, { url: result.url ?? null });
+  },
+);
+
+export const browserNavigateTool: AgentTool = defineTool(
+  {
+    name: "browser_navigate",
+    description:
+      "Navigate the preview to a path on the running app, e.g. `/login`. Only same-app paths are " +
+      "allowed: the preview exists to show what you built, not the wider web.",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      description: "browser_navigate arguments",
+      properties: {
+        path: { type: "string", description: "An absolute path beginning with /, e.g. `/about`." },
+      },
+      required: ["path"],
+    },
+  },
+  async (args, context) => {
+    const browser = context.browser;
+    if (browser == null) {
+      return failure("This run has no browser, so the preview did not move.");
+    }
+    const path = typeof args.path === "string" ? args.path : "";
+    const result = await browser.navigate(path, { signal: context.signal });
+    if (result.refusal !== undefined) return refusalFailure(result.refusal);
+    return result.ok ? success(`Navigated: ${result.detail}.`) : failure(result.detail);
+  },
+);
+
+export const BROWSER_TOOLS: readonly AgentTool[] = [
+  browserSnapshotTool,
+  browserClickTool,
+  browserTypeTool,
+  browserNavigateTool,
+];

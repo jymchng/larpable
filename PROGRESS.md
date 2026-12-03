@@ -1,5 +1,28 @@
 # Progress
 
+## Done: PRD 07 §9.3 + §9.1 P5 — arbitration and mutating browser tools (2026-12-03)
+
+I had recorded 07 P5 as "blocked on §9.3 arbitration". That was true as a *dependency*, not a reason to stop: §9.3
+turns out to be a design decision, not unbounded work, so deciding it unblocked P5.
+
+- `src/ui/tab-arbiter.ts`: user-owned by default; `grant`/`release`/`interrupt`; `beginAction()` mints a token that
+  is re-checked afterwards, with a monotonic epoch so a stale token cannot validate against a later grant.
+  `release` refuses mid-action. Snapshots frozen + identity-stable (required by `useSyncExternalStore`).
+- `src/ui/browser-port.ts`: `resolveTarget` / `clickElement` / `typeIntoElement` / `navigateFrame`, with the three
+  mutating port methods running under the arbiter.
+- `src/agent/tools/browser.ts`: `browser_click`, `browser_type`, `browser_navigate`; a refusal is a failure that
+  says the tab is the user's.
+- `preview-pane.tsx`: a visible `OwnershipStrip`, and a pointer-capture interrupt that **excludes the strip** —
+  without that exclusion "Take back" interrupted first and re-granted. Found only by driving the real browser.
+
+Verified: 17 arbiter + 17 port/action + 7 strip + 25 tool tests; 95 across five suites; mutation-checked on five
+paths. Live in Chromium: grant → `agent`, take-back → `user`, no page errors.
+
+Correction to an earlier note: the "PRD 09 needs a git binary nothing installs" claim was **wrong**. Measured in the
+guest: `git` is absent, but `apt`, passwordless sudo and outbound network are all present, so git *can* be
+installed. PRD 09 remains large (its worktree model also needs the workspace to be a git repository, which it is
+not), but it is not blocked by packaging.
+
 ## Done: PRD 08 §6 — terminal shells in the process manager (2026-12-03)
 
 The one gap every audit of this queue named: the panel only saw the agent's commands, because the registry is what

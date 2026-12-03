@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PanelRightClose, PanelRightOpen } from "lucide-react";
 
@@ -21,6 +21,7 @@ import { IconButton } from "@/ui/components/icon-button";
 import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
+import { TabArbiter } from "@/ui/tab-arbiter";
 import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
@@ -205,7 +206,22 @@ export function App() {
   // The page the agent may inspect (PRD 07 §9.1). A ref because the pane replaces the frame on
   // every tab switch and viewport change; the port reads whatever is there when a tool is called.
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
-  const browserPort = useMemo(() => createBrowserPort(() => previewFrameRef.current), []);
+  /**
+   * Who may drive the preview tab (PRD 07 §9.3). Reading never consults it; the three mutating
+   * tools do, and refuse while the user holds the tab. Kept in a ref-stable instance so a re-render
+   * cannot mint a second arbiter behind the port's back.
+   */
+  const tabArbiter = useMemo(() => new TabArbiter(), []);
+  // Subscribed, not polled: the strip has to change the instant ownership does, including when the
+  // agent's own action released it.
+  const tabOwnership = useSyncExternalStore(
+    useCallback((onChange: () => void) => tabArbiter.subscribe(onChange), [tabArbiter]),
+    () => tabArbiter.ownership,
+  );
+  const browserPort = useMemo(
+    () => createBrowserPort(() => previewFrameRef.current, tabArbiter),
+    [tabArbiter],
+  );
 
   // The tools receive the same objects the panes render: one build, one preview, one truth.
   const chat = useAgentChat({
@@ -906,6 +922,14 @@ export function App() {
           // on every tab switch and viewport change.
           onFrameReady={(frame) => {
             previewFrameRef.current = frame;
+          }}
+          // PRD 07 §9.3: who holds the preview tab, visible and changeable by the user.
+          ownership={{
+            owner: tabOwnership.owner,
+            grantedFor: tabOwnership.grantedFor,
+            onGrant: () => { tabArbiter.grant("the user handed it over"); },
+            onRelease: () => { tabArbiter.release(); },
+            onUserInput: () => { tabArbiter.interrupt(); },
           }}
           phase={preview.phase}
           // The reload arrow hands back the build id it is showing, so a reload re-publishes

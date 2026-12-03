@@ -32,6 +32,9 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   ensure_netlify_config: "Netlify config",
   publish_preview: "Publish preview",
   browser_snapshot: "Read the page",
+  browser_click: "Click on the page",
+  browser_type: "Type on the page",
+  browser_navigate: "Navigate the preview",
   preview_status: "Preview status",
   project_status: "Project status",
   // connectors runtime

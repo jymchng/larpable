@@ -233,6 +233,18 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the agent can use the preview, and the user keeps control (PRD 07 §9.1 / §9.3)
+
+- **Mutating browser tools**: `browser_click`, `browser_type` and `browser_navigate`, alongside the
+  read-only `browser_snapshot`. Elements are named by CSS selector or by the role and name a
+  snapshot reported; an ambiguous target is refused rather than acted on, and navigation is limited
+  to same-app paths.
+- **Interaction arbitration** (`src/ui/tab-arbiter.ts`): the preview tab starts on the user's side
+  and the agent may only act once they hand it over. The moment the user touches the page the
+  agent's claim is void — including part-way through an action, which is then reported as abandoned
+  rather than as a success. A visible strip in the preview says who holds the tab and why, with one
+  button to hand over or take back.
+
 ### Added — terminal shells in the process manager (PRD 08 §6)
 
 - A shell opened in a terminal tab now appears in the Processes panel and in the Tools badge, beside

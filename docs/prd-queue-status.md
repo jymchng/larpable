@@ -145,3 +145,34 @@ tab's row), 88 across the affected suites. Mutation-checked: not tracking at all
 unmount, each fail 2 tests. Live in Chromium against the real guest: opening a terminal tab made the Processes
 panel show `Shell 1 · shell in /workspace`, source `Terminal`, state `Running` with a live duration, and the Tools
 badge read `1`, with no page errors.
+
+### PRD 07 §9.3 + §9.1 P5 — interaction arbitration, and the mutating browser tools (done)
+
+§9.3 states the requirement and leaves the mechanism open. The reading implemented here is the narrow one that is
+actually enforceable: **an agent may not act while the user is actively interacting, and may not act without having
+been granted the tab.** Reading is not a takeover, which is why `browser_snapshot` could ship earlier with no
+arbitration at all.
+
+- `src/ui/tab-arbiter.ts` — three states, three transitions (`grant`, `release`, `interrupt`). The load-bearing
+  detail is `beginAction()` returning a token that is **re-checked after the action**: a grant at the start does not
+  survive the user touching the page during it, so the reply is "abandoned, may be partly applied" rather than a
+  false success. A monotonic epoch means a token minted under one grant cannot validate under a later one.
+  `release()` is refused while an action is in flight, so a running tool is not robbed of the tab mid-write.
+  Snapshots are frozen and identity-stable, because `useSyncExternalStore` compares by reference and a listener
+  must not be able to mutate arbitration state.
+- `src/ui/browser-port.ts` — `resolveTarget` (by selector, or role + accessible name as a snapshot reports them;
+  **refuses an ambiguous match** rather than clicking the wrong `Delete`, and never throws on a selector a model got
+  wrong), `clickElement`, `typeIntoElement` (native prototype setter, so React's controlled inputs observe it),
+  `navigateFrame` (same-app paths only). Each mutating port method runs under `beginAction` / re-check / `endAction`.
+- `src/agent/tools/browser.ts` — `browser_click`, `browser_type`, `browser_navigate`, offered only when the run has a
+  browser. A §9.3 refusal becomes a `failure` whose text says the tab is the user's, so the model stops rather than
+  retrying blindly.
+- `src/ui/preview-pane.tsx` — `OwnershipStrip`, always visible: "You have this tab…" or "The agent is using this tab:
+  <why>. Typing on the page takes it back." A press anywhere in the pane interrupts, **except on the strip itself**
+  (found live: interrupting first made "Take back" re-grant instead of release).
+
+Verified: 17 arbiter tests, 17 port/action tests, 7 ownership-strip tests, 25 tool tests; 95 across the five affected
+suites. Mutation-checked on five paths — ignoring arbitration, acting on an ambiguous target, dropping the
+post-action token re-check, ignoring the epoch, and allowing release mid-action — each fails a test. Live in
+Chromium: the strip renders, "Let the agent use it" takes ownership to `agent`, "Take back" returns it to `user`,
+no page errors.

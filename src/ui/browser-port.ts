@@ -24,7 +24,13 @@
  * of breaking the turn.
  */
 
-import type { BrowserPort, BrowserSnapshot } from "@/agent/tools/types";
+import type {
+  BrowserActionTarget,
+  BrowserActionResult,
+  BrowserPort,
+  BrowserSnapshot,
+} from "@/agent/tools/types";
+import { INTERRUPTED_REFUSAL, type TabArbiter } from "@/ui/tab-arbiter";
 
 /** How many outline lines a snapshot may carry. Beyond this the model is reading a sitemap. */
 export const OUTLINE_MAX_LINES = 60;
@@ -224,6 +230,204 @@ export function snapshotFrame(
 }
 
 /**
+ * How a mutating action names the element it acts on (PRD 07 §9.1 click/type).
+ *
+ * A model cannot hand over a DOM node, so it names one the way the snapshot described it: by role
+ * and/or accessible name, or by a CSS selector when it knows the markup. Kept as data rather than a
+ * selector string so the *resolution* can be bounded and explained — "no button named Save" is a
+ * usable answer, whereas `querySelectorAll` returning nothing is not.
+ */
+export interface ActionTarget {
+  /** A CSS selector, tried first because it is the most precise thing a model can say. */
+  selector?: string;
+  /** A role word, as `controlRole` reports it: `button`, `link`, `text input`. */
+  role?: string;
+  /** The accessible name, matched case-insensitively against `controlName`. */
+  name?: string;
+}
+
+/** How many candidates an ambiguous target may match before it is refused as ambiguous. */
+export const AMBIGUOUS_LIMIT = 2;
+
+export interface TargetResolution {
+  /** The element, when exactly one matched. */
+  element: Element | null;
+  /** How many candidates matched; more than one means the caller should be more specific. */
+  matched: number;
+  /** A human sentence explaining the outcome, always set. */
+  detail: string;
+}
+
+/**
+ * Resolve an `ActionTarget` to one element, or explain why not.
+ *
+ * Bounded and total: it never throws on a bad selector (a model writes those), and it refuses an
+ * ambiguous target rather than acting on the first match — clicking the wrong `Delete` is a far
+ * worse outcome than being told to be more specific.
+ */
+export function resolveTarget(document: Document, target: ActionTarget): TargetResolution {
+  const candidates = (): Element[] => {
+    if (target.selector !== undefined && target.selector.trim() !== "") {
+      let found: Element[];
+      try {
+        found = Array.from(document.querySelectorAll(target.selector));
+      } catch {
+        // An invalid selector is a model error, not a crash. Reported like any other miss.
+        found = [];
+      }
+      if (found.length === 0) {
+        return [];
+      }
+      return found;
+    }
+    const all = Array.from(document.querySelectorAll(CONTROL_SELECTOR));
+    const byRole =
+      target.role === undefined
+        ? all
+        : all.filter((element) => controlRole(element).toLowerCase() === target.role?.toLowerCase());
+    if (target.name === undefined) return byRole;
+    const wanted = target.name.trim().toLowerCase();
+    return byRole.filter((element) => controlName(element).toLowerCase().includes(wanted));
+  };
+
+  const found = candidates();
+  if (found.length === 0) {
+    return { element: null, matched: 0, detail: "Nothing on the page matched that target." };
+  }
+  if (found.length >= AMBIGUOUS_LIMIT) {
+    const names = found.slice(0, 4).map((element) => `${controlRole(element)} "${controlName(element)}"`);
+    return {
+      element: null,
+      matched: found.length,
+      detail: `That target matched ${String(found.length)} elements (${names.join(", ")}), so nothing was touched. Use a selector to name one.`,
+    };
+  }
+  const first = found[0] ?? null;
+  if (first === null) {
+    return { element: null, matched: 0, detail: "Nothing on the page matched that target." };
+  }
+  return {
+    element: first,
+    matched: 1,
+    detail: `${controlRole(first)} "${controlName(first)}"`,
+  };
+}
+
+/**
+ * Click an element the way a person does enough for a page to react.
+ *
+ * `HTMLElement.click()` dispatches the full trusted-ish sequence the DOM defines for a programmatic
+ * click, and it is what every test tool uses. Calling it rather than dispatching a bare `MouseEvent`
+ * is deliberate: a React `onClick` and a plain `addEventListener("click")` both receive it, whereas a
+ * hand-built event with missing `bubbles` reaches only one.
+ */
+export function clickElement(element: Element): void {
+  // `ownerDocument.defaultView` is null for a document that was never attached to a window
+  // (`DOMParser`, an inert template). Guarding on it rather than asserting is what lets this
+  // function work on both a live frame and a parsed one.
+  const view = element.ownerDocument.defaultView;
+  const HTMLElementCtor = view?.HTMLElement;
+  if (HTMLElementCtor !== undefined && element instanceof HTMLElementCtor) {
+    element.click();
+    return;
+  }
+  element.dispatchEvent(new Event("click", { bubbles: true }));
+}
+
+/**
+ * Type into a field the way a person does, as far as a DOM can be driven.
+ *
+ * A real keystroke cannot be synthesised: `dispatchEvent` produces an event with `isTrusted: false`,
+ * which is what the platform's own input machinery would set, and no trusted event can be minted
+ * from script. So the value is set the way React's controlled inputs observe it — through the
+ * prototype's native setter, which is what makes React's synthetic `input` handler fire — and then
+ * the events a listener would expect are dispatched. That is a faithful *enough* simulation for the
+ * page's own handlers, and it is the reason the result reports what it did rather than claiming a
+ * keystroke happened.
+ */
+export function typeIntoElement(element: Element, text: string): { ok: boolean; detail: string } {
+  const view = element.ownerDocument.defaultView;
+  const InputCtor = view?.HTMLInputElement;
+  const TextareaCtor = view?.HTMLTextAreaElement;
+
+  const isInput = InputCtor !== undefined && element instanceof InputCtor;
+  const isTextarea = TextareaCtor !== undefined && element instanceof TextareaCtor;
+
+  if (isInput || isTextarea) {
+    const field = element as HTMLInputElement | HTMLTextAreaElement;
+    const prototype = isTextarea ? TextareaCtor!.prototype : InputCtor!.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+    if (setter === undefined) return { ok: false, detail: "That field has no writable value." };
+    // The prototype's own setter, not `field.value = text`: React installs a value tracker on the
+    // element instance, and writing through the instance is exactly what it does not observe.
+    setter.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.focus();
+    return {
+      ok: true,
+      detail: `typed ${String(text.length)} characters into ${controlRole(field)} "${controlName(field)}"`,
+    };
+  }
+
+  // A detached document has no `HTMLInputElement` constructor to check against, so a plain
+  // `contenteditable` region is recognised by its attribute rather than by its interface.
+  if (element.getAttribute("contenteditable") !== null && element.getAttribute("contenteditable") !== "false") {
+    element.textContent = text;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    return { ok: true, detail: `set the text of the editable region "${controlName(element)}"` };
+  }
+
+  return {
+    ok: false,
+    detail: `"${controlName(element)}" is a ${controlRole(element)} and does not accept text.`,
+  };
+}
+
+/**
+ * Navigate the frame to a same-origin path on the running app.
+ *
+ * Only the path is accepted, never another origin: PRD 07 §4 refuses external browsing because a
+ * frame that leaves the workspace is no longer testing the user's app, and an agent that could
+ * navigate anywhere could make the preview show a page the user did not ask for.
+ */
+export function navigateFrame(frame: HTMLIFrameElement, path: string): { ok: boolean; detail: string } {
+  if (!path.startsWith("/")) {
+    return { ok: false, detail: "Only a path beginning with / can be navigated to, because the preview only shows this app." };
+  }
+  const view = frame.contentWindow;
+  if (view === null) return { ok: false, detail: "The preview frame has no window." };
+  try {
+    view.location.assign(path);
+    return { ok: true, detail: `navigated to ${path}` };
+  } catch {
+    // A cross-origin frame, or a document that refuses navigation.
+    return { ok: false, detail: "The preview could not be navigated (its document is not readable from here)." };
+  }
+}
+
+/** Resolve a target, then apply one action to the element it names. */
+function resolveAnd(
+  document: Document,
+  target: BrowserActionTarget,
+  act: (element: Element) => { ok: boolean; detail: string } | void,
+): { ok: boolean; detail: string } {
+  const resolved = resolveTarget(document, target);
+  if (resolved.element === null) return { ok: false, detail: resolved.detail };
+  const outcome = act(resolved.element);
+  return outcome ?? { ok: true, detail: resolved.detail };
+}
+
+/** The frame's current URL, or a marker string when it cannot be read. Never throws. */
+function readFrameUrl(frame: HTMLIFrameElement): string {
+  try {
+    return frame.contentWindow?.location.href ?? "(unreadable)";
+  } catch {
+    return "(unreadable)";
+  }
+}
+
+/**
  * The port the agent's `browser_snapshot` calls.
  *
  * `getFrame` is a callback rather than a frame so the adapter always reads the frame that is on
@@ -231,8 +435,112 @@ export function snapshotFrame(
  * two tool calls, and a snapshot must describe the page they are looking at, not the one that was
  * showing when the session started.
  */
-export function createBrowserPort(getFrame: () => HTMLIFrameElement | null): BrowserPort {
+export function createBrowserPort(
+  getFrame: () => HTMLIFrameElement | null,
+  /**
+   * Who may drive the tab (PRD 07 §9.3). Optional so the read-only port still works without one —
+   * and `snapshot` never consults it, because reading is not a takeover.
+   */
+  arbiter?: TabArbiter | null,
+): BrowserPort {
+  /**
+   * Run one mutating action under §9.3 arbitration.
+   *
+   * The order is the whole point: **check ownership, then act, then re-check**. A grant at the start
+   * does not survive the user touching the page during the action, so the re-check is what turns
+   * "the user grabbed the tab" into an honest reply instead of a silent half-applied interaction.
+   * Ownership is also re-released here when the action was the only one in flight, so the tab goes
+   * back to the user without a second tool call.
+   */
+  const act = (
+    perform: (document: Document) => { ok: boolean; detail: string },
+    options: { signal?: AbortSignal | undefined } | undefined,
+  ): Promise<BrowserActionResult> => {
+    if (options?.signal?.aborted === true) {
+      return Promise.resolve({ ok: false, detail: "The turn was cancelled before the page was touched." });
+    }
+    if (arbiter != null) {
+      const started = arbiter.beginAction();
+      if ("refusal" in started) {
+        return Promise.resolve({
+          ok: false,
+          detail: "Nothing was done: the tab is the user's.",
+          refusal: { code: started.refusal.code, message: started.refusal.message },
+        });
+      }
+      try {
+        const frame = getFrame();
+        const document = frame?.contentDocument ?? null;
+        if (document === null) {
+          return Promise.resolve({ ok: false, detail: "No page is open in the preview, so there was nothing to act on." });
+        }
+        const outcome = perform(document);
+        if (!started.token.valid) {
+          // The user took the tab back during the action: say so rather than report a success.
+          return Promise.resolve({
+            ok: false,
+            detail: outcome.detail,
+            refusal: { code: INTERRUPTED_REFUSAL.code, message: INTERRUPTED_REFUSAL.message },
+          });
+        }
+        return Promise.resolve({
+          ok: outcome.ok,
+          detail: outcome.detail,
+          ...(frame === null ? {} : { url: readFrameUrl(frame) }),
+        });
+      } finally {
+        arbiter.endAction();
+        // Give it back when nothing else is running, so the user is not left holding a lease the
+        // agent forgot about. `release` itself refuses while an action is in flight.
+        arbiter.release();
+      }
+    }
+    const frame = getFrame();
+    const document = frame?.contentDocument ?? null;
+    if (document === null) {
+      return Promise.resolve({ ok: false, detail: "No page is open in the preview, so there was nothing to act on." });
+    }
+    const outcome = perform(document);
+    return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
+  };
+
   return {
+    click: (target, options) => act((document) => resolveAnd(document, target, clickElement), options),
+    type: (target, text, options) =>
+      act((document) => resolveAnd(document, target, (element) => typeIntoElement(element, text)), options),
+    navigate: (path, options) => {
+      if (options?.signal?.aborted === true) {
+        return Promise.resolve({ ok: false, detail: "The turn was cancelled before the page was touched." });
+      }
+      const frame = getFrame();
+      if (frame === null) return Promise.resolve({ ok: false, detail: "No page is open in the preview." });
+      if (arbiter != null) {
+        const started = arbiter.beginAction();
+        if ("refusal" in started) {
+          return Promise.resolve({
+            ok: false,
+            detail: "Nothing was done: the tab is the user's.",
+            refusal: { code: started.refusal.code, message: started.refusal.message },
+          });
+        }
+        try {
+          const outcome = navigateFrame(frame, path);
+          if (!started.token.valid) {
+            return Promise.resolve({
+              ok: false,
+              detail: outcome.detail,
+              refusal: { code: INTERRUPTED_REFUSAL.code, message: INTERRUPTED_REFUSAL.message },
+            });
+          }
+          return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
+        } finally {
+          arbiter.endAction();
+          arbiter.release();
+        }
+      }
+      const outcome = navigateFrame(frame, path);
+      return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
+    },
     snapshot: (options) => {
       // A cancelled turn must not wait on a frame, and reading is synchronous — so between the
       // cancel and the read there is nothing to wait for, only a decision not to read.
