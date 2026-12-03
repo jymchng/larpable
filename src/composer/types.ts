@@ -75,6 +75,14 @@ export interface ComposerSubmission {
   mode: ComposerMode;
   /** Local file bytes for `local-file` attachments. */
   localFiles?: LocalFileStore;
+  /**
+   * What the preview showed when this submission was made (PRD 07 §9.3).
+   *
+   * Carried on the submission rather than looked up during resolution: the user attached *that*
+   * page, so a navigation or a closed pane before the turn starts must not change the answer.
+   * `describePageContext` produces it.
+   */
+  pageContext?: string;
 }
 
 export type QueuedStatus = "queued" | "running" | "completed" | "failed" | "cancelled";

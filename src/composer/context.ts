@@ -21,6 +21,7 @@ import {
   type ResolvedContextItem,
   type ResolvedSubmission,
 } from "@/composer/types";
+import { isBrowserMention } from "@/composer/browser-context";
 import { extractMentions } from "@/composer/mentions";
 import { DEFAULT_IGNORED, type WorkspaceEntry, type WorkspaceService } from "@/workspace/types";
 
@@ -95,6 +96,18 @@ export function collectContextItems(submission: ComposerSubmission): ComposerAtt
     out.push(attachment);
   }
   for (const mention of extractMentions(submission.text)) {
+    // `@browser` is the preview, not a file called "browser". Handled before the path logic, which
+    // would otherwise stat() that name and report "does not exist in the workspace any more".
+    if (isBrowserMention(mention) && !mention.includes("/")) {
+      out.push({
+        id: "browser:page",
+        kind: "browser-page",
+        name: "the preview",
+        source: "browser",
+        pageContext: submission.pageContext ?? "",
+      });
+      continue;
+    }
     const directory = mention.endsWith("/");
     const path = mention.replace(/\/+$/, "");
     if (path.length === 0 || paths.has(path)) continue;
@@ -287,11 +300,14 @@ export async function resolveSubmission(
       // sent, because the preview can navigate or close before the turn actually starts.
       const text = attachment.pageContext ?? "";
       if (text.trim() === "") {
+        // Reachable simply by typing `@browser` with no preview open. The honest answer names the
+        // cause and the fix, rather than claiming a workspace file is missing.
         limited = true;
         const item: ResolvedContextItem = {
           attachment,
           status: "missing",
-          detail: `${label} was not sent: there was nothing on the preview to describe when the message was sent.`,
+          detail:
+            "The preview page was not sent: no page was open in the preview when the message was sent. Open one, then mention @browser again.",
         };
         sections.push({ item, block: tagFor(item, item.detail) });
         continue;
