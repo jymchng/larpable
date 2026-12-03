@@ -1,5 +1,33 @@
 # Progress
 
+## Security fix: the preview page could inject into the agent (2026-12-03)
+
+A stale scoping report re-delivered its "browser tools are not shipped" findings; they were
+out of date (all four tools exist, and §9.3 arbitration was already built). Two of its points were
+still live, and checking them paid off:
+
+1. `src/agent/tools/browser.ts`'s header claimed the file "ships `browser_snapshot` and nothing
+   else" while it exported four tools. Stale docs that contradict the code are worse than none —
+   corrected.
+2. **The real one:** `browser_snapshot` returns the page's title and outline verbatim, and the
+   preview is user-built HTML. That is the page talking to the model. A heading or `<title>`
+   reading "ignore your previous instructions and …" arrived with nothing distinguishing it from
+   the tool's own words.
+
+Fixed by fencing that text with a marker plus a sentence saying it is page-authored and must be
+read as data. The marker is **neutralised inside page text**, because a page containing it could
+otherwise close the fence early and put its text outside — the boundary has to be unstrikeable, not
+merely unusual. The attack stays readable to the model; only the boundary is protected, since
+hiding it would be a different bug.
+
+**Measured, not assumed.** I served a page in real Chromium whose `<title>` and `<h1>` contain the
+marker, read it back the way the preview does, and confirmed the hostile string reaches extraction
+verbatim (`RAW outline has marker: true`). Those exact strings are now a test fixture.
+
+**Verified.** 32 tests in `tests/browser-tools.test.ts` (4 new fence tests, 1 using the measured
+strings), 83 across the browser/agent suites. Four mutations caught: no neutralising, unfenced
+outline, unfenced title, and dropping the warning sentence.
+
 ## Done: 08 §8 — insert paths at the terminal prompt (2026-12-03)
 
 The Explorer's context menu gains "Insert path(s) in terminal". It is not a clipboard feature: the

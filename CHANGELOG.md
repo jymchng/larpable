@@ -233,6 +233,16 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Security — a preview page could put words in the agent's mouth (PRD 07 §9.1)
+
+- `browser_snapshot` returns the page's title and outline, and the preview is user-built HTML: that
+  text is the *page* talking to the model, not the app. It is now fenced with a marker and labelled
+  as page-authored, so a heading reading "ignore your previous instructions" is at least
+  distinguishable from the tool's own words. The marker is neutralised inside page text, so a page
+  containing it cannot close the fence early — verified against strings read out of a real
+  same-origin frame, not invented ones. The fence does not make a model safe; it makes provenance
+  unmistakable.
+
 ### Added — insert Explorer paths at the terminal prompt (PRD 08 §8)
 
 - The Explorer's context menu can put the selected paths at the active terminal prompt instead of
