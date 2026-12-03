@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createLocalUrlLinkProvider,
+  createWorkspacePathLinkProvider,
   localUrlTarget,
   type LinkTerminalLike,
 } from "../src/ui/terminal-links";
@@ -107,5 +108,65 @@ describe("localUrlTarget", () => {
     expect(localUrlTarget("https://example.com:3000/")).toBeNull();
     expect(localUrlTarget("ftp://localhost:21/")).toBeNull();
     expect(localUrlTarget("not a url")).toBeNull();
+  });
+});
+
+describe("createWorkspacePathLinkProvider (PRD 08 §8)", () => {
+  /** The same helpers as above, wired to the path provider. */
+  function pathsFor(terminal: LinkTerminalLike, line: number, directories = new Set(["src", "docs"]), onOpen = vi.fn()) {
+    let result: ILink[] | undefined | "not called" = "not called";
+    createWorkspacePathLinkProvider(terminal, onOpen, directories).provideLinks(line, (links) => {
+      result = links;
+    });
+    return { links: result as ILink[] | undefined | "not called", onOpen };
+  }
+
+  it("links a path with a 1-based inclusive range on the requested row", () => {
+    const terminal = fakeTerminal(["wrote ./src/App.tsx"]);
+    const { links } = pathsFor(terminal, 1);
+    expect(links).toHaveLength(1);
+    const [link] = links as ILink[];
+    expect(link?.text).toBe("src/App.tsx");
+    // "wrote " is 6 characters, so the token starts at cell 7.
+    expect(link?.range.start).toEqual({ x: 7, y: 1 });
+    expect(link?.decorations).toEqual({ underline: true, pointerCursor: true });
+  });
+
+  it("opens the workspace-relative path, not the token as printed", () => {
+    // The Explorer needs a workspace path; `/workspace/docs/x.md` and `./docs/x.md` must both
+    // arrive as `docs/x.md`.
+    const terminal = fakeTerminal(["wrote /workspace/docs/x.md and ./docs/y.md"]);
+    const { links, onOpen } = pathsFor(terminal, 1);
+    expect((links as ILink[]).length).toBe(2);
+    (links as ILink[])[0]!.activate({} as never, {} as never);
+    (links as ILink[])[1]!.activate({} as never, {} as never);
+    expect(onOpen.mock.calls.map((call) => call[0])).toEqual(["docs/x.md", "docs/y.md"]);
+  });
+
+  it("offers no links when there is nothing reliably identifiable", () => {
+    // Plain prose, a URL and a host path must all stay plain text.
+    const terminal = fakeTerminal(["see and/or http://localhost:3000/src/x.ts and /etc/passwd"]);
+    expect(pathsFor(terminal, 1).links).toBeUndefined();
+  });
+
+  it("only answers for the row a wrapped link touches", () => {
+    // A path split across two rows is one link, reported on both rows it covers.
+    const terminal = fakeTerminal(["./src/components/Header.t", "sx"], 24, [1]);
+    expect(pathsFor(terminal, 1).links).toBeDefined();
+    expect(pathsFor(terminal, 2).links).toBeDefined();
+  });
+
+  it("does not report a link on a row it only passes through", () => {
+    // Three wrapped rows: the path begins on row 2, so asking for row 1 must answer nothing. Without
+    // the row filter the first row would claim a link whose range points at cells it does not own,
+    // and clicking row 1 would open a file named from row 2's text.
+    const terminal = fakeTerminal(["prefix", "  ./src/App.tsx", "suffix"], 24, [1, 2]);
+    const { links } = pathsFor(terminal, 1);
+    expect(links).toBeUndefined();
+  });
+
+  it("reports nothing for a row past the buffer", () => {
+    const terminal = fakeTerminal(["x"]);
+    expect(pathsFor(terminal, 9).links).toBeUndefined();
   });
 });

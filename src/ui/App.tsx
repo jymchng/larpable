@@ -875,6 +875,7 @@ export function App() {
               setSurface("workspace");
               workspaceIntents.dispatch({ type: "revealDirectory", path: cwd });
             }}
+
           />
         </div>
       }
@@ -912,6 +913,13 @@ export function App() {
             updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
             setSurface("workspace");
             workspaceIntents.dispatch({ type: "revealDirectory", path: cwd });
+          }}
+          // PRD 08 §8: a path printed by a command opens in the editor. The path is already
+          // workspace-relative and safe — `terminal-paths.ts` refuses host paths and any climb out
+          // of the workspace before this is called.
+          onOpenPath={(path) => {
+            setSurface("workspace");
+            workspaceIntents.dispatch({ type: "openFile", path });
           }}
         />
       }

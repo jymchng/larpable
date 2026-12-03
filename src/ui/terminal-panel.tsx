@@ -85,7 +85,7 @@ import {
   type ClipboardPort,
   type ClipboardResult,
 } from "@/ui/terminal-clipboard";
-import { createLocalUrlLinkProvider, type LocalUrlTarget } from "@/ui/terminal-links";
+import { createLocalUrlLinkProvider, createWorkspacePathLinkProvider, type LocalUrlTarget } from "@/ui/terminal-links";
 import { TranscriptBuffer } from "@/ui/terminal-transcript";
 import type { Connection, TerminalStatus } from "@/ui/terminal-connection";
 import { TOUCH_TARGET_ICON } from "@/ui/touch";
@@ -121,6 +121,15 @@ export interface TerminalPanelProps {
    * send the user somewhere the shell is not.
    */
   onOpenCwd?: (cwd: string) => void;
+  /**
+   * Opens a workspace path printed in the output (PRD 08 §8).
+   *
+   * Given a workspace-relative path that `terminal-paths.ts` already decided is safe and
+   * identifiable, so the button cannot be given a host path or one that climbs out of the
+   * workspace. Absent means printed paths stay plain text — the safe default, since the pane has no
+   * way to know what the caller can open.
+   */
+  onOpenPath?: (path: string) => void;
   /**
    * The process registry, so a shell opened here appears in the process manager (PRD 08 §6).
    *
@@ -233,6 +242,7 @@ export function TerminalPanel({
   onConnectionChange,
   onOpenLocalUrl,
   onOpenCwd,
+  onOpenPath,
   processes,
 }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<ShellTab[]>([]);
@@ -278,6 +288,8 @@ export function TerminalPanel({
   // Read through a ref so a new callback identity never re-runs a tab's effect (and its pty).
   const openLocalUrlRef = useRef(onOpenLocalUrl);
   openLocalUrlRef.current = onOpenLocalUrl;
+  const openPathRef = useRef(onOpenPath);
+  openPathRef.current = onOpenPath;
 
   const applyModifiers = useCallback((next: ModifierState) => {
     modifiersRef.current = next;
@@ -1001,6 +1013,7 @@ export function TerminalPanel({
             unavailableReason={unavailableReason ?? null}
             modifiersRef={modifiersRef}
             openLocalUrlRef={openLocalUrlRef}
+            openPathRef={openPathRef}
             fontSize={fontSize}
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
@@ -1041,6 +1054,8 @@ interface ShellTabProps {
   modifiersRef: { current: ModifierState };
   /** The panel's `onOpenLocalUrl`, latest value; undefined means printed URLs stay plain text. */
   openLocalUrlRef: { current: ((target: LocalUrlTarget) => void) | undefined };
+  /** The panel's `onOpenPath`, latest value; undefined means printed paths stay plain text. */
+  openPathRef: { current: ((path: string) => void) | undefined };
   /**
    * The text size at mount. Only read here: changes arrive through `setFontSize` on the handle,
    * so this changing identity must *not* re-run the effect — that would close and re-open the pty
@@ -1080,6 +1095,7 @@ function ShellTab({
   unavailableReason,
   modifiersRef,
   openLocalUrlRef,
+  openPathRef,
   fontSize,
   onConsumeModifiers,
   onStatus,
@@ -1194,10 +1210,25 @@ function ShellTab({
         const localUrls = createLocalUrlLinkProvider(terminal, (target) =>
           openLocalUrlRef.current?.(target),
         );
-        links = terminal.registerLinkProvider({
+        // Paths are a second provider rather than a second matcher inside the first: xterm asks
+        // each provider independently, and a line can hold both a URL and a file name.
+        const workspacePaths = createWorkspacePathLinkProvider(terminal, (path) =>
+          openPathRef.current?.(path),
+        );
+        const urlLinks = terminal.registerLinkProvider({
           provideLinks: (y, callback) =>
             openLocalUrlRef.current ? localUrls.provideLinks(y, callback) : callback(undefined),
         });
+        const pathLinks = terminal.registerLinkProvider({
+          provideLinks: (y, callback) =>
+            openPathRef.current ? workspacePaths.provideLinks(y, callback) : callback(undefined),
+        });
+        links = {
+          dispose: () => {
+            urlLinks.dispose();
+            pathLinks.dispose();
+          },
+        };
 
         session = await openShell({ cwd, cols: terminal.cols, rows: terminal.rows });
         if (disposed) {
