@@ -193,19 +193,26 @@ export async function openSystemStatus(page: Page): Promise<boolean> {
   return true;
 }
 
+/** The sidebar's Workspace row, wherever it is on screen (the desktop column or the sheet). */
+export const WORKSPACE_NAV = "[data-testid=sidebar-nav-workspace]:visible";
+/** The toggles that open the sidebar sheet below `lg` (the shell's, or the workspace's). */
+export const SIDEBAR_SHEET_TOGGLE =
+  "[data-testid=shell-sidebar-toggle]:visible, [data-testid=workspace-menu-toggle]:visible";
+
 /**
- * Return to the workspace after a detour to System Status: the switcher tab on a phone,
- * the sidebar item on a laptop. Silent best-effort — the caller's next steps re-wait on
- * whatever they need, so a missed return is a slow script, not a broken one.
+ * Return to the workspace after a detour to System Status: the sidebar's Workspace row — the
+ * desktop column on a laptop, the sidebar sheet (opened first) on a phone. Silent best-effort:
+ * the caller's next steps re-wait on whatever they need, so a missed return is a slow script,
+ * not a broken one.
  */
 export async function backToWorkspace(page: Page): Promise<void> {
-  const tab = page.locator("[data-testid=surface-tab-workspace]");
-  if ((await tab.count()) === 1) {
-    await tab.click().catch(() => undefined);
-    return;
+  const nav = page.locator(WORKSPACE_NAV);
+  if ((await nav.count()) === 0) {
+    const toggle = page.locator(SIDEBAR_SHEET_TOGGLE);
+    if ((await toggle.count()) === 0) return;
+    await toggle.first().click().catch(() => undefined);
   }
-  const nav = page.locator("[data-testid=sidebar-nav-workspace]");
-  if ((await nav.count()) === 1) await nav.click().catch(() => undefined);
+  await nav.first().click().catch(() => undefined);
 }
 
 async function readObservation(page: Page): Promise<BootObservation> {

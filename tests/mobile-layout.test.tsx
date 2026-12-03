@@ -65,6 +65,7 @@ function dashboard(overrides: { stage?: "agent" | "preview"; preview?: boolean; 
       version="9.9.9"
       support={supported}
       environment={INITIAL_ENVIRONMENT}
+      onOpenSidebar={() => undefined}
       chat={
         <ChatPanel
           state={initialChat()}
@@ -232,14 +233,14 @@ describe("the stylesheet that does the hiding", () => {
     for (const edge of ["top", "bottom", "left", "right"]) {
       expect(globals).toContain(`--safe-${edge}: env(safe-area-inset-${edge}, 0px);`);
     }
-    // The shell actually spends them at the three edges that matter: the workspace header
-    // keeps the notch clear at the top, the app's surface switcher spends the notch on its
-    // own strip, and the bottom navigation spends the home indicator's inset inside itself
-    // (so a bar row never sits under it).
+    // The shell actually spends them at the edges that matter: the workspace header keeps
+    // the notch clear at the top, the app shell's header spends the notch inside itself, and
+    // the bottom navigation spends the home indicator's inset inside itself (so a bar row
+    // never sits under it).
     const shell = readFileSync(resolve(root, "src/ui/dashboard.tsx"), "utf8");
     expect(shell).toContain("pt-[max(0.35rem,var(--safe-top))]");
-    const switcher = readFileSync(resolve(root, "src/ui/app-shell.tsx"), "utf8");
-    expect(switcher).toContain("pt-[max(0.35rem,var(--safe-top))]");
+    const appShell = readFileSync(resolve(root, "src/ui/app-shell.tsx"), "utf8");
+    expect(appShell).toContain("pt-[var(--safe-top)]");
     const nav = readFileSync(resolve(root, "src/ui/workspace-nav.tsx"), "utf8");
     expect(nav).toContain("pb-[max(0.75rem,var(--safe-bottom))]");
   });

@@ -27,11 +27,11 @@ import {
   ensureBooted,
   machineStateFromFooter,
   readStatusText,
+  WORKSPACE_NAV,
 } from "../scripts/lib/boot";
 
 const STATUS_PAGE = "[data-testid=system-status-page]";
 const STATUS_CHIP = "[data-testid=workspace-status]";
-const WORKSPACE_TAB = "[data-testid=surface-tab-workspace]";
 
 describe("machineStateFromFooter", () => {
   it("reads every status the footer can print", () => {
@@ -151,13 +151,15 @@ function fakePage(options: {
           },
         };
       }
-      if (selector === WORKSPACE_TAB) {
-        return {
+      if (selector === WORKSPACE_NAV) {
+        const nav = {
           count: async () => 1,
+          first: () => nav,
           click: async () => {
             clicks.push("back");
           },
         };
+        return nav;
       }
       if (selector === BOOT_BUTTON) {
         return {

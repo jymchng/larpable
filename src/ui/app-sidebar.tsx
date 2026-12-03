@@ -1,33 +1,45 @@
 /**
- * The application sidebar (UI PRD §3.1, IA remediation §Navigation).
+ * The application sidebar — the one navigation component (UI PRD §3.1, IA remediation
+ * §Navigation).
  *
- * The shell's navigation: the wordmark, the new-project action, the surfaces (Home,
- * Projects, Templates, Workspace, Settings) and the recent projects, plus the theme toggle
- * and the help link at the foot. Its contracted behaviours are the PRD's own list, each
- * with where it lives:
+ * There used to be three: this desktop column, its copy in the phone's "Menu" sheet, and the
+ * workspace's own drawer, each with an overlapping subset of rows. Now there is one
+ * component and one set of segments, rendered in two presentations:
  *
- * - **Expanded and collapsed modes** — collapsed is a 48 px icon rail; the state is a
- *   preference, so it is remembered (`preferences.ts`), and the collapse control sits at
- *   the rail's bottom so the target does not move between modes.
- * - **Tooltips when collapsed** — the existing `Tooltip` component, anchored per control;
- *   the trigger drops its native `title` so a screen reader reads one description, not two.
- * - **Keyboard navigation** — everything here is a real `<button>` in DOM order; no
- *   roving tabindex, no custom focus arithmetic.
- * - **Active navigation is unambiguous** — `aria-current="page"` on the current surface,
- *   with colour as the second channel and never the only one.
+ * - `rail` — the desktop column on every surface (collapsible to a 48 px icon rail; Ctrl+B).
+ * - `sheet` — the same content inside the shell's start-side sheet, below `lg`. Both the
+ *   shell header's toggle and the workspace's floating toggle open that one sheet.
  *
- * The recent-projects section is a *navigation shortcut*, not a second project manager:
- * it is the Projects page's same data (newest first, five here, no CRUD controls), and its
- * footer link hands over to the canonical directory. Opening one from the sidebar does
- * exactly what its card does on Projects: open the project, then show the workspace.
+ * The segments, top to bottom — each destination appears exactly once:
+ *
+ * 1. **Navigate** — Home, Projects (with its `+` New project button), Workspace, Templates,
+ *    Connectors.
+ * 2. **Workspace** — the workspace's own places: Agent, Preview, Files, Terminal, Tools,
+ *    Changes, Build output. Rendered everywhere: from another surface a row opens the
+ *    workspace at that place; on a phone it is the workspace's stage navigation (the
+ *    current stage is `aria-current="location"`); on the desktop, where every pane is on
+ *    screen, it jumps (Files and Changes open the inspector, Build output the bottom panel).
+ * 3. **Project** — the project the workspace is working on (read-only; switching is the
+ *    Projects directory's job).
+ * 4. **App** — Command palette, Settings, Login (inert: there are no accounts). The foot
+ *    holds the theme toggle, help, the collapse control and the version.
+ *
+ * Contracted behaviours: everything is a real `<button>` in DOM order (no roving tabindex);
+ * the current surface carries `aria-current="page"` with colour as the second channel only;
+ * collapsed controls keep their accessible names and gain tooltips; rows are 44 px on a
+ * coarse pointer (and always in the sheet); every row in the sheet dismisses it before it
+ * acts (`onDismiss`), so focus returns to whichever toggle opened it.
  */
 
 import {
   Command,
   ExternalLink,
   FolderKanban,
+  Hammer,
   HelpCircle,
   LayoutDashboard,
+  LayoutTemplate,
+  ListChecks,
   LogIn,
   Moon,
   PanelLeftClose,
@@ -37,76 +49,124 @@ import {
   Settings as SettingsIcon,
   Sparkles,
   Sun,
+  type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { ProjectMetadata } from "@/projects/store";
-import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
 import type { ThemeKind } from "@/ui/preferences";
-import { relativeTime } from "@/ui/project-time";
+import { STAGE_HINT, STAGE_LABEL, type PaneStage } from "@/ui/stage";
 import { SURFACE_HINT, SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
-import { LOGIN_UNAVAILABLE_HINT, PALETTE_SHORTCUT } from "@/ui/workspace-drawer";
+import { STAGE_ICON } from "@/ui/workspace-nav";
 import { cn } from "@/lib/utils";
 
+/** The palette's chord as `use-shortcuts.ts` binds it (Ctrl or Cmd + K). */
+export const PALETTE_SHORTCUT = "Ctrl+K";
+
+/**
+ * Why Login is a disabled control: there are no accounts. Projects, settings and keys all
+ * live in this browser, so the control says so rather than pretending to sign anyone in.
+ */
+export const LOGIN_UNAVAILABLE_HINT = "Accounts are not available yet — your work stays in this browser";
+
+/** A primary destination. "templates" is a view of the landing page (scrolled to the gallery). */
+export type SidebarNavKind = Exclude<SurfaceKind, "settings"> | "templates";
+
 export interface SidebarNavItem {
-  kind: SurfaceKind | "templates";
+  kind: SidebarNavKind;
   label: string;
   hint: string;
 }
 
-/** The sidebar's fixed navigation, exported so tests and the shell agree on the order. */
+/** The Navigate segment, exported so tests and the shell agree on the order. */
 export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
   { kind: "landing", label: SURFACE_LABEL.landing, hint: SURFACE_HINT.landing },
   { kind: "projects", label: SURFACE_LABEL.projects, hint: SURFACE_HINT.projects },
   { kind: "workspace", label: SURFACE_LABEL.workspace, hint: SURFACE_HINT.workspace },
   { kind: "templates", label: "Templates", hint: "Start from a template" },
   { kind: "connectors", label: SURFACE_LABEL.connectors, hint: SURFACE_HINT.connectors },
-  { kind: "settings", label: SURFACE_LABEL.settings, hint: SURFACE_HINT.settings },
 ];
+
+/** A place inside the workspace: a pane stage, or one of the Tools stage's two tools. */
+export type WorkspaceTarget = PaneStage | "changes" | "build";
+
+/** What the Tools stage is showing: its launcher, or the tool the launcher opened. */
+export type WorkspaceToolsView = "menu" | "inspector" | "build";
+
+/** The workspace's navigation state, as the dashboard reports it. */
+export interface WorkspaceNavState {
+  stage: PaneStage;
+  toolsView: WorkspaceToolsView;
+}
+
+interface WorkspaceItem {
+  target: WorkspaceTarget;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+}
+
+/** The Workspace segment, in the bottom bar's order with the secondary tools after it. */
+export const SIDEBAR_WORKSPACE: readonly WorkspaceItem[] = [
+  { target: "agent", label: STAGE_LABEL.agent, hint: STAGE_HINT.agent, icon: STAGE_ICON.agent },
+  { target: "preview", label: STAGE_LABEL.preview, hint: STAGE_HINT.preview, icon: STAGE_ICON.preview },
+  { target: "files", label: STAGE_LABEL.files, hint: STAGE_HINT.files, icon: STAGE_ICON.files },
+  { target: "terminal", label: STAGE_LABEL.terminal, hint: STAGE_HINT.terminal, icon: STAGE_ICON.terminal },
+  { target: "tools", label: STAGE_LABEL.tools, hint: STAGE_HINT.tools, icon: STAGE_ICON.tools },
+  { target: "changes", label: "Changes", hint: "Files the agent created, edited or deleted", icon: ListChecks },
+  { target: "build", label: "Build output", hint: "Status, history and the log of the last build", icon: Hammer },
+];
+
+/** Is `target` the place the workspace is showing right now? One answer per state. */
+export function isCurrentWorkspaceTarget(target: WorkspaceTarget, nav: WorkspaceNavState): boolean {
+  if (target === "changes") return nav.stage === "tools" && nav.toolsView === "inspector";
+  if (target === "build") return nav.stage === "tools" && nav.toolsView === "build";
+  if (target === "tools") return nav.stage === "tools" && nav.toolsView === "menu";
+  return nav.stage === target;
+}
 
 export interface AppSidebarProps {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   surface: SurfaceKind;
   /** Navigating to "templates" means: show the landing page scrolled to the gallery. */
-  onNavigate: (surface: SurfaceKind | "templates") => void;
+  onNavigate: (target: SidebarNavKind) => void;
   onNewProject: () => void;
-  onOpenProject: (id: string) => void;
-  /** Newest first, the caller's sort. Five are shown. */
-  projects: readonly ProjectMetadata[];
-  activeProjectId?: string | null;
+  onOpenSettings: () => void;
+  /** Open the workspace at one of its places (the Workspace segment). */
+  onWorkspaceTarget: (target: WorkspaceTarget) => void;
+  /** The workspace's current stage, for the sheet's `aria-current`. */
+  workspaceNav?: WorkspaceNavState;
+  /** The project the workspace is working on, or null before one is open. */
+  activeProjectName?: string | null;
   projectsUnavailable?: boolean;
   theme: ThemeKind;
   onToggleTheme: () => void;
   version: string;
-  /** The docs URL the help control opens. Real, or the control is not rendered. */
+  /** The docs URL the help control opens. Real, or the control renders disabled. */
   helpUrl?: string | null;
-  /** Injectable clock so the projects' relative times are fixed sentences in tests. */
-  now?: () => number;
-  /** The gallery's create action, for the collapsed rail's quick-create menu. */
-  onOpenTemplates?: () => void;
-  /**
-   * Open the command palette. The workspace header no longer carries a palette button, so
-   * the sidebar lists it beside Settings and Login (with the Ctrl+K hint).
-   */
+  /** Open the command palette (listed with its Ctrl+K hint). */
   onOpenPalette?: () => void;
   /**
+   * Called before any row acts. The sheet passes its close here, so navigating from the
+   * sheet closes it — a sheet that stays open after a tap must be dismissed twice.
+   */
+  onDismiss?: () => void;
+  /**
    * `rail` (default): the desktop column, collapsible. `sheet`: the same content inside the
-   * phone's start-side sheet (`AppShell`'s sidebar toggle) — always expanded, full width,
-   * and without a collapse control, because the sheet's own close button is the way out.
+   * phone's start-side sheet — always expanded, full width, 44 px rows, and without a
+   * collapse control, because the sheet's own close button is the way out.
    */
   presentation?: "rail" | "sheet";
 }
 
-const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
-  landing: <Sparkles aria-hidden="true" />,
-  projects: <FolderKanban aria-hidden="true" />,
-  workspace: <LayoutDashboard aria-hidden="true" />,
-  templates: <Plus aria-hidden="true" />,
-  connectors: <Plug aria-hidden="true" />,
-  settings: <SettingsIcon aria-hidden="true" />,
+const NAV_ICONS: Record<SidebarNavKind, LucideIcon> = {
+  landing: Sparkles,
+  projects: FolderKanban,
+  workspace: LayoutDashboard,
+  templates: LayoutTemplate,
+  connectors: Plug,
 };
 
 export function AppSidebar({
@@ -115,22 +175,31 @@ export function AppSidebar({
   surface,
   onNavigate,
   onNewProject,
-  onOpenProject,
-  projects,
-  activeProjectId = null,
+  onOpenSettings,
+  onWorkspaceTarget,
+  workspaceNav,
+  activeProjectName = null,
   projectsUnavailable = false,
   theme,
   onToggleTheme,
   version,
   helpUrl = null,
-  now = Date.now,
   onOpenPalette,
+  onDismiss,
   presentation = "rail",
 }: AppSidebarProps): ReactNode {
-  const recent = projects.slice(0, 5);
   const inSheet = presentation === "sheet";
   // A sheet is never an icon rail: the preference belongs to the desktop column.
   const collapsed = inSheet ? false : collapsedPreference;
+  const act = (go: () => void) => () => {
+    onDismiss?.();
+    go();
+  };
+  const inWorkspace = surface === "workspace";
+  // Stages are a phone layout's notion: the desktop shows every pane at once, so only the
+  // sheet marks one as where the user is.
+  const showStageCurrent = inSheet && inWorkspace && workspaceNav !== undefined;
+  const row = { collapsed, inSheet };
 
   return (
     <nav
@@ -142,163 +211,115 @@ export function AppSidebar({
       aria-label="Application"
       className={cn(
         "text-sidebar-foreground flex shrink-0 flex-col",
-        inSheet
-          ? "min-h-0 w-full flex-1"
-          : "bg-sidebar border-r transition-[width] duration-200 ease-out",
+        inSheet ? "min-h-0 w-full flex-1" : "bg-sidebar border-r transition-[width] duration-200 ease-out",
         !inSheet && (collapsed ? "w-12" : "w-[13.5rem]"),
       )}
     >
-      {/* Wordmark: the shell's brand. Collapsed, the mark alone. The mark is one
-          accent — solid, no gradient — and the word is set in the display face. */}
-      <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0", inSheet && "hidden")}>
-        <span
-          aria-hidden="true"
-          className="size-4 shrink-0 rounded-md"
-          style={{ background: "var(--primary)" }}
-        />
-        {collapsed ? null : (
-          <span className="d-display text-[15px]" style={{ letterSpacing: "0.01em" }}>
-            Larpable
-          </span>
-        )}
-      </div>
-
-      <div className={cn("px-2 pb-2", collapsed && "flex justify-center px-0")}>
-        {collapsed ? (
-          <span className={TOOLTIP_ANCHOR}>
-            <IconButton
-              testId="sidebar-new-project"
-              label="New project"
-              hint={null}
-              tone="run"
-              onClick={onNewProject}
-            >
-              <Plus aria-hidden="true" />
-            </IconButton>
-            <Tooltip id="sidebar-new-project-tip">New project</Tooltip>
-          </span>
-        ) : (
-          <Button className="w-full" data-testid="sidebar-new-project" onClick={onNewProject}>
-            <Plus aria-hidden="true" />
-            New project
-          </Button>
-        )}
-      </div>
-
-      <ul className={cn("space-y-0.5 px-2", collapsed && "flex flex-col items-center px-0")}>
-        {SIDEBAR_NAV.map((item) => {
-          // "Templates" is a view of the landing page, so only the landing itself is
-          // aria-current for it; the item still highlights when asked for.
-          const isCurrent = item.kind === surface;
-          const button = (
-            <button
-              key={item.kind}
-              type="button"
-              data-testid={`sidebar-nav-${item.kind}`}
-              aria-current={isCurrent ? "page" : undefined}
-              aria-label={collapsed ? item.label : undefined}
-              // Connectors live in the browser, not the guest: they work before the machine boots.
-              disabled={projectsUnavailable && item.kind !== "settings" && item.kind !== "landing" && item.kind !== "connectors"}
-              onClick={() => onNavigate(item.kind)}
-              className={cn(
-                "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
-                collapsed ? "justify-center px-0" : "justify-start",
-                isCurrent
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-              )}
-            >
-              {NAV_ICONS[item.kind]}
-              {collapsed ? null : <span className="truncate">{item.label}</span>}
-            </button>
-          );
-          if (!collapsed) return <li key={item.kind}>{button}</li>;
-          return (
-            <li key={item.kind} className={TOOLTIP_ANCHOR}>
-              {button}
-              <Tooltip id={`sidebar-nav-${item.kind}-tip`}>{item.label}</Tooltip>
-            </li>
-          );
-        })}
-      </ul>
-
-      {/* The app controls the headers used to carry: the command palette (its chord as the
-          hint) and Login, which stays inert — there are no accounts to sign in to. Settings
-          is the nav item above. */}
-      <ul
-        data-testid="sidebar-app-controls"
-        className={cn("mt-1 space-y-0.5 border-t px-2 pt-1", collapsed && "flex flex-col items-center px-0")}
-      >
-        {onOpenPalette !== undefined ? (
-          <SidebarControl
-            testId="sidebar-open-palette"
-            label="Command palette"
-            shortcut={PALETTE_SHORTCUT}
-            icon={<Command aria-hidden="true" />}
-            collapsed={collapsed}
-            onClick={onOpenPalette}
-          />
-        ) : null}
-        <SidebarControl
-          testId="sidebar-login"
-          label="Login"
-          hint={LOGIN_UNAVAILABLE_HINT}
-          icon={<LogIn aria-hidden="true" />}
-          collapsed={collapsed}
-          disabled
-        />
-      </ul>
-
-      {/* Recent projects: the landing's own list, five deep. Collapsed, the section is a
-          single tooltip-less row of dots — the full list is one click away on the landing. */}
-      {collapsed ? null : (
-        <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-2" data-testid="sidebar-recent">
-          <h2 className="text-muted-foreground px-2 pb-1 text-[10px] font-semibold tracking-[0.1em] uppercase">
-            Recent projects
-          </h2>
-          <ul className="space-y-0.5">
-            {recent.map((project) => (
-              <li key={project.id}>
-                <button
-                  type="button"
-                  data-testid={`sidebar-project-${project.id}`}
-                  aria-current={activeProjectId === project.id ? "true" : undefined}
-                  disabled={projectsUnavailable}
-                  onClick={() => onOpenProject(project.id)}
-                  className={cn(
-                    "flex w-full items-baseline justify-between gap-1 rounded-md px-2 py-1 text-left text-[12.5px] outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
-                    activeProjectId === project.id
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-                  )}
-                  title={project.name}
-                >
-                  <span className="truncate">{project.name}</span>
-                  <span className="shrink-0 font-mono text-[10px]">
-                    {relativeTime(project.updatedAt, now())}
-                  </span>
-                </button>
-              </li>
-            ))}
-            {recent.length === 0 ? (
-              <li className="text-muted-foreground px-2 py-1 text-[11.5px]">
-                Nothing yet — create one above.
-              </li>
-            ) : null}
-          </ul>
-          {/* The hand-off, not a second list: the directory owns CRUD, the sidebar points at it. */}
-          <button
-            type="button"
-            data-testid="sidebar-all-projects"
-            onClick={() => onNavigate("projects")}
-            className="text-muted-foreground hover:text-foreground mt-1 inline-flex min-h-7 w-full items-center rounded-md px-2 text-left text-[11.5px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            All projects
-          </button>
+      {/* Wordmark: the shell's brand. Collapsed, the mark alone; the sheet has its own title. */}
+      {inSheet ? null : (
+        <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0")}>
+          <span aria-hidden="true" className="size-4 shrink-0 rounded-md" style={{ background: "var(--primary)" }} />
+          {collapsed ? null : (
+            <span className="d-display text-[15px]" style={{ letterSpacing: "0.01em" }}>
+              Larpable
+            </span>
+          )}
         </div>
       )}
 
-      <div className={cn("mt-auto border-t px-2 py-2", collapsed && "flex flex-col items-center gap-1 px-0")}>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto", !collapsed && "pb-1")}>
+        <SidebarSegment testId="sidebar-segment-navigate" label="Navigate" collapsed={collapsed} first>
+          {SIDEBAR_NAV.map((item) => {
+            const isCurrent = item.kind === surface;
+            // Connectors live in the browser, not the guest: they work before the machine boots.
+            const disabled = projectsUnavailable && item.kind !== "landing" && item.kind !== "connectors";
+            const nav = (
+              <SidebarRow
+                key={item.kind}
+                {...row}
+                testId={`sidebar-nav-${item.kind}`}
+                label={item.label}
+                icon={NAV_ICONS[item.kind]}
+                current={isCurrent ? "page" : undefined}
+                disabled={disabled}
+                onClick={act(() => onNavigate(item.kind))}
+                trailing={
+                  item.kind === "projects" && !collapsed ? (
+                    <NewProjectButton onClick={act(onNewProject)} />
+                  ) : undefined
+                }
+              />
+            );
+            // Collapsed, the `+` cannot share the icon's 48 px row: it gets its own, right
+            // below Projects, so the creation action is still one press away.
+            if (item.kind === "projects" && collapsed) {
+              return [
+                nav,
+                <li key="new-project" className={TOOLTIP_ANCHOR}>
+                  <NewProjectButton onClick={act(onNewProject)} align="start" />
+                </li>,
+              ];
+            }
+            return nav;
+          })}
+        </SidebarSegment>
+
+        <SidebarSegment testId="sidebar-segment-workspace" label="Workspace" collapsed={collapsed}>
+          {SIDEBAR_WORKSPACE.map((item) => (
+            <SidebarRow
+              key={item.target}
+              {...row}
+              testId={`sidebar-workspace-${item.target}`}
+              label={item.label}
+              hint={item.hint}
+              icon={item.icon}
+              current={
+                showStageCurrent && isCurrentWorkspaceTarget(item.target, workspaceNav) ? "location" : undefined
+              }
+              // Inside the workspace its places are always reachable (the bottom bar's are);
+              // from elsewhere they wait for the machine, like the Workspace row itself.
+              disabled={projectsUnavailable && !inWorkspace}
+              onClick={act(() => onWorkspaceTarget(item.target))}
+            />
+          ))}
+        </SidebarSegment>
+
+        {collapsed ? null : (
+          <SidebarSegment testId="sidebar-segment-project" label="Project" collapsed={false}>
+            <li
+              data-testid="sidebar-project"
+              className="truncate px-2 py-1 font-mono text-[12.5px]"
+              title={activeProjectName ?? undefined}
+            >
+              {activeProjectName ?? <span className="text-muted-foreground">No project open</span>}
+            </li>
+          </SidebarSegment>
+        )}
+
+        <SidebarSegment testId="sidebar-segment-app" label="App" collapsed={collapsed}>
+          {onOpenPalette !== undefined ? (
+            <SidebarRow
+              {...row}
+              testId="sidebar-open-palette"
+              label="Command palette"
+              shortcut={PALETTE_SHORTCUT}
+              icon={Command}
+              onClick={act(onOpenPalette)}
+            />
+          ) : null}
+          <SidebarRow
+            {...row}
+            testId="sidebar-nav-settings"
+            label={SURFACE_LABEL.settings}
+            icon={SettingsIcon}
+            current={surface === "settings" ? "page" : undefined}
+            onClick={act(onOpenSettings)}
+          />
+          <SidebarRow {...row} testId="sidebar-login" label="Login" hint={LOGIN_UNAVAILABLE_HINT} icon={LogIn} disabled />
+        </SidebarSegment>
+      </div>
+
+      <div className={cn("border-t px-2 py-2", collapsed && "flex flex-col items-center gap-1 px-0")}>
         <div className={cn("flex items-center gap-1", collapsed ? "flex-col" : "justify-between")}>
           <span className={TOOLTIP_ANCHOR}>
             <IconButton
@@ -310,31 +331,23 @@ export function AppSidebar({
             >
               {theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             </IconButton>
-            <Tooltip id="sidebar-theme-tip">
+            <Tooltip id="sidebar-theme-tip" side="top">
               {theme === "dark" ? "Switch to the light theme" : "Switch to the dark theme"}
             </Tooltip>
           </span>
-          {helpUrl !== null ? (
-            <span className={TOOLTIP_ANCHOR}>
-              <IconButton
-                testId="sidebar-help"
-                label="Help and documentation"
-                hint={null}
-                tone="nav"
-                onClick={() => window.open(helpUrl, "_blank", "noreferrer")}
-              >
-                <HelpCircle aria-hidden="true" />
-              </IconButton>
-              <Tooltip id="sidebar-help-tip">Help and documentation</Tooltip>
-            </span>
-          ) : (
-            <span className={TOOLTIP_ANCHOR}>
-              <IconButton testId="sidebar-help" label="Help and documentation" hint={null} tone="nav" disabled>
-                <HelpCircle aria-hidden="true" />
-              </IconButton>
-              <Tooltip id="sidebar-help-tip">Help and documentation</Tooltip>
-            </span>
-          )}
+          <span className={TOOLTIP_ANCHOR}>
+            <IconButton
+              testId="sidebar-help"
+              label="Help and documentation"
+              hint={null}
+              tone="nav"
+              disabled={helpUrl === null}
+              onClick={helpUrl === null ? undefined : () => window.open(helpUrl, "_blank", "noreferrer")}
+            >
+              <HelpCircle aria-hidden="true" />
+            </IconButton>
+            <Tooltip id="sidebar-help-tip" side="top">Help and documentation</Tooltip>
+          </span>
           {inSheet ? null : (
             <span className={TOOLTIP_ANCHOR}>
               <IconButton
@@ -342,18 +355,19 @@ export function AppSidebar({
                 label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
                 hint="Ctrl+B"
                 tone="nav"
+                aria-keyshortcuts="Control+B Meta+B"
                 onClick={onToggleCollapsed}
               >
                 {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
               </IconButton>
-              <Tooltip id="sidebar-collapse-tip">
+              <Tooltip id="sidebar-collapse-tip" side="top" align={collapsed ? "start" : "end"}>
                 {collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
               </Tooltip>
             </span>
           )}
         </div>
         {collapsed ? null : (
-          <div className="text-muted-foreground flex items-center gap-1 px-2 pt-1.5 font-mono text-[10px]">
+          <div className="text-muted-foreground flex items-center gap-1 px-2 pt-1.5 font-mono text-[10px] max-lg:text-[12px]">
             <span data-testid="sidebar-version">v{version}</span>
             {helpUrl !== null ? (
               <a
@@ -373,31 +387,97 @@ export function AppSidebar({
   );
 }
 
-/** One app-control row: a labelled button expanded, an icon with a tooltip collapsed. */
-function SidebarControl({
+/** The `+` on the Projects row: a compact icon button, named "New project", with a tooltip. */
+function NewProjectButton({ onClick, align = "end" }: { onClick: () => void; align?: "start" | "end" }): ReactNode {
+  return (
+    <span className={TOOLTIP_ANCHOR}>
+      <IconButton
+        testId="sidebar-new-project"
+        label="New project"
+        hint={null}
+        tone="run"
+        onClick={onClick}
+        className="size-7"
+      >
+        <Plus aria-hidden="true" />
+      </IconButton>
+      <Tooltip id="sidebar-new-project-tip" align={align}>
+        New project
+      </Tooltip>
+    </span>
+  );
+}
+
+/** A captioned group of rows. Collapsed, the caption is a hairline: the icons carry it. */
+function SidebarSegment({
+  testId,
+  label,
+  collapsed,
+  first = false,
+  children,
+}: {
+  testId: string;
+  label: string;
+  collapsed: boolean;
+  first?: boolean;
+  children: ReactNode;
+}): ReactNode {
+  const headingId = `${testId}-heading`;
+  return (
+    <section
+      data-testid={testId}
+      aria-labelledby={collapsed ? undefined : headingId}
+      aria-label={collapsed ? label : undefined}
+      className={cn("px-2 pt-1.5", !first && "mt-1 border-t", collapsed && "px-0")}
+    >
+      {collapsed ? null : (
+        <h2
+          id={headingId}
+          className="text-muted-foreground px-2 pb-0.5 text-[10px] font-semibold tracking-[0.1em] uppercase max-lg:text-[12px]"
+        >
+          {label}
+        </h2>
+      )}
+      <ul className={cn("space-y-0.5", collapsed && "flex flex-col items-center")}>{children}</ul>
+    </section>
+  );
+}
+
+/**
+ * One row: a labelled button expanded, an icon with a tooltip collapsed. `trailing` is a
+ * sibling control on the same row (the Projects row's `+`), never nested in the button.
+ */
+function SidebarRow({
   testId,
   label,
   hint,
   shortcut,
-  icon,
+  icon: Icon,
+  current,
   collapsed,
+  inSheet,
   disabled = false,
   onClick,
+  trailing,
 }: {
   testId: string;
   label: string;
   hint?: string;
   shortcut?: string;
-  icon: ReactNode;
+  icon: LucideIcon;
+  current?: "page" | "location";
   collapsed: boolean;
+  inSheet: boolean;
   disabled?: boolean;
   onClick?: () => void;
+  trailing?: ReactNode;
 }): ReactNode {
   const tip = hint ?? (shortcut === undefined ? label : `${label} (${shortcut})`);
   const button = (
     <button
       type="button"
       data-testid={testId}
+      aria-current={current}
       aria-label={collapsed ? label : undefined}
       aria-keyshortcuts={shortcut === undefined ? undefined : "Control+K Meta+K"}
       // Expanded, the hint rides as a native title (the label is visible); collapsed, the
@@ -406,23 +486,34 @@ function SidebarControl({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "flex w-full min-w-0 items-center gap-2 rounded-md px-2 font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        inSheet ? "min-h-11 text-[14px]" : "min-h-9 text-[13px] pointer-coarse:min-h-11",
         collapsed ? "justify-center px-0" : "justify-start",
-        "text-muted-foreground enabled:hover:bg-sidebar-accent/60 enabled:hover:text-sidebar-accent-foreground",
+        current !== undefined
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-muted-foreground enabled:hover:bg-sidebar-accent/60 enabled:hover:text-sidebar-accent-foreground",
       )}
     >
-      {icon}
+      <Icon aria-hidden="true" />
       {collapsed ? null : <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
-      {collapsed || shortcut === undefined ? null : (
-        <kbd className="font-mono text-[10px]">{shortcut}</kbd>
-      )}
+      {collapsed || shortcut === undefined ? null : <kbd className="font-mono text-[10px]">{shortcut}</kbd>}
     </button>
   );
-  if (!collapsed) return <li>{button}</li>;
-  return (
-    <li className={TOOLTIP_ANCHOR}>
-      {button}
-      <Tooltip id={`${testId}-tip`}>{tip}</Tooltip>
-    </li>
-  );
+  if (collapsed) {
+    return (
+      <li className={TOOLTIP_ANCHOR}>
+        {button}
+        <Tooltip id={`${testId}-tip`}>{tip}</Tooltip>
+      </li>
+    );
+  }
+  if (trailing !== undefined) {
+    return (
+      <li className="flex items-center gap-0.5">
+        {button}
+        {trailing}
+      </li>
+    );
+  }
+  return <li>{button}</li>;
 }

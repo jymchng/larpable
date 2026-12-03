@@ -396,10 +396,11 @@ async function openApp(page: Page, orientation: Orientation): Promise<void> {
   // Wait for DOM parsing, then use the explicit app controls below as the real readiness checks.
   await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: SERVER_TIMEOUT_MS });
   // The redesign opens on the landing surface (UI PRD §4); this run tests the workspace's
-  // two-pane layout, so it switches surfaces with the phone's own switcher strip — the
-  // same control a person uses.
-  await page.waitForSelector("[data-testid=surface-tab-workspace]", { timeout: 60_000 });
-  await page.locator("[data-testid=surface-tab-workspace]").click();
+  // two-pane layout, so it switches surfaces through the phone's sidebar sheet — the header's
+  // toggle, then the sidebar's Workspace row: the same controls a person uses.
+  await page.waitForSelector("[data-testid=shell-sidebar-toggle]", { timeout: 60_000 });
+  await page.locator("[data-testid=shell-sidebar-toggle]").click();
+  await page.locator("[data-testid=app-sidebar-sheet] [data-testid=sidebar-nav-workspace]").click();
   await page.waitForSelector("[data-testid=chat-send]", { timeout: 60_000 });
   // Fonts and the first paint of both panes.
   await page.waitForTimeout(600);

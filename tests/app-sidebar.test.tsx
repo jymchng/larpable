@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The application sidebar: the surfaces it names, what navigation does, and the collapsed
- * rail's tooltips. Static markup for the structure, jsdom for the presses.
+ * The one application sidebar: its segments (no duplicated rows), what navigation does, the
+ * sheet presentation and the collapsed rail's tooltips. Static markup for the structure,
+ * jsdom for the presses.
  */
 
 import { act } from "react";
@@ -9,8 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AppSidebar, SIDEBAR_NAV } from "../src/ui/app-sidebar";
-import type { ProjectMetadata } from "../src/projects/store";
+import { AppSidebar, SIDEBAR_NAV, SIDEBAR_WORKSPACE, isCurrentWorkspaceTarget } from "../src/ui/app-sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,10 +35,6 @@ function mount(node: React.ReactNode): void {
   });
 }
 
-function project(id: string, name: string): ProjectMetadata {
-  return { id, name, template: "vite", createdAt: 1, updatedAt: 1, fileCount: 2, conversation: [] };
-}
-
 function sidebarProps(overrides: Partial<Parameters<typeof AppSidebar>[0]> = {}) {
   return {
     collapsed: false,
@@ -46,8 +42,8 @@ function sidebarProps(overrides: Partial<Parameters<typeof AppSidebar>[0]> = {})
     surface: "landing" as const,
     onNavigate: () => undefined,
     onNewProject: () => undefined,
-    onOpenProject: () => undefined,
-    projects: [],
+    onOpenSettings: () => undefined,
+    onWorkspaceTarget: () => undefined,
     theme: "dark" as const,
     onToggleTheme: () => undefined,
     version: "9.9.9",
@@ -55,8 +51,17 @@ function sidebarProps(overrides: Partial<Parameters<typeof AppSidebar>[0]> = {})
   };
 }
 
+/** Mount a sidebar and read its DOM: the presses and the structure from one tree. */
+function mounted(overrides: Partial<Parameters<typeof AppSidebar>[0]> = {}): HTMLElement {
+  mount(<AppSidebar {...sidebarProps(overrides)} />);
+  return container!;
+}
+
+const ids = (root: ParentNode): string[] =>
+  Array.from(root.querySelectorAll<HTMLElement>("[data-testid]"), (node) => node.dataset["testid"] ?? "");
+
 describe("AppSidebar", () => {
-  it("names the four fixed destinations, the wordmark and the version", () => {
+  it("names the fixed destinations, the wordmark and the version", () => {
     const html = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
     for (const item of SIDEBAR_NAV) {
       expect(html).toContain(`data-testid="sidebar-nav-${item.kind}"`);
@@ -66,9 +71,64 @@ describe("AppSidebar", () => {
     expect(html).toContain('data-testid="sidebar-new-project"');
   });
 
+  it("groups one set of segments in order: Navigate, Workspace, Project, App", () => {
+    const root = mounted({ onOpenPalette: () => undefined });
+    expect(ids(root).filter((id) => id.startsWith("sidebar-segment-"))).toEqual([
+      "sidebar-segment-navigate",
+      "sidebar-segment-workspace",
+      "sidebar-segment-project",
+      "sidebar-segment-app",
+    ]);
+    expect(SIDEBAR_NAV.map((item) => item.kind)).toEqual(["landing", "projects", "workspace", "templates", "connectors"]);
+    expect(SIDEBAR_WORKSPACE.map((item) => item.target)).toEqual([
+      "agent",
+      "preview",
+      "files",
+      "terminal",
+      "tools",
+      "changes",
+      "build",
+    ]);
+    const workspace = root.querySelector('[data-testid="sidebar-segment-workspace"]')!;
+    for (const item of SIDEBAR_WORKSPACE) {
+      expect(workspace.querySelector(`[data-testid="sidebar-workspace-${item.target}"]`)).not.toBeNull();
+    }
+    const app = root.querySelector('[data-testid="sidebar-segment-app"]')!;
+    for (const id of ["sidebar-open-palette", "sidebar-nav-settings", "sidebar-login"]) {
+      expect(app.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
+    }
+  });
+
+  it("lists every row once, in the rail and in the sheet: no duplicated ids or labels", () => {
+    for (const presentation of ["rail", "sheet"] as const) {
+      const root = mounted({ presentation, onOpenPalette: () => undefined });
+      const all = ids(root);
+      expect(new Set(all).size).toBe(all.length);
+      const labels = Array.from(root.querySelectorAll("button"), (button) =>
+        (button.getAttribute("aria-label") ?? button.querySelector("span")?.textContent ?? "").trim(),
+      );
+      expect(labels.length).toBeGreaterThan(15);
+      expect(new Set(labels).size).toBe(labels.length);
+      act(() => root.remove());
+    }
+  });
+
+  it("has no recent-projects segment, and New project is a + icon button on the Projects row", () => {
+    const root = mounted();
+    expect(root.textContent).not.toContain("Recent projects");
+    expect(root.querySelector('[data-testid="sidebar-recent"]')).toBeNull();
+    expect(root.querySelector('[data-testid="sidebar-all-projects"]')).toBeNull();
+    const plus = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-new-project"]')!;
+    expect(plus.getAttribute("aria-label")).toBe("New project");
+    // An icon, not a worded full-width button; the tooltip carries the words for the eye.
+    expect(plus.textContent).toBe("");
+    expect(plus.querySelector("svg")?.getAttribute("class")).toContain("lucide-plus");
+    expect(plus.parentElement?.querySelector('[data-testid="sidebar-new-project-tip"]')?.textContent).toBe("New project");
+    expect(plus.closest("li")?.querySelector('[data-testid="sidebar-nav-projects"]')).not.toBeNull();
+  });
+
   it("lists Connectors after Workspace, usable before the machine is ready", () => {
     const kinds = SIDEBAR_NAV.map((item) => item.kind);
-    expect(kinds).toContain("connectors");
     expect(kinds.indexOf("connectors")).toBeGreaterThan(kinds.indexOf("workspace"));
     const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ projectsUnavailable: true, surface: "connectors" })} />);
     expect(html).toMatch(/data-testid="sidebar-nav-connectors"[^>]*aria-current="page"/);
@@ -80,47 +140,108 @@ describe("AppSidebar", () => {
     const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ surface: "workspace" })} />);
     expect(html).toMatch(/data-testid="sidebar-nav-workspace"[^>]*aria-current="page"/);
     expect(html).not.toMatch(/data-testid="sidebar-nav-landing"[^>]*aria-current/);
+    const settings = renderToStaticMarkup(<AppSidebar {...sidebarProps({ surface: "settings" })} />);
+    expect(settings).toMatch(/data-testid="sidebar-nav-settings"[^>]*aria-current="page"/);
   });
 
-  it("lists the recent projects, newest first as given", () => {
-    const html = renderToStaticMarkup(
-      <AppSidebar {...sidebarProps({ projects: [project("p1", "first"), project("p2", "second")] })} />,
+  it("marks the workspace's current place only in the sheet, inside the workspace", () => {
+    const nav = { stage: "tools" as const, toolsView: "build" as const };
+    const sheet = renderToStaticMarkup(
+      <AppSidebar {...sidebarProps({ surface: "workspace", presentation: "sheet", workspaceNav: nav })} />,
     );
-    expect(html).toContain("first");
-    expect(html).toContain("second");
-    expect(html.indexOf("first")).toBeLessThan(html.indexOf("second"));
+    expect(sheet).toMatch(/data-testid="sidebar-workspace-build"[^>]*aria-current="location"/);
+    expect(sheet.match(/aria-current="location"/g) ?? []).toHaveLength(1);
+    // The desktop shows every pane at once, and another surface has no current stage.
+    const rail = renderToStaticMarkup(<AppSidebar {...sidebarProps({ surface: "workspace", workspaceNav: nav })} />);
+    expect(rail).not.toContain('aria-current="location"');
+    const landing = renderToStaticMarkup(
+      <AppSidebar {...sidebarProps({ surface: "landing", presentation: "sheet", workspaceNav: nav })} />,
+    );
+    expect(landing).not.toContain('aria-current="location"');
+    expect(isCurrentWorkspaceTarget("tools", { stage: "tools", toolsView: "menu" })).toBe(true);
+    expect(isCurrentWorkspaceTarget("changes", { stage: "tools", toolsView: "inspector" })).toBe(true);
+    expect(isCurrentWorkspaceTarget("tools", { stage: "tools", toolsView: "inspector" })).toBe(false);
   });
 
-  it("navigates, collapses, opens projects and toggles the theme", () => {
+  it("keeps the workspace's places reachable inside the workspace while the machine boots", () => {
+    const elsewhere = renderToStaticMarkup(<AppSidebar {...sidebarProps({ projectsUnavailable: true })} />);
+    expect(elsewhere).toMatch(/data-testid="sidebar-workspace-agent"[^>]*disabled=""/);
+    const inside = renderToStaticMarkup(
+      <AppSidebar {...sidebarProps({ projectsUnavailable: true, surface: "workspace" })} />,
+    );
+    expect(inside).not.toMatch(/data-testid="sidebar-workspace-agent"[^>]*disabled=""/);
+  });
+
+  it("names the current project, or says there is none", () => {
+    expect(renderToStaticMarkup(<AppSidebar {...sidebarProps()} />)).toContain("No project open");
+    expect(renderToStaticMarkup(<AppSidebar {...sidebarProps({ activeProjectName: "my-site" })} />)).toContain("my-site");
+  });
+
+  it("navigates, creates, jumps into the workspace, opens Settings, toggles the theme and collapses", () => {
     const events: string[] = [];
-    mount(
-      <AppSidebar
-        {...sidebarProps({
-          onNavigate: (target) => events.push(`nav:${String(target)}`),
-          onNewProject: () => events.push("nav:new"),
-          onToggleCollapsed: () => events.push("collapse"),
-          onOpenProject: (id) => events.push(`open:${id}`),
-          onToggleTheme: () => events.push("theme"),
-          projects: [project("p1", "first")],
-        })}
-      />,
-    );
-    const press = (testId: string): void => {
-      act(() => {
-        (container!.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement).click();
-      });
-    };
-    press("sidebar-nav-workspace");
-    press("sidebar-new-project");
-    press("sidebar-project-p1");
-    press("sidebar-theme-toggle");
-    press("sidebar-collapse-toggle");
+    const root = mounted({
+      onNavigate: (target) => events.push(`nav:${target}`),
+      onNewProject: () => events.push("new"),
+      onWorkspaceTarget: (target) => events.push(`workspace:${target}`),
+      onOpenSettings: () => events.push("settings"),
+      onToggleCollapsed: () => events.push("collapse"),
+      onToggleTheme: () => events.push("theme"),
+    });
+    for (const id of [
+      "sidebar-nav-workspace",
+      "sidebar-nav-templates",
+      "sidebar-new-project",
+      "sidebar-workspace-preview",
+      "sidebar-workspace-build",
+      "sidebar-nav-settings",
+      "sidebar-theme-toggle",
+      "sidebar-collapse-toggle",
+    ]) {
+      act(() => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click());
+    }
     expect(events).toEqual([
       "nav:workspace",
-      "nav:new",
-      "open:p1",
+      "nav:templates",
+      "new",
+      "workspace:preview",
+      "workspace:build",
+      "settings",
       "theme",
       "collapse",
+    ]);
+  });
+
+  it("dismisses (the sheet) before every row acts", () => {
+    const events: string[] = [];
+    const root = mounted({
+      presentation: "sheet",
+      onDismiss: () => events.push("close"),
+      onNavigate: (target) => events.push(`nav:${target}`),
+      onNewProject: () => events.push("new"),
+      onWorkspaceTarget: (target) => events.push(`workspace:${target}`),
+      onOpenSettings: () => events.push("settings"),
+      onOpenPalette: () => events.push("palette"),
+    });
+    for (const id of [
+      "sidebar-nav-projects",
+      "sidebar-new-project",
+      "sidebar-workspace-agent",
+      "sidebar-open-palette",
+      "sidebar-nav-settings",
+    ]) {
+      act(() => root.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click());
+    }
+    expect(events).toEqual([
+      "close",
+      "nav:projects",
+      "close",
+      "new",
+      "close",
+      "workspace:agent",
+      "close",
+      "palette",
+      "close",
+      "settings",
     ]);
   });
 
@@ -129,21 +250,20 @@ describe("AppSidebar", () => {
     expect(html).toMatch(/data-collapsed="true"/);
     expect(html).toContain('aria-label="New project"');
     expect(html).toContain('data-testid="sidebar-nav-workspace-tip"');
-    // The wordmark and the project list are a rail's luxuries; the names are not lost,
-    // they moved into the labels and tooltips.
-    expect(html).not.toContain("Recent projects");
+    expect(html).toContain('data-testid="sidebar-workspace-agent-tip"');
+    expect(html).toMatch(/data-testid="sidebar-workspace-files"[^>]*aria-label="Files"/);
   });
 
   it("carries the command palette (with its chord) and an inert Login beside Settings", () => {
     const events: string[] = [];
-    mount(<AppSidebar {...sidebarProps({ onOpenPalette: () => events.push("palette") })} />);
-    expect(container!.querySelector('[data-testid="sidebar-nav-settings"]')).not.toBeNull();
-    const palette = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-open-palette"]')!;
+    const root = mounted({ onOpenPalette: () => events.push("palette") });
+    expect(root.querySelector('[data-testid="sidebar-nav-settings"]')).not.toBeNull();
+    const palette = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-open-palette"]')!;
     expect(palette.textContent).toContain("Command palette");
     expect(palette.textContent).toContain("Ctrl+K");
     act(() => palette.click());
     expect(events).toEqual(["palette"]);
-    const login = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
     expect(login.disabled).toBe(true);
     expect(login.title).toMatch(/not available/);
   });
@@ -157,7 +277,7 @@ describe("AppSidebar", () => {
     expect(html).toContain('data-testid="sidebar-open-palette-tip"');
   });
 
-  it("renders expanded and without a collapse control as the phone's sheet", () => {
+  it("renders expanded, with 44 px rows and without a collapse control as the phone's sheet", () => {
     const html = renderToStaticMarkup(
       <AppSidebar {...sidebarProps({ collapsed: true, presentation: "sheet" })} />,
     );
@@ -167,11 +287,16 @@ describe("AppSidebar", () => {
     expect(html).not.toContain('data-testid="sidebar-collapse-toggle"');
     expect(html).toContain('data-testid="sidebar-nav-settings"');
     expect(html).toContain('data-testid="sidebar-login"');
+    expect(html).toMatch(/data-testid="sidebar-workspace-agent"[^>]*class="[^"]*min-h-11/);
+    // The rail's rows grow to 44 px under a coarse pointer.
+    const rail = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
+    expect(rail).toMatch(/data-testid="sidebar-nav-projects"[^>]*class="[^"]*pointer-coarse:min-h-11/);
   });
 
   it("offers help only when it has a real URL", () => {
-    expect(
-      renderToStaticMarkup(<AppSidebar {...sidebarProps()} />),
-    ).toContain('data-testid="sidebar-help"');
+    const without = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
+    expect(without).toMatch(/data-testid="sidebar-help"[^>]*disabled=""/);
+    const withUrl = renderToStaticMarkup(<AppSidebar {...sidebarProps({ helpUrl: "https://example.test" })} />);
+    expect(withUrl).not.toMatch(/data-testid="sidebar-help"[^>]*disabled=""/);
   });
 });
