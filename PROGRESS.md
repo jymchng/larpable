@@ -380,3 +380,42 @@ What it did find, and what changed:
 
 Verification: **139 passed across the seven affected suites**, including `mobile-chrome` (which
 pins the shell's chrome) and both explorer editor suites.
+
+### Fourth review round: two real editor bugs
+
+The CodeMirror-plumbing reviewer's report landed with a genuine BLOCKER that the earlier review
+round had missed, and both earlier tests had passed *because* of it.
+
+1. **The iOS phone rule was inert.** `EditorView.theme` renders through `style-mod`, which
+   substitutes `&` with the generated class **only at the top level**. Inside an at-rule the `&`
+   is dropped, so the emitted CSS was `@media (max-width: 1023.98px) {font-size: 16px;}` — a bare
+   declaration with no selector, which browsers discard. The rule looked present in every
+   assertion (the media query and the size were both in the text) and did nothing, so a 10 px
+   preference really did shrink the editor on a phone and iOS zoomed on focus. Fixed by using a
+   real descendant selector, `{ ".cm-scroller": { fontSize: "16px" } }`, which emits valid CSS and
+   out-inherits the root size because `.cm-scroller` carries no font-size of its own. Reproduced
+   directly against `style-mod` before and after, and the new test fails if the `&` form returns.
+
+2. **`auto` theme lagged and could freeze.** `appTheme` was read from `document.documentElement` in
+   render, but `applyTheme` runs in an effect *after* the commit — so the render that followed a
+   theme change still saw the old class, and the editor kept the previous palette until an
+   unrelated re-render. A class set outside React (the boot script) never arrived at all. Now a
+   `useAppTheme` hook via `useSyncExternalStore` + `MutationObserver`, so the editor repaints when
+   the attribute actually changes. The test flips the class **outside** React and asserts the
+   facet; it fails against the old inline read.
+
+3. **`oneDark` was applied twice.** The library's `getDefaultExtensions` already pushes `oneDark`
+   when `theme === "dark"`, and the extension list pushed it again — a duplicate style module and
+   a duplicated theme class on every reconfigure. Only the pinned *light* theme now needs an
+   extension.
+
+Also cleaned: the `extensions` memo listed `lineNumbers` and `highlightActiveLine`, which its body
+never reads (they go to `basicSetup`); they are gone, with a note saying where they are read.
+
+Verification: `explorer-editor-preferences` 21 (including both mutation-checked regressions),
+`explorer-editor-reconfigure` 5, `explorer-editor` 23, `editor-preferences` 56, `settings-page` 26,
+`chrome-polish` 6, `chat-panel` 12 — **126 passed across six suites, plus the 23-test editor suite**.
+
+**Both bugs were shipped in an earlier commit of this branch and both had passing tests.** The
+lessons recorded: a test that greps generated CSS text cannot tell a working rule from an inert
+one, and a render-time DOM read is not a subscription.

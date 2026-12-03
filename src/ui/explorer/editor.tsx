@@ -21,12 +21,11 @@
  *   which pins the editor regardless of the app theme.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
 import { indentUnit } from "@codemirror/language";
-import { oneDark } from "@codemirror/theme-one-dark";
 import { openSearchPanel } from "@codemirror/search";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -83,6 +82,31 @@ export function languageExtension(path: string): Extension {
   return (loaders.get(languageFor(path).id) ?? (() => []))();
 }
 
+/**
+ * The app's current theme, as `<html class="dark">` says it is — and kept *current*.
+ *
+ * Reading the class during render is not enough: `applyTheme` (`preferences.ts`) runs in an
+ * effect after the commit, so the render that followed a theme change still saw the old class and
+ * the editor kept the previous palette until an unrelated re-render. A class set outside React
+ * (the boot script, another component) never arrived at all. Subscribing to the attribute fixes
+ * both: the editor repaints when the class actually changes, whenever and by whomever.
+ */
+function useAppTheme(): "dark" | "light" {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof MutationObserver === "undefined") return () => undefined;
+      const observer = new MutationObserver(onChange);
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+      return () => {
+        observer.disconnect();
+      };
+    },
+    () => (document.documentElement.classList.contains("dark") ? "dark" : "light"),
+    // The server has no DOM; the boot script settles the class before the first paint.
+    () => "light" as const,
+  );
+}
+
 export interface CodeEditorProps {
   path: string;
   value: string;
@@ -108,8 +132,7 @@ export function CodeEditor({ path, value, readOnly, wordWrap, preferences, line,
   onViewRef.current = onView;
   const onLineShownRef = useRef(onLineShown);
   onLineShownRef.current = onLineShown;
-  const appTheme: "dark" | "light" =
-    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
+  const appTheme = useAppTheme();
   // "auto" follows the app's palette through CodeMirror's own light/dark themes — the same
   // thing this component always did. A pinned choice is an Extension instead, so it cannot be
   // swayed by `<html class="dark">`.
@@ -133,11 +156,20 @@ export function CodeEditor({ path, value, readOnly, wordWrap, preferences, line,
       indentUnit.of(" ".repeat(preferences.tabSize)),
       EditorView.theme({
         "&": { fontSize: `${String(preferences.fontSize)}px` },
-        "@media (max-width: 1023.98px)": { "&": { fontSize: "16px" } },
-        "@media (pointer: coarse)": { "&": { fontSize: "16px" } },
+        // The descendant selector is not a preference — it is the only shape that works.
+        // `style-mod` substitutes `&` with the generated class *only at the top level*; inside an
+        // at-rule its `&` is dropped entirely, emitting `@media (…) {font-size: 16px;}` — a bare
+        // declaration with no selector, which browsers discard. The rule was therefore inert, and
+        // a 10 px preference really did shrink text on a phone. `.cm-scroller` carries no
+        // font-size of its own, so setting it there out-inherits the root size.
+        "@media (max-width: 1023.98px)": { ".cm-scroller": { fontSize: "16px" } },
+        "@media (pointer: coarse)": { ".cm-scroller": { fontSize: "16px" } },
       }),
     ];
-    if (preferences.theme === "dark") base.push(oneDark);
+    // Only the *pinned* light theme needs an extension. Dark is supplied by the library itself
+    // when the `theme` prop is "dark" (`getDefaultExtensions` pushes `oneDark` for that value), so
+    // pushing `oneDark` here as well mounted a second copy of the same style module and
+    // duplicated the theme class on every reconfigure.
     if (preferences.theme === "light") base.push(lightEditorTheme);
     if (wordWrap) base.push(EditorView.lineWrapping);
     base.push(
@@ -156,16 +188,9 @@ export function CodeEditor({ path, value, readOnly, wordWrap, preferences, line,
       EditorView.contentAttributes.of({ "aria-label": `Contents of ${path}` }),
     );
     return base;
-  }, [
-    path,
-    wordWrap,
-    preferences.syntaxHighlighting,
-    preferences.tabSize,
-    preferences.fontSize,
-    preferences.theme,
-    preferences.lineNumbers,
-    preferences.highlightActiveLine,
-  ]);
+    // `lineNumbers` and `highlightActiveLine` are deliberately absent: they are read by
+    // `basicSetup` below, not by this body, and listing them here only suggested otherwise.
+  }, [path, wordWrap, preferences.syntaxHighlighting, preferences.tabSize, preferences.fontSize, preferences.theme]);
 
   useEffect(() => {
     if (line === null || view === null) return;

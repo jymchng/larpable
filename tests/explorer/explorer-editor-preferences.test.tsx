@@ -12,6 +12,7 @@
  * one `it` would leave two editors on the page and `editorView()` would find the stale one.
  */
 
+import { act } from "react";
 import { describe, expect, it } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { indentUnit } from "@codemirror/language";
@@ -118,19 +119,77 @@ describe("editor appearance: theme", () => {
   });
 });
 
+describe("editor appearance: the app theme changing underneath it", () => {
+  it("repaints for auto when <html class> changes after mount, without a re-render", async () => {
+    // `applyTheme` runs in an effect after the commit, and a class can also be set by the boot
+    // script or any other component. Reading the class during render meant the editor kept the
+    // old palette until an unrelated re-render — so this test changes the class *outside* React.
+    const root = document.documentElement;
+    const wasDark = root.classList.contains("dark");
+    try {
+      root.classList.remove("dark");
+      expect((await openWith(prefs({ theme: "auto" }))).state.facet(EditorView.darkTheme)).toBe(false);
+
+      // No `harness.render` call: the subscription is the only thing that can notice this.
+      act(() => {
+        root.classList.add("dark");
+      });
+      await settle();
+      expect((await editorView()).state.facet(EditorView.darkTheme)).toBe(true);
+
+      act(() => {
+        root.classList.remove("dark");
+      });
+      await settle();
+      expect((await editorView()).state.facet(EditorView.darkTheme)).toBe(false);
+    } finally {
+      if (wasDark) root.classList.add("dark");
+      else root.classList.remove("dark");
+    }
+  });
+});
+
 describe("editor appearance: text size", () => {
-  it("applies the chosen size, with the phone rule still able to override it", async () => {
+  it("applies the chosen size to the editor", async () => {
     await openWith(prefs({ fontSize: 18 }));
-    // CodeMirror writes theme rules to a stylesheet rather than to inline styles, so the rule
-    // carrying the preference is what is asserted — and that the two media queries which must
-    // outrank it (iOS zoom below `lg`, coarse pointer) are present and restore 16 px.
+    // CodeMirror writes theme rules to a stylesheet rather than to inline styles.
     const rules = Array.from(document.querySelectorAll("style"))
       .map((element) => element.textContent ?? "")
       .join("\n");
-    expect(rules).toContain("font-size: 18px");
-    expect(rules).toContain("max-width: 1023.98px");
-    expect(rules).toContain("pointer: coarse");
-    expect(rules).toContain("font-size: 16px");
+    // CodeMirror names the theme class itself (a `ͼ`-prefixed token), so match the declaration
+    // inside any top-level rule rather than a class this file cannot predict.
+    expect(rules).toMatch(/\{[^{}]*font-size: 18px/);
+  });
+
+  it("keeps the phone rule as real, selected CSS — not an inert bare declaration", async () => {
+    await openWith(prefs({ fontSize: 10 }));
+    const css = Array.from(document.querySelectorAll("style"))
+      .map((element) => element.textContent ?? "")
+      .join("\n");
+
+    // The regression this guards. `style-mod` substitutes `&` only at the top level; inside an
+    // at-rule its `&` was dropped silently, emitting `@media (…) {font-size: 16px;}` — a
+    // declaration with no selector, which browsers throw away. The text still contained the
+    // media query and the size, so the old substring assertions passed while the rule did
+    // nothing: a 10 px preference really did shrink text on a phone and iOS zoomed on focus.
+    expect(css).not.toMatch(/@media[^{]*\{\s*font-size:/);
+    for (const query of ["max-width: 1023.98px", "pointer: coarse"]) {
+      const block = css.match(new RegExp(`@media \\(${query}\\)\\s*\\{([^}]*)\\}`));
+      expect(block, `no @media (${query}) block`).not.toBeNull();
+      // ...and the block must open with a selector, so the declaration has something to apply to.
+      expect(block![1]).toMatch(/\.[\w-]+[^{]*\{[^}]*font-size:\s*16px/);
+    }
+  });
+
+  it("puts the 16 px phone size on the scroller, where it out-inherits the preference", async () => {
+    await openWith(prefs({ fontSize: 10 }));
+    // `.cm-scroller` carries no font-size of its own, so a size set there wins over the 10 px the
+    // editor root sets; setting it on the root would have needed `!important` to beat itself.
+    expect(q(".cm-scroller")).not.toBeNull();
+    const css = Array.from(document.querySelectorAll("style"))
+      .map((element) => element.textContent ?? "")
+      .join("\n");
+    expect(css).toMatch(/\.cm-scroller\s*\{[^}]*font-size:\s*16px/);
   });
 });
 
