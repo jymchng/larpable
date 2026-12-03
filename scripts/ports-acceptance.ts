@@ -28,7 +28,10 @@
  *   10 not listening       — `localhost:3999` shows the "Unable to connect" placeholder.
  *   11 external URL        — `https://example.com` is refused with a danger toast; the frame
  *                            keeps its guest route and nothing is requested from example.com.
- *   12 stop server         — kill it; the row goes unavailable, then disappears.
+ *   12 two port tabs       — a second server on :3001 is opened in a New tab; switching between
+ *                            the two tabs keeps tab A's document (a marker on its `window` and its
+ *                            scroll position survive) and shows only the active tab's frame.
+ *   13 stop servers        — kill them; the row goes unavailable, then disappears.
  *
  *   LARPABLE_ACCEPTANCE_URL  app (default http://127.0.0.1:5195; started here with Vite if down)
  *   LARPABLE_CHROMIUM        Chromium binary (default: newest in ~/.cache/ms-playwright)
@@ -67,6 +70,8 @@ const UI_TIMEOUT_MS = 30_000;
 const DISCOVERY_TIMEOUT_MS = 60_000;
 
 const GUEST_PORT = 3000;
+/** Step 12's second server, opened in a second browser tab. */
+const SECOND_PORT = 3001;
 const DEAD_PORT = 3999;
 const WORKSPACE = "/workspace";
 
@@ -85,7 +90,11 @@ const SERVER_JS =
  * for step 12. `[.]` in the kill pattern keeps `pkill -f` from matching its own shell.
  */
 const START_SERVER = `! cd /tmp && (setsid nohup bun -e '${SERVER_JS}' > /tmp/acc-srv.log 2>&1 < /dev/null & echo $! > /tmp/acc-srv.pid) && sleep 2 && echo started`;
-const STOP_SERVER = "! kill $(cat /tmp/acc-srv.pid) 2>/dev/null; pkill -f 'Bun[.]serve' 2>/dev/null; true";
+/** The same server on SECOND_PORT (step 12); its own log and pid file. */
+const START_SECOND_SERVER = `! cd /tmp && (setsid nohup bun -e '${SERVER_JS.replace("port:3000", `port:${String(SECOND_PORT)}`)}' > /tmp/acc-srv2.log 2>&1 < /dev/null & echo $! > /tmp/acc-srv2.pid) && sleep 2 && echo started`;
+/** Stops both servers (the `pkill` pattern matches either). */
+const STOP_SERVER =
+  "! kill $(cat /tmp/acc-srv.pid) 2>/dev/null; kill $(cat /tmp/acc-srv2.pid) 2>/dev/null; pkill -f 'Bun[.]serve' 2>/dev/null; true";
 
 interface Viewport {
   name: "desktop" | "phone";
@@ -422,6 +431,68 @@ async function runViewport(browser: Browser, vp: Viewport): Promise<void> {
 
   const addressValue = async () => (await visible("[data-testid=preview-address]").first().inputValue()).trim();
 
+  /* Browser tabs (step 12). The strip is hidden below `lg`, where the "N tabs" switcher stands in;
+     the strip's `preview-tab` buttons stay in the DOM either way, so they are counted and read
+     without a visibility filter. */
+
+  const tabCount = async () => page.locator("[data-testid=preview-tab]").count();
+  const selectedTabId = async () =>
+    (await page.locator("[data-testid=preview-tab][aria-selected=true]").first().getAttribute("data-tab-id")) ?? "";
+
+  async function openNewTab(): Promise<void> {
+    await openPreview();
+    if (await isVisible("[data-testid=preview-tab-new]")) {
+      await visible("[data-testid=preview-tab-new]").first().click();
+      return;
+    }
+    await visible("[data-testid=preview-tab-switcher]").first().click();
+    await visible("[data-testid=preview-tab-switcher-new]").first().click();
+  }
+
+  async function activateTab(tabId: string): Promise<void> {
+    await openPreview();
+    const strip = visible(`[data-testid=preview-tab][data-tab-id="${tabId}"]`);
+    if ((await strip.count()) > 0) {
+      await strip.first().click();
+    } else {
+      await visible("[data-testid=preview-tab-switcher]").first().click();
+      await visible(`[data-testid=preview-tab-switcher-item][data-tab-id="${tabId}"]`).first().click();
+    }
+    await page.waitForFunction(
+      (id) => document.querySelector(`[data-testid=preview-tab][aria-selected=true]`)?.getAttribute("data-tab-id") === id,
+      tabId,
+      { timeout: UI_TIMEOUT_MS },
+    );
+  }
+
+  /** The frame of tab `tabId`, once its layer is the active one and shows `port-<n>`. */
+  async function activeLayerFrame(tabId: string, port: number): Promise<Frame> {
+    const id = `port-${String(port)}`;
+    const selector = `[data-testid=preview-frame-layer][data-active=true][data-tab-id="${tabId}"] iframe[data-testid=preview-iframe]`;
+    await page.waitForFunction(
+      ({ sel, wantedId }) => {
+        const each = document.querySelector<HTMLIFrameElement>(sel);
+        return each !== null && each.getAttribute("data-build-id") === wantedId && each.src.includes(`/__preview__/${wantedId}/`);
+      },
+      { sel: selector, wantedId: id },
+      { timeout: UI_TIMEOUT_MS },
+    );
+    const frame = await (await page.locator(selector).first().elementHandle())?.contentFrame();
+    if (!frame) throw new Error(`tab ${tabId}'s iframe has no frame`);
+    return frame;
+  }
+
+  /** Which tabs' iframes are actually painted: in the layout and not `visibility: hidden`. */
+  const paintedTabIds = async () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-testid=preview-frame-layer]"))
+        .filter((layer) => {
+          const frame = layer.querySelector("iframe");
+          return frame !== null && frame.getBoundingClientRect().height > 0 && getComputedStyle(frame).visibility !== "hidden";
+        })
+        .map((layer) => layer.getAttribute("data-tab-id") ?? ""),
+    );
+
   /* -------------------------------------------------------------- the steps */
 
   try {
@@ -585,7 +656,93 @@ async function runViewport(browser: Browser, vp: Viewport): Promise<void> {
       return `toast (${String(tone)}): ${message}`;
     });
 
-    await step("12 stop the server: row goes unavailable, then disappears", async () => {
+    await step(`12 two port tabs (:${String(GUEST_PORT)}, :${String(SECOND_PORT)}): a hidden tab keeps its document`, async () => {
+      // The second server, and its port discovered and ready before a tab is pointed at it.
+      await sendAndWait(START_SECOND_SERVER);
+      await openPortsPanel();
+      const second = portRow(SECOND_PORT);
+      await second.first().waitFor({ timeout: DISCOVERY_TIMEOUT_MS });
+      const deadline = Date.now() + DISCOVERY_TIMEOUT_MS;
+      let status = "";
+      while (Date.now() < deadline) {
+        status = (await second.first().getAttribute("data-status")) ?? "";
+        if (status === "ready") break;
+        await sleep(500);
+      }
+      if (status !== "ready") throw new Error(`port ${String(SECOND_PORT)} row status=${status} (the second server did not come up)`);
+      await closePortsPanel();
+
+      // Tab A: port 3000, typed into the active tab. Mark its document and scroll it.
+      await navigate(`localhost:${String(GUEST_PORT)}`);
+      const tabA = await selectedTabId();
+      if (tabA === "") throw new Error("no selected preview-tab before opening the second tab");
+      const countBefore = await tabCount();
+      const frameA = await activeLayerFrame(tabA, GUEST_PORT);
+      await waitForHeading(frameA);
+      const scrollBefore = await frameA.evaluate(() => {
+        (window as unknown as { __tabMarker?: number }).__tabMarker = 1;
+        document.body.style.minHeight = "4000px";
+        window.scrollTo(0, 600);
+        return window.scrollY;
+      });
+      if (scrollBefore <= 0) throw new Error(`tab A's document did not scroll (scrollY ${String(scrollBefore)})`);
+
+      // Tab B: New tab, then port 3001 typed into its address bar.
+      await openNewTab();
+      await page.waitForFunction(
+        ({ before, a }) => {
+          const tabs = document.querySelectorAll("[data-testid=preview-tab]");
+          const selected = document.querySelector("[data-testid=preview-tab][aria-selected=true]")?.getAttribute("data-tab-id");
+          return tabs.length === before + 1 && selected !== a;
+        },
+        { before: countBefore, a: tabA },
+        { timeout: UI_TIMEOUT_MS },
+      );
+      const tabB = await selectedTabId();
+      await navigate(`localhost:${String(SECOND_PORT)}`);
+      const frameB = await activeLayerFrame(tabB, SECOND_PORT);
+      await waitForHeading(frameB);
+      const count = await tabCount();
+      if (count < 2 || count !== countBefore + 1) throw new Error(`${String(count)} preview tabs (was ${String(countBefore)}; want one more, at least 2)`);
+      const kinds = await page.evaluate(
+        (ids) => ids.map((id) => document.querySelector(`[data-testid=preview-tab][data-tab-id="${id}"]`)?.getAttribute("data-kind") ?? "missing"),
+        [tabA, tabB],
+      );
+      if (kinds.some((kind) => kind !== "port")) throw new Error(`tab kinds ${kinds.join(", ")} (want port, port)`);
+      const paintedOnB = await paintedTabIds();
+      if (paintedOnB.length !== 1 || paintedOnB[0] !== tabB) throw new Error(`with tab B active, painted frames are [${paintedOnB.join(", ")}]`);
+      if ((await page.locator(`[data-testid=preview-frame-layer][data-tab-id="${tabA}"]`).count()) === 0) {
+        throw new Error("tab A's frame was unmounted while tab B was active");
+      }
+      await shot("two-port-tabs-b");
+
+      // Back to A: the same document (marker and scroll survived), and only A's frame painted.
+      await activateTab(tabA);
+      const frameAgain = await activeLayerFrame(tabA, GUEST_PORT);
+      const after = await frameAgain.evaluate(() => ({
+        marker: (window as unknown as { __tabMarker?: number }).__tabMarker ?? null,
+        scrollY: window.scrollY,
+      }));
+      if (after.marker !== 1) throw new Error("tab A's document was reloaded: its window marker is gone after the tab switch");
+      if (Math.abs(after.scrollY - scrollBefore) > 1) throw new Error(`tab A's scroll moved ${String(scrollBefore)} → ${String(after.scrollY)}`);
+      const paintedOnA = await paintedTabIds();
+      if (paintedOnA.length !== 1 || paintedOnA[0] !== tabA) throw new Error(`with tab A active, painted frames are [${paintedOnA.join(", ")}]`);
+
+      // And B once more, then A: B's document survives too.
+      await frameB.evaluate(() => {
+        (window as unknown as { __tabMarker?: number }).__tabMarker = 2;
+      });
+      await activateTab(tabB);
+      const markerB = await (await activeLayerFrame(tabB, SECOND_PORT)).evaluate(() => (window as unknown as { __tabMarker?: number }).__tabMarker ?? null);
+      if (markerB !== 2) throw new Error("tab B's document was reloaded by switching to A and back");
+      await activateTab(tabA);
+      await activeLayerFrame(tabA, GUEST_PORT);
+      // HMR/WebSocket survival is not checked here: this script's guest server has no socket
+      // (`bun run acceptance:hmr` covers the tunnel itself).
+      return `tabs ${tabA} (:${String(GUEST_PORT)}) and ${tabB} (:${String(SECOND_PORT)}); ${String(count)} tabs; A's marker and scrollY ${String(after.scrollY)} survived; only the active frame painted`;
+    });
+
+    await step("13 stop the servers: row goes unavailable, then disappears", async () => {
       await sendAndWait(STOP_SERVER);
       await openPortsPanel();
       const statuses: string[] = [];

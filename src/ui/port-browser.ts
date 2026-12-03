@@ -280,8 +280,9 @@ export function usePortBrowser(options: UsePortBrowserOptions): PortBrowserContr
   const stop = useCallback((tabId: string) => {
     const tab = findTab(currentSession(stateRef.current), tabId);
     if (tab === null) return;
+    // Any pending check of this tab is abandoned: its answer would undo the Stop.
+    sequences.current.set(tabId, (sequences.current.get(tabId) ?? 0) + 1);
     if (tab.guest?.kind === "connecting") {
-      sequences.current.set(tabId, (sequences.current.get(tabId) ?? 0) + 1);
       const { port, path } = tab.guest;
       dispatch({
         type: "guest",

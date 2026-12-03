@@ -63,9 +63,10 @@ import { cn } from "@/lib/utils";
 /**
  * One tab, naming what is loaded.
  *
- * A single tab is what a browser with one document looks like, so there is exactly one and no
- * `+`: a second tab would have nothing to put in it. `role="tab"`/`aria-selected` rather than a
- * div with a class, so the strip reads as a tab strip to a screen reader.
+ * The single-document form, drawn by a bare `PreviewPanel` that has no tab session (static
+ * renders, tests). The preview pane itself passes `BrowserTabStrip` below, which has real tabs, a
+ * `+` and close buttons. `role="tab"`/`aria-selected` rather than a div with a class, so the
+ * strip reads as a tab strip to a screen reader.
  */
 export function PreviewTabStrip({
   title,

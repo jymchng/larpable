@@ -118,8 +118,13 @@ export type BrowserTabsAction =
   | { type: "showPort"; tabId: string; port: number; path: string; view: GuestView }
   /** The port check answered. Ignored when the tab has since moved elsewhere. */
   | { type: "guest"; tabId: string; view: GuestView }
-  /** The frame navigated itself (a link, a router push). Address bar only. */
-  | { type: "visit"; tabId: string; path: string }
+  /**
+   * The frame navigated itself (a link, a router push). Address bar only. Unless `settled` (read
+   * on the document's load event), a visit while the tab is loading is ignored when it is not the
+   * path being loaded: the frame may still hold the previous document, and recording its path
+   * would push the old page back on top of the one just asked for.
+   */
+  | { type: "visit"; tabId: string; path: string; settled?: boolean }
   /** An explicit navigation: record *and* load. */
   | { type: "navigate"; tabId: string; path: string }
   | { type: "back"; tabId: string }
@@ -442,7 +447,10 @@ export function browserTabsReducer(state: BrowserTabsState, action: BrowserTabsA
       return updateTab(state, action.tabId, (tab) => {
         const sameContent = tab.kind === "port" && tab.port === action.port;
         const base = sameContent ? tab : replaceContent(tab, { kind: "port", port: action.port, path: action.path });
-        return { ...base, guest: action.view, loading: true };
+        // Re-checking the port a tab already shows keeps its document on screen (and mounted)
+        // until the answer arrives, rather than unmounting the page for a "Connecting…" sentence.
+        const keep = sameContent && tab.guest?.kind === "open" && action.view.kind === "connecting";
+        return { ...base, guest: keep ? tab.guest : action.view, loading: true };
       });
 
     case "guest":
@@ -457,6 +465,9 @@ export function browserTabsReducer(state: BrowserTabsState, action: BrowserTabsA
 
     case "visit":
       return updateTab(state, action.tabId, (tab) => {
+        if (action.settled !== true && tab.loading && normalisePath(action.path) !== normalisePath(tab.navigation.path)) {
+          return tab;
+        }
         const history = visit(tab.history, action.path);
         return history === tab.history ? tab : { ...tab, history };
       });

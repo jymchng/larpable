@@ -544,6 +544,7 @@ export function PreviewPanel({
               data-testid="preview-frame-layer"
               data-tab-id={layer.id}
               data-active={layer.active ? "true" : "false"}
+              data-page-zoom={String(layer.pageZoom)}
               // `invisible` (visibility: hidden) rather than `display: none` or an unmount: the
               // document keeps its layout, scroll position and sockets, and a hidden element is
               // neither focusable nor in the accessibility tree.

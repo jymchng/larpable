@@ -44,7 +44,8 @@ previewed site cannot do.
 - **`public/preview-sw.js`** answers `fetch` events on `/__preview__/<buildId>/…` out of
   that snapshot, so a previewed page's own `import()` and `<link rel=stylesheet>` never
   make a round trip into the guest.
-- **`src/ui/preview-frame.tsx`** renders the iframe and the states around it.
+- **`src/ui/preview-frame.tsx`** renders the iframes (one per browser tab, see "Browser tabs"
+  below) and the states around them.
 
 ## Why a service worker, and not a blob URL
 
@@ -182,6 +183,7 @@ not arrive in time, the publish is reported as a failure.
 | the app's state machine, phases and wording | `tests/preview-controller.test.ts` |
 | the build id and the publish-directory listing | `tests/preview-build-id.test.ts` |
 | the pane's phase → state mapping and controls | `tests/preview-pane.test.tsx` |
+| tabs: sessions, placement, limit, history, zoom, persistence | `tests/browser-tabs.test.ts`, `tests/port-browser.test.tsx` |
 | the guest server itself | `tests/preview-guest-server.test.ts` |
 | the project's `dev`/`start` facts, and running one | `tests/preview-app-server.test.ts` |
 | the hook's ownership of a server it started | `tests/use-preview.test.tsx`, `tests/preview-dev-refresh.test.tsx` |
@@ -189,14 +191,14 @@ not arrive in time, the publish is reported as a failure.
 
 ## The pane looks like a browser, and never fakes it
 
-The pane is wrapped in the chrome of a browser — a tab strip, back/forward, a read-only address
-bar, a reload, and a device toolbar — because a bare iframe cannot answer "where am I, and can I
+The pane is wrapped in the chrome of a browser — a strip of real tabs (see "Browser tabs" below),
+back/forward, an address bar, a reload, and a device toolbar — because a bare iframe cannot answer "where am I, and can I
 go back". A previewed site that routed to `/about` looked identical to its home page, and its
 URL was unobtainable.
 
 The imitation is governed by three rules, and each is a test rather than a promise:
 
-- **Nothing is invented.** The address bar shows the path the frame is *actually* on
+- **Nothing is invented.** The address bar shows the path the active tab's frame is *actually* on
   (`/__preview__/<buildId>/<path>`), read from `contentWindow.location` and stripped of the
   build prefix by `pathFromFrameUrl()`; a URL that does not belong to this build returns `null`
   and is not written down. Back and forward are `disabled` whenever the pane's own history has
@@ -229,8 +231,9 @@ strip above the frame keeps only a failed build's reason.
 | File | Job |
 | --- | --- |
 | `src/ui/preview-browser.ts` | The URLs, the history and the reducer: what a click *does* |
-| `src/ui/preview-chrome.tsx` | The tab strip, the navigation bar and the device toolbar |
-| `src/ui/preview-frame.tsx` | The sandboxed iframe, the failure surface, the layout |
+| `src/ui/browser-tabs.ts` | The tabs, per workspace: open/close/activate/cycle, per-tab history and zoom, placement, persistence |
+| `src/ui/preview-chrome.tsx` | The tab strip (and its phone switcher), the navigation bar and the device toolbar |
+| `src/ui/preview-frame.tsx` | The sandboxed iframes (one layer per tab), the failure surface, the layout |
 
 ## How the app drives it
 
@@ -503,8 +506,10 @@ longer attaches an `app-*` session: the pane checks the port against the workspa
 ports (re-polling once), then points the frame at `/__preview__/port-3000/path?q=1#frag`. A port
 nothing listens on shows "Unable to connect to localhost:3000 — No service is currently
 listening on port 3000 in this workspace." in the pane, never the device's own localhost.
-Reload reloads the port's page (or re-checks a refused one); a newly published build ends the
-port view. The wiring is described in `docs/ports.md` ("In the app").
+The address bar acts on the active tab only. Reload reloads the port's page (or re-checks a
+refused one); a newly published build no longer ends the port view: it is shown in a build tab
+(an existing one, else the active tab if it is blank or the tab limit is reached, else a new
+tab), and the port tab stays as it was. The wiring is described in `docs/ports.md` ("In the app").
 
 ### Opening a preview URL on its own
 
@@ -525,3 +530,64 @@ and before any machine boots. The test is `navigator.serviceWorker.controller ==
 | the pane's iframe at `/__preview__/dev-6/` | yes | the preview renders normally |
 | a new tab at `/__preview__/dev-6/` | no | the explanation page |
 | any other path | no | the app, as usual |
+
+## Browser tabs (PRD 07 §6.1–6.3, §8)
+
+The pane used to have one tab, because it had one thing to show. It now shows two kinds of content,
+and a developer wants both at once — the app on 5173 beside its API on 3000, the build beside the
+dev server — so it is a browser with tabs. The model is `src/ui/browser-tabs.ts` (pure, no React);
+`usePortBrowser` (`src/ui/port-browser.ts`) owns it, and `src/ui/preview-pane.tsx` draws it.
+
+- **What a tab shows.** `build` (the published build, `/__preview__/<buildId>/…`), `port` (a
+  workspace server, `localhost:<port>` through the gateway), or `blank` (a New tab before an
+  address is typed). A path typed into a blank tab opens the build at that path; `localhost:<port>`
+  opens the port. A new publish restarts every build tab at the new build's root.
+- **Each tab has its own history.** Back and forward in one tab never move another; it is the
+  same history code as before (`preview-browser.ts`), kept per tab.
+- **A session belongs to a workspace.** Switching workspace switches session, so a tab can never
+  resolve a port against another workspace's machine. Leaving a workspace drops its port tabs'
+  gateway answers, so a port tab is re-checked when its workspace is re-entered. Each session's
+  addresses and zooms (never the gateway answers) are kept in `localStorage` under
+  `larpable.preview.tabs.<workspaceId>`; restored port tabs are checked lazily, when they are
+  activated, never pointed at a port blindly.
+- **The limit.** A session holds at most 8 tabs (`DEFAULT_MAX_TABS`), because each is a mounted
+  frame with its own sockets. At the limit New tab is disabled and its tooltip (on a phone, a line
+  under the list) says "8 tabs is the limit: close one to open another." Closing the last tab
+  leaves one blank tab, as a browser that keeps its window does.
+- **Where "Open in Browser" lands** (the Ports panel, the new-port notice, a terminal link):
+  the active tab when it is blank, an empty build tab ("No preview yet"), or already on that port;
+  otherwise an existing tab on that port, which is activated; otherwise a new tab; and at the limit,
+  the active tab. The address bar always acts on the active tab.
+- **Hidden tabs stay mounted.** Every ready tab's frame is a `preview-frame-layer` (`data-tab-id`,
+  `data-active`); inactive layers are `visibility: hidden` and inert, not unmounted, so a page's
+  document, scroll position, and WebSocket/HMR connection survive a tab switch.
+
+**Keyboard**, honoured only while focus is inside the pane (never taken from the rest of the app,
+and keys typed into the frame's own document do not reach it): Ctrl/Cmd+T new tab, Ctrl/Cmd+W
+close tab, Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown / Ctrl+PageUp next / previous tab,
+Ctrl/Cmd + `+` / `-` / `0` page zoom in / out / reset. The strip itself is an ARIA tab list:
+arrow keys, Home and End move between tabs, Delete closes the focused one.
+
+**Per-tab controls.** While a tab loads, a thin line under the address bar says so (it is
+indeterminate: a frame reports no progress) and a **Stop** button appears beside Reload: it calls the frame's `window.stop()`, or cancels a port check still in flight (the tab then
+says "Stopped loading localhost:<port>"). **Copy URL** in the address pill copies
+`http://localhost:<port>/path` for a port tab and the full `/__preview__/<buildId>/…` URL (with the
+app's origin) for a build tab. **Page zoom** (−, the percentage as a reset button, + in the device toolbar) is per tab, in the
+browser's steps from 50 % to 200 %, and is stored with the tab's address.
+
+**Phones.** Below `lg` the strip is not drawn; a button in the address bar showing the tab count
+(`preview-tab-switcher`) opens a list where each row activates or closes its tab, ending with New tab.
+
+Known limits:
+
+- Page zoom is CSS `zoom` on the iframe, combined with the fit-to-pane factor (`frameStyleFor`). It
+  relies on Chromium's `zoom` semantics (the document is laid out in a viewport `1/zoom` as wide);
+  other engines may scale differently.
+- Ctrl+T, Ctrl+W and Ctrl+Tab may be reserved by the host browser; they work only when the browser
+  delivers them to the page. The tab strip's buttons always work.
+- Only the current workspace's tabs are mounted: another workspace's tabs are unmounted, so their
+  documents (and sockets) do not survive a workspace switch — only their addresses do.
+- Re-opening the port a tab already shows keeps its page on screen while the port is checked
+  again, then loads the requested path (a new document). A tab opened on a new port has no
+  frame until its check answers.
+- External URLs are still refused, in every tab.

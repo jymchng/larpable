@@ -437,14 +437,20 @@ export function PreviewPane({
 
   /** Read one tab's frame: its path for the address bar and its `<title>` for the strip. */
   const observeTab = useCallback(
-    (tabId: string) => {
+    (tabId: string, loaded = false) => {
       const tab = findTab(latest.current.session, tabId);
       if (tab === null) return;
       const content = tabContent(tab, latest.current.merged);
       if (content.kind !== "ready") return;
       const frame = frames.current.get(tabId) ?? null;
-      const observed = pathFromFrameUrl(readFrameUrl(frame), content.buildId);
-      if (observed !== null) dispatch({ type: "visit", tabId, path: observed });
+      const href = readFrameUrl(frame);
+      // A frame whose URL is the app's own page is not showing a preview document yet (an initial
+      // document inherits it in some engines); it says nothing about where the page is.
+      const own = typeof window !== "undefined" && href === window.location.href;
+      const observed = own ? null : pathFromFrameUrl(href, content.buildId);
+      // `settled` only after the document's load event: before it, the reducer ignores a path that
+      // is not the one the tab was asked to load (see `visit` in `browser-tabs.ts`).
+      if (observed !== null) dispatch({ type: "visit", tabId, path: observed, settled: loaded });
       const title = readFrameTitle(frame);
       if (title !== null && title !== tab.title) dispatch({ type: "title", tabId, title });
     },
@@ -454,7 +460,7 @@ export function PreviewPane({
   const onFrameLoad = useCallback(
     (tabId: string) => {
       dispatch({ type: "loaded", tabId, title: readFrameTitle(frames.current.get(tabId) ?? null) });
-      observeTab(tabId);
+      observeTab(tabId, true);
     },
     [dispatch, observeTab],
   );
