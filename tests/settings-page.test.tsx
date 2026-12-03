@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SettingsPage } from "../src/ui/settings-page";
+import { SETTINGS_COLLAPSED_STORAGE_KEY, SettingsPage, parseCollapsedSections } from "../src/ui/settings-page";
 import { defaultSettings } from "../src/llm/settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,6 +27,7 @@ afterEach(() => {
   container?.remove();
   root = null;
   container = null;
+  window.localStorage.clear();
 });
 
 function mount(node: React.ReactNode): void {
@@ -93,7 +94,7 @@ describe("SettingsPage", () => {
     const write = Array.from(container!.querySelectorAll('input[type="checkbox"]')).find((input) => (input as HTMLInputElement).parentElement?.textContent?.includes("write_file")) as HTMLInputElement;
     expect(write.checked).toBe(false);
     expect(container!.querySelector('[data-testid="settings-tools-count"]')?.textContent).toContain("1 of 2 enabled");
-    expect(write.getAttribute("aria-label")).toBe("write_file: Write project files");
+    expect(write.getAttribute("aria-label")).toBe("Write file: Write project files");
     act(() => write.click());
     expect(selected).toEqual(["read_file", "write_file"]);
     act(() => root!.render(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: selected, onToolsChange: (next) => { selected = next; } })} />));
@@ -112,8 +113,8 @@ describe("SettingsPage", () => {
     expect(container!.querySelector('[data-testid="settings-tool-category-file-operations"]')).not.toBeNull();
     expect(container!.querySelector('[data-testid="settings-tool-category-terminal"]')).not.toBeNull();
     expect(container!.querySelector('[data-testid="settings-tool-category-other-tools"]')).not.toBeNull();
-    const read = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="read_file: Read files"]')!;
-    const write = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="write_file: Write files"]')!;
+    const read = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="Read file: Read files"]')!;
+    const write = container!.querySelector<HTMLInputElement>('[role="switch"][aria-label="Write file: Write files"]')!;
     expect(read.checked).toBe(true);
     expect(write.checked).toBe(false);
     expect(read.parentElement?.textContent).toContain("Enabled");
@@ -205,5 +206,121 @@ describe("SettingsPage", () => {
     expect(html).not.toContain('data-testid="settings-section-diagnostics"');
     expect(html).not.toContain('data-testid="environment-verdict"');
     expect(html).not.toContain('data-testid="requirements-status"');
+  });
+});
+
+describe("SettingsPage: friendly tool names", () => {
+  it("shows the friendly name as the label and keeps the raw id visible as secondary text", () => {
+    const tools = [
+      { name: "read_file", description: "Read files" },
+      { name: "execute_command", description: "Run a command" },
+      { name: "fetchRemoteURL", description: "Unknown tool" },
+    ];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: ["read_file"], onToolsChange: () => undefined })} />);
+    const names = Array.from(container!.querySelectorAll('[data-testid="settings-tool-name"]')).map((node) => node.textContent);
+    const ids = Array.from(container!.querySelectorAll('[data-testid="settings-tool-id"]')).map((node) => node.textContent);
+    expect(names).toEqual(expect.arrayContaining(["Read file", "Run command", "Fetch remote URL"]));
+    expect(ids).toEqual(expect.arrayContaining(["read_file", "execute_command", "fetchRemoteURL"]));
+    // The primary label is in the UI font; only the raw id is monospace.
+    expect(container!.querySelector('[data-testid="settings-tool-name"]')!.className).not.toContain("font-mono");
+    expect(container!.querySelector('[data-testid="settings-tool-id"]')!.className).toContain("font-mono");
+    expect(container!.querySelector('[role="switch"][aria-label="Run command: Run a command"]')).not.toBeNull();
+  });
+
+  it("still stores raw tool ids when a friendly-named switch is toggled", () => {
+    const tools = [{ name: "execute_command", description: "Run a command" }];
+    let selected: string[] = [];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: selected, onToolsChange: (next) => { selected = next; } })} />);
+    act(() => container!.querySelector<HTMLInputElement>('[role="switch"]')!.click());
+    expect(selected).toEqual(["execute_command"]);
+  });
+});
+
+describe("SettingsPage: collapsible sections", () => {
+  const toggle = (section: string) =>
+    container!.querySelector<HTMLButtonElement>(`[data-testid="settings-section-toggle"][data-section="${section}"]`)!;
+
+  it("renders every section as an expanded disclosure by default", () => {
+    mount(<SettingsPage {...pageProps()} />);
+    const toggles = Array.from(container!.querySelectorAll<HTMLButtonElement>('[data-testid="settings-section-toggle"]'));
+    expect(toggles.map((button) => button.dataset.section)).toEqual([
+      "settings-section-general",
+      "settings-section-ai",
+      "settings-section-advanced",
+    ]);
+    for (const button of toggles) {
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      const body = document.getElementById(button.getAttribute("aria-controls")!);
+      expect(body).not.toBeNull();
+      expect(body!.hidden).toBe(false);
+      expect(button.closest("h2")).not.toBeNull();
+    }
+  });
+
+  it("collapses and expands a section from its heading, keeping the section testid", () => {
+    mount(<SettingsPage {...pageProps()} />);
+    const button = toggle("settings-section-general");
+    const body = document.getElementById(button.getAttribute("aria-controls")!)!;
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(body.hidden).toBe(true);
+    expect(container!.querySelector('[data-testid="settings-section-general"]')!.getAttribute("data-expanded")).toBe("false");
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(body.hidden).toBe(false);
+  });
+
+  it("remembers collapsed sections across mounts", () => {
+    mount(<SettingsPage {...pageProps()} />);
+    act(() => toggle("settings-section-advanced").click());
+    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toEqual(["settings-section-advanced"]);
+    act(() => root!.unmount());
+    container!.remove();
+    mount(<SettingsPage {...pageProps()} />);
+    expect(toggle("settings-section-advanced").getAttribute("aria-expanded")).toBe("false");
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("ignores malformed stored state", () => {
+    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, "{not json");
+    mount(<SettingsPage {...pageProps()} />);
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
+    expect(parseCollapsedSections(JSON.stringify({ a: 1 }))).toEqual([]);
+    expect(parseCollapsedSections(JSON.stringify(["x", 3, "", "x"]))).toEqual(["x"]);
+  });
+
+  it("auto-expands a collapsed section that a deep link highlights, without losing the preference", () => {
+    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(["settings-section-ai", "settings-section-general"]));
+    mount(<SettingsPage {...pageProps({ section: "ai" })} />);
+    expect(toggle("settings-section-ai").getAttribute("aria-expanded")).toBe("true");
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("false");
+    // The arrival does not rewrite what the user chose…
+    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toContain("settings-section-ai");
+    // …and the user can still collapse it again.
+    act(() => toggle("settings-section-ai").click());
+    expect(toggle("settings-section-ai").getAttribute("aria-expanded")).toBe("false");
+    // A later deep link to another collapsed section opens that one.
+    act(() => root!.render(<SettingsPage {...pageProps({ section: "general" })} />));
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("server-renders a highlighted section expanded even when stored as collapsed", () => {
+    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(["settings-section-ai"]));
+    const html = renderToStaticMarkup(<SettingsPage {...pageProps({ section: "ai" })} />);
+    expect(html).toMatch(/data-section="settings-section-ai" aria-expanded="true"/);
+  });
+
+  it("makes each Harness tools category collapsible and remembers it", () => {
+    const tools = [{ name: "read_file", description: "Read files" }, { name: "execute_command", description: "Run" }];
+    mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: [], onToolsChange: () => undefined })} />);
+    const categoryToggle = () =>
+      container!.querySelector<HTMLButtonElement>('[data-testid="settings-tool-category-toggle"][data-section="tools:terminal"]')!;
+    expect(categoryToggle().getAttribute("aria-expanded")).toBe("true");
+    const body = document.getElementById(categoryToggle().getAttribute("aria-controls")!)!;
+    expect(body.textContent).toContain("Run command");
+    act(() => categoryToggle().click());
+    expect(categoryToggle().getAttribute("aria-expanded")).toBe("false");
+    expect(body.hidden).toBe(true);
+    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toEqual(["tools:terminal"]);
   });
 });

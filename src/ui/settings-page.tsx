@@ -21,10 +21,16 @@
  * `?surface=settings&section=ai` and friends, and each section carries the matching DOM id
  * so a deep link can name its target. Nothing here is a dialog, so a screen reader's
  * heading list works as the page's own table of contents.
+ *
+ * Every section — and every tool category under Harness tools — is a disclosure: its heading
+ * holds a button (`aria-expanded`/`aria-controls`) that folds the body away. All start open;
+ * what the user collapsed is remembered in this browser (`SETTINGS_COLLAPSED_STORAGE_KEY`),
+ * and a section a deep link names is opened on arrival regardless. Tools are listed by their
+ * friendly names (`tool-names.ts`), with the raw wire id kept as secondary monospace text.
  */
 
-import { Activity, Check, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
-import type { ReactNode } from "react";
+import { Activity, Check, ChevronRight, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
 import type { LlmSettings } from "@/llm/settings";
@@ -33,6 +39,7 @@ import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { cn } from "@/lib/utils";
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
+import { toolDisplayName } from "@/ui/tool-names";
 import { SystemStatusPage, type SystemStatusProps } from "@/ui/system-status";
 
 export interface SettingsPageProps {
@@ -81,6 +88,7 @@ export function SettingsPage({
   onToolsChange,
   className,
 }: SettingsPageProps): ReactNode {
+  const disclosure = useSectionDisclosure(section);
   return (
     <div
       data-testid="settings-page"
@@ -103,6 +111,7 @@ export function SettingsPage({
           testId="settings-section-general"
           sectionId={SETTINGS_SECTION_ID.general}
           highlighted={section === "general"}
+          disclosure={disclosure}
         >
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -162,6 +171,7 @@ export function SettingsPage({
           testId="settings-section-provider"
           sectionId={SETTINGS_SECTION_ID.ai}
           highlighted={section === "ai"}
+          disclosure={disclosure}
         >
           <SettingsPanel settings={settings} onChange={onSettingsChange} problem={null} />
           <div data-testid="settings-harness-tools" className="mt-5 border-t border-border pt-4">
@@ -180,14 +190,32 @@ export function SettingsPage({
             </div>
             {toolOptions.length > 0 && onToolsChange !== undefined ? (
               <div className="space-y-4" aria-label="Available harness tools">
-                {groupTools(toolOptions).map(({ category, tools }) => (
-                  <section key={category} data-testid={`settings-tool-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} aria-label={`${category} tools`}>
-                    <h4 className="text-muted-foreground mb-2 flex items-center gap-2 text-[10px] max-lg:text-xs font-semibold tracking-[0.12em] uppercase">
-                      <span>{category}</span><span className="h-px flex-1 bg-border" /><span className="font-normal tracking-normal normal-case">{tools.length}</span>
+                {groupTools(toolOptions).map(({ category, tools }) => {
+                  const slug = category.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+                  const key = `tools:${slug}`;
+                  const expanded = disclosure.isExpanded(key);
+                  const bodyId = `settings-tool-category-${slug}-body`;
+                  return (
+                  <section key={category} data-testid={`settings-tool-category-${slug}`} aria-label={`${category} tools`}>
+                    <h4 className="text-muted-foreground mb-2 text-[10px] max-lg:text-xs font-semibold tracking-[0.12em] uppercase">
+                      <button
+                        type="button"
+                        data-testid="settings-tool-category-toggle"
+                        data-section={key}
+                        aria-expanded={expanded}
+                        aria-controls={bodyId}
+                        onClick={() => disclosure.toggle(key)}
+                        className={cn(DISCLOSURE_BUTTON, "min-h-6 tracking-[inherit] uppercase")}
+                      >
+                        <DisclosureChevron expanded={expanded} />
+                        <span>{category}</span><span aria-hidden="true" className="h-px flex-1 bg-border" /><span className="font-normal tracking-normal normal-case">{tools.length}</span>
+                      </button>
                     </h4>
+                    <div id={bodyId} hidden={!expanded}>
                     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {tools.map((tool, index) => {
                         const enabled = selectedTools.includes(tool.name);
+                        const label = toolDisplayName(tool.name);
                         const ToolIcon = /read|list|stat|metadata/i.test(tool.name) ? Search : /search|grep|find/i.test(tool.name) ? Search : /write|edit|file/i.test(tool.name) ? File : /terminal|bash|command|shell/i.test(tool.name) ? Terminal : Wrench;
                         const inputId = `settings-tool-${tool.name.replace(/[^a-zA-Z0-9_-]/g, "-")}-${index}`;
                         return (
@@ -200,7 +228,10 @@ export function SettingsPage({
                                 <ToolIcon aria-hidden="true" className="size-[18px]" />
                               </span>
                               <span className="min-w-0 flex-1">
-                                <span className="flex min-w-0 items-center gap-2"><span className="text-foreground block truncate font-mono text-xs font-semibold">{tool.name}</span><span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] max-lg:text-xs font-medium", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{enabled ? "Enabled" : "Disabled"}</span></span>
+                                <span className="flex min-w-0 items-center gap-2"><span data-testid="settings-tool-name" className="text-foreground block truncate text-[13px] font-semibold leading-tight">{label}</span><span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] max-lg:text-xs font-medium", enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>{enabled ? "Enabled" : "Disabled"}</span></span>
+                                {/* The wire id stays readable for power users (and is what a
+                                    stored selection holds), but it is the footnote, not the name. */}
+                                <span data-testid="settings-tool-id" className="text-muted-foreground mt-0.5 block truncate font-mono text-[10.5px] max-lg:text-xs">{tool.name}</span>
                                 <span data-testid="settings-tool-description" className="text-muted-foreground mt-1 block whitespace-normal break-words text-[11px] max-lg:text-xs leading-snug sm:line-clamp-2">{tool.description}</span>
                               </span>
                               <span aria-hidden="true" className={cn("relative flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors", enabled ? "bg-primary" : "bg-muted-foreground/25")}>
@@ -208,14 +239,16 @@ export function SettingsPage({
                                   {enabled ? <Check className="size-3 text-primary" /> : null}
                                 </span>
                               </span>
-                              <input id={inputId} type="checkbox" role="switch" checked={enabled} aria-label={`${tool.name}: ${tool.description}`} className="sr-only" onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
+                              <input id={inputId} type="checkbox" role="switch" checked={enabled} aria-label={`${label}: ${tool.description}`} className="sr-only" onChange={(event) => onToolsChange(event.target.checked ? [...selectedTools, tool.name] : selectedTools.filter((name) => name !== tool.name))} />
                             </label>
                           </li>
                         );
                       })}
                     </ul>
+                    </div>
                   </section>
-                ))}
+                  );
+                })}
               </div>
             ) : <p data-testid="settings-tools-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs"><Wrench aria-hidden="true" className="size-4 shrink-0" /> Tools unavailable — start or connect a project session to manage harness tools.</p>}
           </div>
@@ -228,6 +261,7 @@ export function SettingsPage({
             testId="settings-section-preview"
             sectionId={SETTINGS_SECTION_ID.preview}
             highlighted={section === "preview"}
+            disclosure={disclosure}
           >
             <div className="border-t-0 pt-0">
               <PreviewSettingsFields preview={preview} />
@@ -236,7 +270,7 @@ export function SettingsPage({
         ) : null}
 
         {diagnostics !== undefined ? (
-          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"}>
+          <SettingsSection title="Diagnostics" icon={<Activity aria-hidden="true" />} testId="settings-section-diagnostics" sectionId="settings-section-diagnostics" highlighted={section === "diagnostics"} disclosure={disclosure}>
             <SystemStatusPage {...diagnostics} version={version} className="min-h-0 flex-none overflow-visible" />
           </SettingsSection>
         ) : null}
@@ -247,6 +281,7 @@ export function SettingsPage({
           testId="settings-section-advanced"
           sectionId={SETTINGS_SECTION_ID.advanced}
           highlighted={section === "advanced"}
+          disclosure={disclosure}
         >
           <p className="text-muted-foreground text-[11.5px] max-lg:text-xs">
             Version <span className="font-mono">v{version}</span>. Everything else the app does —
@@ -280,12 +315,116 @@ function groupTools(tools: readonly { name: string; description: string }[]): { 
   return [...categories].map(([category, grouped]) => ({ category, tools: grouped }));
 }
 
+/**
+ * Collapsed sections, remembered in this browser.
+ *
+ * Every section (and every tool category inside Harness tools) is a disclosure that starts
+ * open. Which ones the user closed is a preference about the app, not a fact about a project,
+ * so it is one small localStorage record of its own — validated on read like
+ * `preferences.ts` and `explorer/persistence.ts`: anything malformed is "nothing collapsed",
+ * and storage that throws (privacy mode, a sandboxed frame) just means nothing is remembered.
+ */
+export const SETTINGS_COLLAPSED_STORAGE_KEY = "larpable.settings-collapsed.v1";
+
+/** At most this many keys are kept: there are a handful of sections and categories. */
+const MAX_COLLAPSED_KEYS = 64;
+
+type CollapseStorage = Pick<Storage, "getItem" | "setItem">;
+
+function collapseStorage(): CollapseStorage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Stored JSON → the collapsed keys. Only an array of short, non-empty strings is accepted. */
+export function parseCollapsedSections(raw: string | null): string[] {
+  if (raw === null) return [];
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const keys = data.filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= 128);
+    return [...new Set(keys)].slice(0, MAX_COLLAPSED_KEYS);
+  } catch {
+    return [];
+  }
+}
+
+export function loadCollapsedSections(storage: CollapseStorage | null = collapseStorage()): string[] {
+  if (storage === null) return [];
+  try {
+    return parseCollapsedSections(storage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+function saveCollapsedSections(keys: readonly string[], storage: CollapseStorage | null = collapseStorage()): void {
+  if (storage === null) return;
+  try {
+    storage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(keys.slice(0, MAX_COLLAPSED_KEYS)));
+  } catch {
+    // Quota or disabled storage: the toggle still works for this visit.
+  }
+}
+
+interface SectionDisclosure {
+  isExpanded: (key: string) => boolean;
+  toggle: (key: string) => void;
+}
+
+/**
+ * The page's disclosure state. A section a deep link names is opened on arrival even if the
+ * user had collapsed it — the link's whole point is to show that section — without rewriting
+ * the stored preference; once the user toggles it, their choice wins again.
+ */
+function useSectionDisclosure(section: SettingsSection | null): SectionDisclosure {
+  const [collapsed, setCollapsed] = useState<readonly string[]>(() => loadCollapsedSections());
+  const [forcedOpen, setForcedOpen] = useState<string | null>(section === null ? null : SETTINGS_SECTION_ID[section]);
+  const [arrivedAt, setArrivedAt] = useState(section);
+  if (section !== arrivedAt) {
+    // A new deep link while mounted (the palette, the cog): open its target too.
+    setArrivedAt(section);
+    setForcedOpen(section === null ? null : SETTINGS_SECTION_ID[section]);
+  }
+  const isExpanded = (key: string) => key === forcedOpen || !collapsed.includes(key);
+  return {
+    isExpanded,
+    toggle: (key) => {
+      const expand = !isExpanded(key);
+      if (key === forcedOpen) setForcedOpen(null);
+      const rest = collapsed.filter((item) => item !== key);
+      const next = expand ? rest : [...rest, key];
+      setCollapsed(next);
+      saveCollapsedSections(next);
+    },
+  };
+}
+
+/** A disclosure heading's button: the whole row is the target, 44 px of hit area on a phone. */
+const DISCLOSURE_BUTTON = cn(
+  TOUCH_TARGET_BLOCK,
+  "-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
+);
+
+function DisclosureChevron({ expanded }: { expanded: boolean }): ReactNode {
+  return (
+    <ChevronRight
+      aria-hidden="true"
+      className={cn("size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
+    />
+  );
+}
+
 function SettingsSection({
   title,
   icon,
   testId,
   sectionId,
   highlighted,
+  disclosure,
   children,
 }: {
   title: string;
@@ -293,15 +432,31 @@ function SettingsSection({
   testId: string;
   sectionId: string;
   highlighted: boolean;
+  disclosure: SectionDisclosure;
   children: ReactNode;
 }): ReactNode {
+  const expanded = disclosure.isExpanded(sectionId);
+  const bodyId = `${sectionId}-body`;
   return (
-    <section id={sectionId} data-testid={testId} className="mb-6 scroll-mt-4 max-lg:mb-5">
-      <h2 className="text-muted-foreground mb-2 flex items-center gap-1.5 text-[11px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase">
-        {icon}
-        {title}
+    <section id={sectionId} data-testid={testId} data-expanded={expanded ? "true" : "false"} className="mb-6 scroll-mt-4 max-lg:mb-5">
+      <h2 className={cn("text-muted-foreground text-[11px] max-lg:text-xs font-semibold tracking-[0.1em] uppercase", expanded && "mb-2")}>
+        <button
+          type="button"
+          data-testid="settings-section-toggle"
+          data-section={sectionId}
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          onClick={() => disclosure.toggle(sectionId)}
+          className={cn(DISCLOSURE_BUTTON, "min-h-7 tracking-[inherit] uppercase")}
+        >
+          <DisclosureChevron expanded={expanded} />
+          {icon}
+          {title}
+        </button>
       </h2>
       <div
+        id={bodyId}
+        hidden={!expanded}
         className={cn(
           "bg-card rounded-xl border p-3",
           // Flat below `lg`: the sheet is already a card, and a card inside it (with the tool
