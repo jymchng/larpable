@@ -143,6 +143,26 @@ Verified: 816/816 across composer, chat, nav, mobile, app, preview, ports tests.
 scroll survive switching; only the active frame paints). The desktop run stopped at step 2: the
 guest's Bun download failed with TLS errors through the network proxy (infrastructure, retry).
 
+## UI changes (2026-12-03, batch 5) and TypeScript 7
+
+- One consolidated `AppSidebar` on every surface (desktop rail + below-`lg` sheet): Navigate,
+  Workspace (stages, Changes, Build output), Project, App, foot. `WorkspaceDrawer` deleted; the
+  workspace's toggle opens the shell's sheet. Removed: phone surface switcher (Projects/Workspace
+  tabs), header Connectors icon, Recent projects on the landing page and in the sidebar.
+  Projects page "New project" is a + icon button.
+- Toasts redesigned (`components/toast.tsx`): popover-surface cards, tinted tone glyph, lifetime
+  hairline; hover/focus pauses the real timer (`useToast` pause/resume); optional title/action;
+  warning/danger are `role="alert"`; max three visible, older collapse into "+N more".
+- Workspace writes during boot wait for `ready` instead of throwing `NotReadyError` (the
+  "Cannot write /workspace/package.json while … booting" error is gone; `tests/boot-race.test.tsx`).
+- TypeScript 5.9 → 7.0.2 (native compiler): `bun run typecheck` ~1 min instead of 10+ min.
+  `baseUrl` removed from both tsconfigs (TS 7 dropped it; Vite/Vitest alias `@/` themselves);
+  one `Uint8Array<ArrayBuffer>` narrowing in `src/connectors/auth/pkce.ts`.
+Verified: typecheck clean under TS 7; toast/notification/boot-race 54/54; PKCE/vault 90/90;
+shell/sidebar/landing/projects/mobile/toast suites 163/171 — the 8 failures (first-run-readiness
+"System Status" wording, landing TemplateGallery count, dashboard-regions) are pre-existing: the
+same files fail 15 on the previous HEAD.
+
 ## In progress: PRD 07 — Browser & port forwarding
 
 **Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
