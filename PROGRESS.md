@@ -62,6 +62,22 @@ leave something untested. Corrected in `docs/prd-queue-status.md`, where an earl
 otherwise. PRD 09's blocker is narrower and real: it needs a `git` binary inside the guest, which
 nothing in the repo installs.
 
+## Done: PRD 08 §5.1–5.2 — terminal text size + tab rename (2026-12-03)
+
+From the audit's item 3. `src/ui/terminal-preferences.ts` (pure store: offered sizes, snapping
+parser, never-throws reads/writes, a `useSyncExternalStore` subscription shared by Settings and
+the pane); `terminal-tabs.ts` gains `normalizeTabLabel`/`renameTab`; the pane gets the `A−`/`A+`
+header and double-click-to-rename.
+
+- Font size goes to a running shell via `setFontSize`, never by re-running the shell effect:
+  that would close the pty and kill a running build.
+- A blank name keeps the old label; the tab strip never shows an unlabelled shell.
+- **The pane's test harness was flaky and the cause was real**: a fixed 250 ms sleep did not
+  cover xterm's first dynamic import. It now waits for the connected state. 4/4 consecutive runs.
+- Mutation-checked both behaviours (hardcoded size → 4 failures; no blank-name guard → 5).
+
+Remaining in 08 P2: search-in-output, tab restart, live cwd, open-cwd-in-Explorer.
+
 ## Done: PRD 07 §9.1 — `browser_snapshot` (2026-12-03)
 
 The agent can now read the page it built: URL, title, viewport, and an outline of landmarks,

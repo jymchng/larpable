@@ -233,6 +233,23 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the terminal's text size, and renameable tabs (PRD 08 §5.1–5.2)
+
+- **Text size**: five sizes (11, 12, 12.5, 14, 16 px), chosen in **Settings → Editor** or stepped
+  from the pane's own `A−`/`A+` header (`src/ui/terminal-preferences.ts`). Stored per browser
+  rather than per project, and applied to a *running* shell through `setFontSize` — re-running the
+  shell effect would close the pty, so a font-size click would kill a running build. Nothing is
+  trusted from storage: a hand-edited value snaps to an offered size, and the steppers disable at
+  the ends rather than wrapping.
+- **Tab rename**: double-click a label to edit, Enter commits, Escape reverts. A name that
+  normalizes to nothing keeps the old label rather than leaving an unlabelled tab; long names are
+  cut rather than refused, because a commit button that appears broken is worse than a short label.
+- **A flaky harness fixed honestly**: `mountPanel` slept a fixed 250 ms, but the *first* mount in
+  a file pays for xterm's dynamic imports, so the shell had not opened and the test saw zero
+  Terminals. It now waits for the observable outcome (the shell reporting itself connected) rather
+  than a duration — 4/4 consecutive runs green. Both behaviours were mutation-checked: hardcoding
+  the font size fails 4 tests, dropping the blank-name guard fails 5.
+
 ### Added — the agent can look at the page it built (PRD 07 §9.1)
 
 - **`browser_snapshot`** (`src/agent/tools/browser.ts`): reports the preview's URL, title,
