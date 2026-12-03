@@ -113,7 +113,14 @@ endpoint. On top of that:
   header containing CR/LF is refused rather than sent (no header injection); the request target
   must be an origin-form path;
 - limits bound memory and time: response head 64 KiB, request body 32 MiB, 30 s to the head,
-  5 min of silence mid-body; a cancelled frame closes the guest socket;
+  5 min of silence mid-body. The body cap is enforced in the service worker *before* the bytes are
+  held (`MAX_REQUEST_BODY_BYTES`, asserted equal to the gateway's limit): a `Content-Length` over
+  it is answered 413 without reading, and a body without one is read incrementally and its reader
+  cancelled the moment it passes the cap; the page checks again before dialling. A cancelled
+  frame closes the guest socket at any stage — the FetchEvent request's `signal` (navigation,
+  `AbortController`, iframe removed) posts `{t:"cancel"}` before the response head as well as
+  mid-body, the page aborts `guestHttpRequest`, and a page whose claim arrives after the request
+  is over is released without dialling;
 - the guest's cookies are kept per port on the page, never in the browser's cookie jar.
 
 #### The WebSocket tunnel

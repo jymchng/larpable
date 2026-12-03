@@ -381,14 +381,120 @@ function hasRequestBody(request) {
   return method !== "GET" && method !== "HEAD";
 }
 
-async function requestBodyOf(request) {
-  if (!hasRequestBody(request) || typeof request.arrayBuffer !== "function") return null;
+/**
+ * The largest request body the worker forwards: the same number as the gateway's
+ * `DEFAULT_GUEST_HTTP_LIMITS.maxRequestBodyBytes` (`src/gateway/http.ts`), which
+ * `tests/gateway/port-route.test.ts` asserts. The worker enforces it *before* it holds the bytes,
+ * so an oversized upload never fills the worker's memory: a `Content-Length` over the cap is
+ * refused without reading anything, and a body without one is read chunk by chunk and abandoned
+ * (its reader cancelled) the moment it passes the cap.
+ */
+export const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
+
+/** The declared `Content-Length` as a number, or null when absent or not a plain integer. */
+export function declaredContentLength(request) {
+  const raw = request.headers?.get?.("content-length") ?? null;
+  if (raw === null) return null;
+  const trimmed = String(raw).trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/** The 413 the frame sees for an upload over the cap. */
+export function requestTooLargeResponse(maxBytes = MAX_REQUEST_BODY_BYTES, size = null) {
+  const limit = `${String(Math.round(maxBytes / (1024 * 1024)))} MiB (${String(maxBytes)} bytes)`;
+  return textResponse(
+    413,
+    size === null
+      ? `The request body is larger than the preview's ${limit} upload limit, so it was not sent to the app.`
+      : `The request body (${String(size)} bytes) is larger than the preview's ${limit} upload limit, ` +
+          "so it was not sent to the app.",
+  );
+}
+
+/**
+ * Read a request's body, never holding more than `maxBytes` of it.
+ *
+ * Resolves `{ body }` (an `ArrayBuffer`, or null for none) or `{ tooLarge: true, size }` — `size`
+ * is the declared length when that is what gave it away, null when the stream overran.
+ */
+export async function readRequestBody(request, maxBytes = MAX_REQUEST_BODY_BYTES) {
+  if (!hasRequestBody(request)) return { body: null };
+  const declared = declaredContentLength(request);
+  if (declared !== null && declared > maxBytes) return { tooLarge: true, size: declared };
+
+  const stream = request.body ?? null;
+  if (stream !== null && typeof stream.getReader === "function") {
+    let reader;
+    try {
+      reader = stream.getReader();
+    } catch {
+      return { body: null };
+    }
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        const chunk = next.value instanceof Uint8Array ? next.value : new Uint8Array(next.value);
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel("the request body is over the preview's upload limit").catch(() => undefined);
+          return { tooLarge: true, size: null };
+        }
+        chunks.push(chunk);
+      }
+    } catch {
+      return { body: null };
+    }
+    if (total === 0) return { body: null };
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { body: out.buffer };
+  }
+
+  // No readable stream (an engine that does not expose one, a test double): buffer, then check.
+  // The declared length above has already refused an announced oversized upload.
+  if (typeof request.arrayBuffer !== "function") return { body: null };
   try {
     const body = await request.arrayBuffer();
-    return body.byteLength === 0 ? null : body;
+    if (body.byteLength > maxBytes) return { tooLarge: true, size: body.byteLength };
+    return { body: body.byteLength === 0 ? null : body };
   } catch {
-    return null;
+    return { body: null };
   }
+}
+
+/** The request's `AbortSignal` (Chromium sets one on a FetchEvent's request), when it has one. */
+function abortSignalOf(request) {
+  const signal = request.signal ?? null;
+  if (signal === null || typeof signal !== "object" || typeof signal.addEventListener !== "function") return null;
+  return signal;
+}
+
+/** Tell the page a request is over and close the channel; safe on a closed port. */
+function cancelPort(port, reason) {
+  try {
+    port.postMessage({ t: "cancel", reason });
+  } catch {
+    // gone
+  }
+  try {
+    port.close();
+  } catch {
+    // already closed
+  }
+}
+
+/** What a request the frame abandoned resolves with. Nobody reads it: the browser has moved on. */
+function abortedResponse() {
+  return textResponse(499, "The preview cancelled this request.");
 }
 
 /** Build a `Response` from a page's head message, falling back for a status `Response` refuses. */
@@ -422,10 +528,15 @@ function responseFrom(head, body, decorate) {
  * is the guest's sending pace. Cancelling it (navigation, abort) tells the page, which closes the
  * guest socket. A page that stops answering mid-body errors the stream after `stallMs`, rather
  * than leaving the frame loading forever.
+ *
+ * `options.signal` is the frame's own abort (the FetchEvent request's `signal`): at any stage —
+ * before the head as much as mid-body — it posts `{t:"cancel"}` so the page aborts the guest
+ * exchange and closes the socket.
  */
 export function streamForwardReply(port, options) {
   const decorate = options.decorate ?? (() => undefined);
   const stallMs = options.stallMs ?? FORWARD_STREAM_STALL_MS;
+  const signal = options.signal ?? null;
 
   return new Promise((resolve) => {
     let controller = null;
@@ -437,9 +548,28 @@ export function streamForwardReply(port, options) {
       if (stallTimer !== null) clearTimeout(stallTimer);
       stallTimer = null;
     };
+    const onAbort = () => {
+      if (done) return;
+      try {
+        port.postMessage({ t: "cancel", reason: "aborted" });
+      } catch {
+        // gone
+      }
+      if (controller === null) {
+        resolve(abortedResponse());
+      } else {
+        try {
+          controller.error(new Error("The preview cancelled this request."));
+        } catch {
+          // already closed
+        }
+      }
+      finish();
+    };
     const finish = () => {
       done = true;
       clearStall();
+      signal?.removeEventListener?.("abort", onAbort);
       const resume = pendingPull;
       pendingPull = null;
       resume?.();
@@ -511,6 +641,13 @@ export function streamForwardReply(port, options) {
       }
     };
     port.start?.();
+    if (signal !== null) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     const transfer = options.body ? [options.body] : [];
     port.postMessage({ t: "body", body: options.body ?? null }, transfer);
   });
@@ -546,19 +683,44 @@ export function forwardRequest(request, options) {
         "It may still be compiling; reload the preview.",
     );
 
+  const maxBodyBytes = options.maxBodyBytes ?? MAX_REQUEST_BODY_BYTES;
+  const signal = abortSignalOf(request);
+
+  // An announced oversized upload is refused before any page is asked or any byte is read.
+  if (hasRequestBody(request)) {
+    const declared = declaredContentLength(request);
+    if (declared !== null && declared > maxBodyBytes) {
+      return Promise.resolve(requestTooLargeResponse(maxBodyBytes, declared));
+    }
+  }
+  if (signal?.aborted === true) return Promise.resolve(abortedResponse());
+
   return new Promise((resolve) => {
     let timer = null;
     let settled = false;
     let streamPort = null;
+    /** True once `streamForwardReply` owns the port (and with it, the abort). */
+    let streaming = false;
+
+    const onAbort = () => {
+      // Before the stream took over: tell a claiming page now, so it never dials the guest (or
+      // closes the socket it opened), and stop waiting. After, `streamForwardReply` handles it.
+      if (settled || streaming) return;
+      if (streamPort !== null) cancelPort(streamPort, "aborted");
+      settle(abortedResponse());
+    };
 
     const settle = (response) => {
       if (settled) return;
       settled = true;
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      signal?.removeEventListener?.("abort", onAbort);
       pendingForwards.delete(requestId);
       resolve(response);
     };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     timer = setTimeout(
       () => settle(options.fallback === undefined ? tooSlow() : options.fallback()),
@@ -568,28 +730,34 @@ export function forwardRequest(request, options) {
     pendingForwards.set(requestId, {
       /** A page said "this session is mine": the guest now has a real budget. */
       claim(port) {
-        if (settled) return;
+        if (settled) {
+          // Too late (the ownership window closed, or the frame gave up): release the page.
+          if (port !== undefined && port !== null) cancelPort(port, "expired");
+          return;
+        }
         if (timer !== null) clearTimeout(timer);
         timer = setTimeout(() => {
-          if (streamPort !== null) {
-            try {
-              streamPort.postMessage({ t: "cancel", reason: "timeout" });
-              streamPort.close();
-            } catch {
-              // gone
-            }
-          }
+          if (streamPort !== null) cancelPort(streamPort, "timeout");
           settle(tooSlow());
         }, timeoutMs);
         if (port === undefined || port === null || streamPort !== null) return;
         streamPort = port;
-        void requestBodyOf(request).then((body) =>
-          streamForwardReply(port, {
-            body,
+        void readRequestBody(request, maxBodyBytes).then((read) => {
+          if (settled) return;
+          if (read.tooLarge === true) {
+            // The page is waiting for the body: tell it there is none, so it never dials the guest.
+            cancelPort(port, "request body too large");
+            settle(requestTooLargeResponse(maxBodyBytes, read.size ?? null));
+            return;
+          }
+          streaming = true;
+          return streamForwardReply(port, {
+            body: read.body,
             decorate: options.decorate ?? ((headers) => headers.set("x-larpable-served-by", "app")),
             ...(options.stallMs === undefined ? {} : { stallMs: options.stallMs }),
-          }).then(settle),
-        );
+            ...(signal === null ? {} : { signal }),
+          }).then(settle);
+        });
       },
       /** The page's bytes. */
       reply(reply) {
@@ -627,9 +795,15 @@ export function settleForward(message) {
  * the request to the streamed answer.
  */
 export function claimForward(message, port) {
+  const channel = port ?? message.port ?? null;
   const pending = pendingForwards.get(message.requestId);
-  if (pending === undefined) return false;
-  pending.claim(port ?? message.port ?? null);
+  if (pending === undefined) {
+    // A claim for a request that is already over (answered by the fallback, timed out, aborted):
+    // the page is waiting on this port for a body, so release it rather than leave it waiting.
+    if (channel !== null) cancelPort(channel, "expired");
+    return false;
+  }
+  pending.claim(channel);
   return true;
 }
 

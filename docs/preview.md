@@ -155,7 +155,7 @@ below) uses a second set:
 | page → worker | `larpable:preview:forward:claim` | `{ requestId, stream: true }` **plus a transferred `MessagePort`** — "mine" |
 | worker → page (port) | `{t:"body", body}` | the request body (`ArrayBuffer` or null), once |
 | page → worker (port) | `{t:"head", status, statusText, headers, hasBody}` | headers as ordered pairs |
-| worker → page (port) | `{t:"pull"}` / `{t:"cancel"}` | one chunk wanted / the frame stopped reading |
+| worker → page (port) | `{t:"pull"}` / `{t:"cancel", reason}` | one chunk wanted / the request is over: the frame aborted or stopped reading (at any stage, before or after the head), the upload was over the cap, the claim came too late, or the 30 s budget ran out |
 | page → worker (port) | `{t:"chunk", bytes}` / `{t:"end"}` / `{t:"error", message}` | the streamed body |
 | page → worker | `larpable:preview:forward:reply` | the legacy single answer, for a claim without a port |
 
@@ -412,6 +412,18 @@ What the gateway does to a request and its answer, and nothing more:
   a status from the error code: 502 "Nothing is listening on port 3000 inside the workspace
   (connection refused)", 504 timeout, 413 too large, 403 for a port the workspace has not
   approved (`isPortAllowed`).
+- **The upload cap is enforced in the worker**, before it holds the bytes: `MAX_REQUEST_BODY_BYTES`
+  in `public/preview-sw.js` is the same 32 MiB (a test asserts it equals
+  `DEFAULT_GUEST_HTTP_LIMITS.maxRequestBodyBytes`). A `Content-Length` over it gets a plain-text
+  413 without a byte read or a page asked; a body without one is read chunk by chunk and its
+  reader cancelled as soon as it passes the cap (413, and the claiming page is told to cancel, so
+  the guest is never dialled). `servePortRequest` refuses an oversized body again, defensively.
+- **Cancellation reaches the guest at any stage.** The worker listens to the FetchEvent request's
+  `signal` (feature-detected): navigating away, an `AbortController` on `fetch()`, or removing the
+  iframe posts `{t:"cancel"}` over the request's port even before the response head, the page's
+  `ForwardStream.signal` aborts `guestHttpRequest`, and the guest socket closes. A claim that
+  arrives after the request is over (fallback answered, aborted) is released at once rather than
+  left waiting for a body.
 - **WebSockets and HMR are carried by a tunnel**, not by the worker (next section). The HTTP
   path itself still refuses a `101` (`upgrade-not-supported`).
 - **Not carried yet:** HTTPS to guest servers, keep-alive (one connection per request).

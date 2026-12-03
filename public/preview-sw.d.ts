@@ -70,6 +70,8 @@ export interface ForwardRequestOptions {
   decorate?: (headers: Headers) => void;
   /** How long a streamed body may go without a chunk. Default 5 min. */
   stallMs?: number;
+  /** The request body cap. Default `MAX_REQUEST_BODY_BYTES`. */
+  maxBodyBytes?: number;
 }
 
 /** The request shape the worker reads. A DOM `Request` satisfies it. */
@@ -79,8 +81,30 @@ export interface ForwardableRequest {
   headers?: Headers;
   mode?: string;
   destination?: string;
+  /** Read incrementally (and cancelled past the cap) when present. */
+  body?: ReadableStream<Uint8Array> | null;
   arrayBuffer?: () => Promise<ArrayBuffer>;
+  /** The frame's abort (a FetchEvent request's `signal`): cancels the forward at any stage. */
+  signal?: AbortSignal;
 }
+
+/**
+ * The largest request body the worker forwards. Equal to the gateway's
+ * `DEFAULT_GUEST_HTTP_LIMITS.maxRequestBodyBytes` (asserted in `tests/gateway/port-route.test.ts`).
+ */
+export const MAX_REQUEST_BODY_BYTES: number;
+
+/** The request's declared `Content-Length`, or null when absent or malformed. */
+export function declaredContentLength(request: { headers?: Headers }): number | null;
+
+/** The 413 plain-text answer for an upload over the cap. */
+export function requestTooLargeResponse(maxBytes?: number, size?: number | null): Response;
+
+/** Read a request body without ever holding more than `maxBytes` of it. */
+export function readRequestBody(
+  request: ForwardableRequest,
+  maxBytes?: number,
+): Promise<{ body: ArrayBuffer | null; tooLarge?: undefined } | { tooLarge: true; size: number | null }>;
 
 /** The worker's end of a stream channel: a `MessagePort` or anything shaped like one. */
 export interface StreamPortLike {
@@ -129,7 +153,13 @@ export function requestHeaderPairs(request: { headers?: Headers }): Array<[strin
 /** The worker's end of a streamed forward: sends the body, resolves on the page's head. */
 export function streamForwardReply(
   port: StreamPortLike,
-  options: { body: ArrayBuffer | null; decorate?: (headers: Headers) => void; stallMs?: number },
+  options: {
+    body: ArrayBuffer | null;
+    decorate?: (headers: Headers) => void;
+    stallMs?: number;
+    /** The frame's abort: posts `{t:"cancel"}` at any stage, before or after the head. */
+    signal?: AbortSignal;
+  },
 ): Promise<Response>;
 
 export function forwardResponse(reply: { status?: number; headers?: Record<string, string>; body?: ArrayBuffer | null }): Response;

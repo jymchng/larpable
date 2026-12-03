@@ -7,15 +7,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  MAX_REQUEST_BODY_BYTES,
   claimForward,
   clientRouteFor,
+  declaredContentLength,
   decoratePortResponseHeaders,
   forwardRequest,
   isWsShimRequest,
   noGatewayResponse,
   portRouteOf,
+  readRequestBody,
   requestHeaderPairs,
   streamForwardReply,
+  type ForwardableRequest,
 } from "../../public/preview-sw.js";
 import { CookieJar } from "../../src/gateway/cookies";
 import {
@@ -29,7 +33,7 @@ import {
   servePortRequest,
   type GatewayMessageEvent,
 } from "../../src/gateway/port-route";
-import { readAllBytes } from "../../src/gateway/http";
+import { DEFAULT_GUEST_HTTP_LIMITS, readAllBytes } from "../../src/gateway/http";
 import { FORWARD_CLAIM_MESSAGE, attachPreviewForwarder } from "../../src/preview/forwarder";
 import { exactBuffer, openForwardStream, type PortLike } from "../../src/preview/forward-channel";
 import { bytesOf, fakeConnect, textOf, type FakeServer } from "./fake-socket";
@@ -63,7 +67,11 @@ function container() {
 }
 
 /** Run one browser request through worker → page → guest, like the fetch handler does. */
-function viaWorker(page: ReturnType<typeof container>, request: Request, options: { url?: string; ownershipMs?: number } = {}) {
+function viaWorker(
+  page: ReturnType<typeof container>,
+  request: ForwardableRequest,
+  options: { url?: string; ownershipMs?: number; timeoutMs?: number; post?: (message: unknown) => void } = {},
+) {
   const url = options.url ?? request.url;
   const route = portRouteOf(url);
   if (route === null) throw new Error(`not a port route: ${url}`);
@@ -71,10 +79,10 @@ function viaWorker(page: ReturnType<typeof container>, request: Request, options
     url,
     buildId: route.routeId,
     ownershipMs: options.ownershipMs ?? 1_000,
-    timeoutMs: 5_000,
+    timeoutMs: options.timeoutMs ?? 5_000,
     fallback: () => noGatewayResponse(route.port),
     decorate: (headers) => decoratePortResponseHeaders(headers, request),
-    post: (message) => queueMicrotask(() => page.deliver(message)),
+    post: options.post ?? ((message) => queueMicrotask(() => page.deliver(message))),
   });
 }
 
@@ -395,7 +403,265 @@ describe("port route, worker to guest and back", () => {
   });
 });
 
+/** A body stream that hands out the same `chunk` forever, counting pulls and noting a cancel. */
+function endlessBody(chunk: Uint8Array) {
+  const seen = { pulls: 0, cancelled: null as unknown };
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        seen.pulls += 1;
+        controller.enqueue(chunk);
+      },
+      cancel(reason) {
+        seen.cancelled = reason ?? "cancelled";
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { stream, seen };
+}
+
+describe("request body cap (PRD 07 §16 limits)", () => {
+  it("is the gateway's own limit, so the worker and the page cannot disagree", () => {
+    expect(MAX_REQUEST_BODY_BYTES).toBe(DEFAULT_GUEST_HTTP_LIMITS.maxRequestBodyBytes);
+  });
+
+  it("refuses a Content-Length over the cap with a 413 before reading a byte or asking a page", async () => {
+    const page = container();
+    const guest = fakeConnect();
+    attachPortGateway({ container: page, connect: guest.connect });
+    const { stream, seen } = endlessBody(new Uint8Array(1024));
+    const arrayBuffer = vi.fn(() => Promise.resolve(new ArrayBuffer(0)));
+    const post = vi.fn();
+    const response = await viaWorker(
+      page,
+      {
+        url: `${ORIGIN}/__preview__/port-3000/upload`,
+        method: "POST",
+        headers: new Headers({ "content-length": String(MAX_REQUEST_BODY_BYTES + 1) }),
+        body: stream,
+        arrayBuffer,
+      },
+      { post },
+    );
+    expect(response.status).toBe(413);
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
+    const text = await response.text();
+    expect(text).toContain(`(${String(MAX_REQUEST_BODY_BYTES + 1)} bytes)`);
+    expect(text).toContain("32 MiB");
+    expect(seen.pulls).toBe(0);
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(guest.calls).toHaveLength(0);
+  });
+
+  it("cancels a streamed upload the moment it passes the cap, answers 413, and never dials the guest", async () => {
+    const page = container();
+    const guest = fakeConnect();
+    const errors: string[] = [];
+    const gateway = attachPortGateway({ container: page, connect: guest.connect, onError: (message) => errors.push(message) });
+    // The same 1 MiB view enqueued again and again: the test holds no 32 MiB itself.
+    const mib = new Uint8Array(1024 * 1024);
+    const { stream, seen } = endlessBody(mib);
+    const response = await viaWorker(page, {
+      url: `${ORIGIN}/__preview__/port-3000/upload`,
+      method: "POST",
+      headers: new Headers({ "content-type": "application/octet-stream" }),
+      body: stream,
+    });
+    expect(response.status).toBe(413);
+    expect(await response.text()).toContain("upload limit");
+    expect(seen.cancelled).not.toBeNull();
+    // Stopped one chunk past the cap (plus at most a chunk of read-ahead), not at the end of the stream.
+    const capChunks = MAX_REQUEST_BODY_BYTES / mib.byteLength;
+    expect(seen.pulls).toBeGreaterThan(capChunks);
+    expect(seen.pulls).toBeLessThanOrEqual(capChunks + 2);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(guest.calls).toHaveLength(0);
+    expect(errors).toEqual([]);
+    expect(gateway.answered()).toBe(0);
+  });
+
+  it("reads a body under the cap without a Content-Length, chunk by chunk", async () => {
+    const chunks = [bytesOf("ab"), bytesOf("cd"), bytesOf("e")];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const read = await readRequestBody({ url: ORIGIN, method: "PUT", body: stream }, 5);
+    expect(read.tooLarge).toBeUndefined();
+    expect(textOf(new Uint8Array((read as { body: ArrayBuffer }).body))).toBe("abcde");
+    const over = await readRequestBody(
+      {
+        url: ORIGIN,
+        method: "PUT",
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+          },
+        }),
+      },
+      4,
+    );
+    expect(over).toEqual({ tooLarge: true, size: null });
+    // No stream to read: the buffered fallback still checks the size.
+    const buffered = await readRequestBody(
+      { url: ORIGIN, method: "POST", arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) },
+      4,
+    );
+    expect(buffered).toEqual({ tooLarge: true, size: 8 });
+    expect(await readRequestBody({ url: ORIGIN, method: "GET" })).toEqual({ body: null });
+  });
+
+  it("parses only a plain integer Content-Length", () => {
+    const of = (value: string) => declaredContentLength({ headers: new Headers({ "content-length": value }) });
+    expect(of("12")).toBe(12);
+    expect(of(" 7 ")).toBe(7);
+    expect(of("-1")).toBeNull();
+    expect(of("1e9")).toBeNull();
+    expect(of("99999999999999999999")).toBeNull();
+    expect(declaredContentLength({ headers: new Headers() })).toBeNull();
+    expect(declaredContentLength({})).toBeNull();
+  });
+
+  it("the page refuses an oversized buffered body itself, without dialling", async () => {
+    const guest = fakeConnect();
+    const answer = await servePortRequest(
+      { port: 3000, method: "POST", target: "/", headers: [], body: new Uint8Array(65), appOrigin: ORIGIN },
+      { connect: guest.connect, limits: { maxRequestBodyBytes: 64 } },
+    );
+    expect(answer.status).toBe(413);
+    expect(textOf(answer.body as Uint8Array)).toContain("64-byte upload limit");
+    expect(guest.calls).toHaveLength(0);
+  });
+});
+
+describe("cancellation at any stage", () => {
+  it("closes the guest socket when the frame aborts before the response head", async () => {
+    const page = container();
+    let server!: FakeServer;
+    let markReceived!: () => void;
+    const received = new Promise<void>((resolve) => {
+      markReceived = resolve;
+    });
+    const connect = fakeConnect(async (s) => {
+      server = s;
+      await s.request();
+      markReceived();
+      // ...and never answers.
+    });
+    const errors: string[] = [];
+    const gateway = attachPortGateway({ container: page, connect: connect.connect, onError: (message) => errors.push(message) });
+    const abort = new AbortController();
+    const pending = viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/slow`, { signal: abort.signal }));
+    await received;
+    expect(server.closed).toBe(false);
+    abort.abort();
+    const response = await pending;
+    expect(response.status).toBe(499);
+    await vi.waitFor(() => expect(server.closed).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // A cancellation is neither an answer nor a failure, and nothing is left waiting.
+    expect(gateway.answered()).toBe(0);
+    expect(errors).toEqual([]);
+    expect(connect.calls).toHaveLength(1);
+  });
+
+  it("does not dial the guest when the frame aborts before any page claimed it", async () => {
+    const page = container();
+    const guest = fakeConnect();
+    attachPortGateway({ container: page, connect: guest.connect });
+    const abort = new AbortController();
+    const held: unknown[] = [];
+    const pending = viaWorker(
+      page,
+      new Request(`${ORIGIN}/__preview__/port-3000/form`, { method: "POST", body: "x=1", signal: abort.signal }),
+      { post: (message) => held.push(message) },
+    );
+    abort.abort();
+    expect((await pending).status).toBe(499);
+    // The page's claim arrives after the frame gave up: the worker releases it at once.
+    expect(held).toHaveLength(1);
+    page.deliver(held[0]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(guest.calls).toHaveLength(0);
+  });
+
+  it("answers at once for a request that was aborted before it reached the worker", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const post = vi.fn();
+    const response = await viaWorker(container(), new Request(`${ORIGIN}/__preview__/port-3000/`, { signal: abort.signal }), { post });
+    expect(response.status).toBe(499);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("errors the body and closes the guest socket when the frame aborts mid-body", async () => {
+    const page = container();
+    let server!: FakeServer;
+    const guest = fakeConnect(async (s) => {
+      server = s;
+      await s.request();
+      s.send("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n");
+    });
+    attachPortGateway({ container: page, connect: guest.connect });
+    const abort = new AbortController();
+    const response = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/stream`, { signal: abort.signal }));
+    const reader = response.body!.getReader();
+    expect(textOf((await reader.read()).value!)).toBe("first");
+    abort.abort();
+    await expect(reader.read()).rejects.toThrow(/cancelled/);
+    await vi.waitFor(() => expect(server.closed).toBe(true));
+  });
+
+  it("still turns a claimed request the guest never answers into a 504, and closes the socket", async () => {
+    const page = container();
+    let server: FakeServer | null = null;
+    const guest = fakeConnect(async (s) => {
+      server = s;
+      await s.request();
+    });
+    attachPortGateway({ container: page, connect: guest.connect });
+    const response = await viaWorker(page, new Request(`${ORIGIN}/__preview__/port-3000/hang`), { timeoutMs: 50 });
+    expect(response.status).toBe(504);
+    expect(await response.text()).toContain("did not answer");
+    await vi.waitFor(() => expect((server as FakeServer | null)?.closed).toBe(true));
+  });
+
+  it("releases a page whose claim arrives after the ownership window closed", async () => {
+    const page = container();
+    const guest = fakeConnect();
+    attachPortGateway({ container: page, connect: guest.connect });
+    const held: unknown[] = [];
+    const response = await viaWorker(
+      page,
+      new Request(`${ORIGIN}/__preview__/port-3000/late`, { method: "POST", body: "late" }),
+      { ownershipMs: 5, post: (message) => held.push(message) },
+    );
+    expect(response.status).toBe(502);
+    page.deliver(held[0]);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(guest.calls).toHaveLength(0);
+  });
+});
+
 describe("servePortRequest", () => {
+  it("does not dial the guest for a request that is already cancelled", async () => {
+    const guest = fakeConnect();
+    const abort = new AbortController();
+    abort.abort();
+    const answer = await servePortRequest(
+      { port: 3000, method: "GET", target: "/", headers: [], body: null, appOrigin: ORIGIN },
+      { connect: guest.connect, signal: abort.signal },
+    );
+    expect(answer.status).toBe(502);
+    expect(guest.calls).toHaveLength(0);
+  });
+
   it("rejects an invalid port and turns gateway failures into text answers", async () => {
     const guest = fakeConnect();
     const bad = await servePortRequest(
