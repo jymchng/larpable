@@ -415,6 +415,45 @@ describe("@ mentions", () => {
     expect(options()[0]!.textContent).toContain("Recent");
   });
 
+  it("offers the preview as @browser, and does not record it as a recent path", async () => {
+    // The preview is not a file, so the workspace search never returns it — without this the user
+    // has no way to discover the keyword exists (PRD 07 §9.3).
+    const service = createMemoryWorkspace(tree);
+    mount(<Harness service={service} />);
+    typeInto(input(), "what is wrong with @brow");
+    await settle();
+    const options = () => Array.from(document.querySelectorAll('[data-testid="composer-mentions"] [role="option"]'));
+    expect(options()[0]!.textContent).toContain("browser");
+    expect(options()[0]!.textContent).toContain("Preview");
+    press(input(), "Enter");
+    expect(latest.text).toBe("what is wrong with @browser ");
+
+    // A keyword is not a path: the preview entry must carry no "Recent" badge and must not be
+    // listed ahead of real files.
+    typeInto(input(), "@");
+    await settle();
+    // If the keyword had been recorded as a recent path, it would come back from `recent` and be
+    // ranked and badged exactly like a real file. It must be the *offered* entry: last, and
+    // described as the preview rather than as a recent file.
+    const labels = options().map((option) => option.textContent ?? "");
+    const previewIndex = labels.findIndex((label) => label.includes("browser"));
+    expect(previewIndex).toBeGreaterThan(0);
+    expect(labels[previewIndex]).toContain("the page open in the preview");
+    expect(labels[previewIndex]).not.toContain("Recent");
+    expect(labels.filter((label) => label.includes("browser"))).toHaveLength(1);
+  });
+
+  it("does not offer the preview once the query is clearly a file", async () => {
+    // `@guide` must stay a file search; a preview entry above it would push the match down for no reason.
+    const service = createMemoryWorkspace(tree);
+    mount(<Harness service={service} />);
+    typeInto(input(), "@guide");
+    await settle();
+    const labels = Array.from(document.querySelectorAll('[data-testid="composer-mentions"] [role="option"]')).map((option) => option.textContent ?? "");
+    expect(labels.some((label) => label.includes("browser"))).toBe(false);
+    expect(labels[0]).toContain("guide.md");
+  });
+
   it("navigates into directories with Tab and can mention the folder itself", async () => {
     const service = createMemoryWorkspace(tree);
     mount(<Harness service={service} />);

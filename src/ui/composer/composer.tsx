@@ -17,7 +17,7 @@
  * or reject, and the draft stays with a sentence saying why (§5.3 "never silently discard").
  */
 
-import { CircleStop, Eraser, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
+import { CircleStop, Eraser, Globe, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -47,6 +47,7 @@ import {
   type MentionSearch,
   type MentionSearchState,
 } from "@/composer/mentions";
+import { browserMentionSuggestion, isBrowserMention } from "@/composer/browser-context";
 import {
   EMPTY_DRAFT,
   type ComposerAttachment,
@@ -307,17 +308,36 @@ export function Composer({
     if (mentionQuery !== null) search.current?.query(mentionQuery);
   }, [mentionQuery, service]);
 
-  const mentionCandidates: (MentionCandidate & { recent?: boolean; self?: boolean })[] = useMemo(() => {
+  const mentionCandidates: (MentionCandidate & { recent?: boolean; self?: boolean; browser?: boolean })[] = useMemo(() => {
     if (mentionQuery === null || mentionState.status !== "ready" || mentionState.query !== mentionQuery) return [];
+
+    /**
+     * The preview is offered alongside files (PRD 07 §9.3).
+     *
+     * It is not a file, so the workspace search never returns it — but the user has no way to learn
+     * a keyword exists unless the menu shows it. Offered only when the query could be that keyword
+     * (`@b`, `@browser`, or nothing typed yet), so it does not crowd out a real file search.
+     */
+    const browserEntry = (): (MentionCandidate & { browser: true })[] => {
+      const suggestion = browserMentionSuggestion();
+      if (mentionQuery === "") return [{ ...suggestion, kind: "file" as const, browser: true }];
+      return isBrowserMention(mentionQuery) || suggestion.path.startsWith(mentionQuery.toLowerCase())
+        ? [{ ...suggestion, kind: "file" as const, browser: true }]
+        : [];
+    };
     if (mentionState.directory !== null) {
       const listing = mentionState.candidates;
       if (mentionQuery === "") {
         const recentItems = recent.map((path) => ({ path: path.replace(/\/+$/, ""), kind: path.endsWith("/") ? ("directory" as const) : ("file" as const), recent: true }));
         const seen = new Set(recentItems.map((item) => item.path));
-        return [...recentItems, ...listing.filter((item) => !seen.has(item.path))].slice(0, 30);
+        // Appended, not prepended: a real file the user can see is always the better first guess,
+        // and the preview is a fixed entry they can find at the end.
+        return [...recentItems, ...listing.filter((item) => !seen.has(item.path)), ...browserEntry()].slice(0, 30);
       }
       return [{ path: mentionState.directory, kind: "directory" as const, self: true }, ...listing];
     }
+    const browser = browserEntry();
+    if (browser.length > 0) return browser;
     return rankCandidates(
       mentionQuery,
       [...recent.map((path) => ({ path: path.replace(/\/+$/, ""), kind: path.endsWith("/") ? ("directory" as const) : ("file" as const) })), ...mentionState.candidates],
@@ -547,6 +567,14 @@ export function Composer({
     const candidate = mentionCandidates[index];
     if (candidate === undefined || token === null) return;
     const text = draftRef.current.text;
+    if (candidate.browser === true) {
+      // Insert the keyword but do not record it as a recent *path*: it is not one, and a stale
+      // "browser" in the recent-files list would rank against real files for ever.
+      const inserted = insertMention(text, token, candidate.path);
+      pendingCaret.current = inserted.caret;
+      updateDraft((current) => ({ ...current, text: inserted.text }));
+      return;
+    }
     if (candidate.kind === "directory" && navigate && candidate.self !== true) {
       const inserted = `@${candidate.path}/`;
       const next = `${text.slice(0, token.start)}${inserted}${text.slice(token.end)}`;
@@ -575,16 +603,26 @@ export function Composer({
   };
 
   const mentionItems: SuggestionItem[] = mentionCandidates.map((candidate) => ({
-    key: `${candidate.self === true ? "self:" : ""}${candidate.path}`,
+    key: `${candidate.browser === true ? "browser:" : candidate.self === true ? "self:" : ""}${candidate.path}`,
     primary: candidate.self === true ? `${candidate.path}/` : candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
     ...(candidate.self === true ? { secondary: "mention this folder" } : {}),
     icon:
-      candidate.kind === "directory" ? (
+      candidate.browser === true ? (
+        <Globe aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+      ) : candidate.kind === "directory" ? (
         <Folder aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
       ) : (
         <FileIcon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
       ),
-    ...(candidate.self === true ? {} : candidate.kind === "directory" ? { badge: "Tab to open ›" } : candidate.recent === true ? { badge: "Recent" } : {}),
+    ...(candidate.browser === true
+      ? { secondary: "the page open in the preview", badge: "Preview" }
+      : candidate.self === true
+        ? {}
+        : candidate.kind === "directory"
+          ? { badge: "Tab to open ›" }
+          : candidate.recent === true
+            ? { badge: "Recent" }
+            : {}),
   }));
 
   const mentionStatus: ReactNode =
