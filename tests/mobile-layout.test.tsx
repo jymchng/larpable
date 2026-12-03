@@ -273,6 +273,11 @@ describe("what a phone sees inside the panes", () => {
     expect(html).toContain("max-lg:text-base");
     expect(html).toContain("pointer-coarse:text-base");
     expect(html).toContain("text-[12.5px]");
+    // The placeholder is smaller than typed text; only the pseudo-element shrinks, so the
+    // field itself keeps its 16 px (iOS zooms on the field's font-size, not the hint's).
+    expect(html).toContain("max-lg:placeholder:text-[13px]");
+    expect(html).toContain("pointer-coarse:placeholder:text-[13px]");
+    expect(html).toContain("placeholder:text-[11.5px]");
     // Enter on a phone's keyboard inserts a newline; explicit Arrow action sends.
     expect(html.toLowerCase()).toContain('enterkeyhint="enter"');
     expect(html).toContain("min-h-[38px]");
