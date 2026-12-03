@@ -621,3 +621,93 @@
 [data-surface="workspace"] header[data-shell-chrome] {
   display: none;
 }
+
+/*
+ * The landing page has no rule under its header (user request: "remove the line before the
+ * sidebar toggle and Larpable header"). On Home the header is only the wordmark and the
+ * sidebar toggle — a divider under two pieces of chrome drew an edge the discovery page does
+ * not have, and the hero's own top margin already separates them. Scoped to `landing`: the
+ * Projects and Connectors surfaces are ordinary list pages whose content starts right at that
+ * edge, and there the rule is what keeps a scrolling list from running into the bar.
+ */
+[data-surface="landing"] header[data-shell-chrome] {
+  border-bottom-width: 0;
+}
+
+/*
+ * The live status line ("Thinking…", "Working — 2 tool calls running.").
+ *
+ * A run can sit in one state for a minute while the provider thinks, and a line that never
+ * changes is the same picture as a frozen app. So while `running` is true the words themselves
+ * move: a light sweep travels across the glyphs (`background-clip: text`, so the letterforms —
+ * not a box behind them — are what lights up), and the ellipsis is three dots that pulse in
+ * sequence, reading as a pulse rather than a punctuation mark.
+ *
+ * Everything is `opacity`/`background-position`: no layout, no paint of the row's box, so the
+ * transcript below never shifts because the status is animating. The global
+ * `prefers-reduced-motion` block above stops both — the row then simply holds its text, which
+ * is still a true statement of what is happening.
+ */
+.chat-status-live {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+}
+
+.chat-status-live__sweep {
+  background-image: linear-gradient(
+    100deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: chat-status-sweep 2.4s var(--ease-inout, ease-in-out) infinite;
+}
+
+@keyframes chat-status-sweep {
+  0% { background-position: 135% 0; }
+  100% { background-position: -35% 0; }
+}
+
+.chat-status-live__dots {
+  display: inline-flex;
+  gap: 1px;
+  margin-left: 1px;
+}
+
+.chat-status-live__dots > i {
+  width: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: chat-status-dot 1.1s var(--ease-inout, ease-in-out) infinite;
+}
+
+.chat-status-live__dots > i:nth-child(2) { animation-delay: 0.16s; }
+.chat-status-live__dots > i:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes chat-status-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-status-live__sweep {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+  .chat-status-live__dots > i {
+    /* The animation is what carries the dim state: stopping it must restore full ink, not
+       freeze the dots at the animation's dimmest frame. */
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}

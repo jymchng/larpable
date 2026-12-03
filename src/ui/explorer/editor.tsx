@@ -5,12 +5,27 @@
  *
  * Language modes are a map from the language id (`file-kind.ts`) to an extension loader, so a new
  * mode is one `registerLanguageLoader` call.
+ *
+ * Appearance is the user's, not this component's: `preferences` (`editor-preferences.ts`) decides
+ * the text size, the theme, whether a language mode is attached at all, the gutter's line
+ * numbers, the active-line band and the tab width. Two deliberate boundaries:
+ *
+ * - **The phone rule outranks the preference.** iOS zooms the page into any editable text under
+ *   16 px, so below `lg` and on a coarse pointer the editor stays 16 px whatever the preference
+ *   says; the chosen size takes over from `lg` up and on a fine pointer. The class list carries
+ *   that (`max-lg:text-base pointer-coarse:text-base`) and the preference is applied as a media
+ *   query inside the theme, so the bigger rule wins where it matters.
+ * - **"auto" is not a theme of its own.** The app's palette is `--background`/`--foreground`
+ *   driven by `<html class="dark">`, so "auto" reads that class and hands CodeMirror the plain
+ *   "light"/"dark" theme, exactly as before. A forced "light"/"dark" passes an Extension instead,
+ *   which pins the editor regardless of the app theme.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { EditorView, keymap } from "@codemirror/view";
-import { EditorSelection, Prec, type Extension } from "@codemirror/state";
+import { EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
+import { oneDark } from "@codemirror/theme-one-dark";
 import { openSearchPanel } from "@codemirror/search";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
@@ -20,6 +35,31 @@ import { html } from "@codemirror/lang-html";
 import { python } from "@codemirror/lang-python";
 
 import { languageFor } from "@/ui/explorer/file-kind";
+import type { EditorPreferences } from "@/ui/editor-preferences";
+
+/**
+ * A pinned *light* editor theme.
+ *
+ * CodeMirror's built-in "light" variant follows the app's own tokens, which are already the
+ * right colours for a light app — but a user who pins "light" while the app is dark is asking
+ * for a light editor inside a dark app, so this theme names a real light surface and dark ink
+ * explicitly instead of inheriting either from the page. It is deliberately tiny: fonts, tabs,
+ * line numbers and the active-line band all still come from CodeMirror's own defaults and from
+ * `preferences`, and this must not silently override them.
+ */
+const lightEditorTheme: Extension = EditorView.theme(
+  {
+    "&": { backgroundColor: "#ffffff", color: "#211f1c" },
+    ".cm-content": { caretColor: "#211f1c" },
+    ".cm-gutters": { backgroundColor: "#f7f5f1", color: "#6b6862", border: "none" },
+    ".cm-activeLine": { backgroundColor: "#00000008" },
+    ".cm-activeLineGutter": { backgroundColor: "#00000008" },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+      backgroundColor: "#0000001f",
+    },
+  },
+  { dark: false },
+);
 
 const loaders = new Map<string, () => Extension>([
   ["typescript", () => javascript({ typescript: true })],
@@ -47,6 +87,8 @@ export interface CodeEditorProps {
   value: string;
   readOnly: boolean;
   wordWrap: boolean;
+  /** The user's editor appearance (`editor-preferences.ts`). */
+  preferences: EditorPreferences;
   /** 1-based line to move the cursor to; `onLineShown` clears it. */
   line: number | null;
   onChange: (value: string) => void;
@@ -56,7 +98,7 @@ export interface CodeEditorProps {
   onView?: (view: EditorView | null) => void;
 }
 
-export function CodeEditor({ path, value, readOnly, wordWrap, line, onChange, onSave, onLineShown, onView }: CodeEditorProps): ReactNode {
+export function CodeEditor({ path, value, readOnly, wordWrap, preferences, line, onChange, onSave, onLineShown, onView }: CodeEditorProps): ReactNode {
   // State, not a ref: the view is created after the first commit, and "go to line" must run then.
   const [view, setView] = useState<EditorView | null>(null);
   const onSaveRef = useRef(onSave);
@@ -65,12 +107,34 @@ export function CodeEditor({ path, value, readOnly, wordWrap, line, onChange, on
   onViewRef.current = onView;
   const onLineShownRef = useRef(onLineShown);
   onLineShownRef.current = onLineShown;
-  const theme = typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
+  const appTheme: "dark" | "light" =
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light";
+  // "auto" follows the app's palette through CodeMirror's own light/dark themes — the same
+  // thing this component always did. A pinned choice is an Extension instead, so it cannot be
+  // swayed by `<html class="dark">`.
+  const pinnedTheme: "light" | "dark" | null = preferences.theme === "auto" ? null : preferences.theme;
+  const themeProp: "light" | "dark" | Extension = pinnedTheme ?? appTheme;
 
-  const extensions = useMemo(
-    () => [
-      languageExtension(path),
-      ...(wordWrap ? [EditorView.lineWrapping] : []),
+  const extensions = useMemo(() => {
+    // The phone rule outranks the preference: iOS zooms into editable text under 16 px, so the
+    // chosen size applies from `lg` up and on a fine pointer, and the base size stays 16 px
+    // exactly where the class list (`max-lg:text-base pointer-coarse:text-base`) says it does.
+    const base: Extension[] = [
+      // Syntax highlighting off is *no language mode at all* — plain text, not "code without
+      // colours": without the mode there is also no indentation/auto-close behaviour pretending
+      // it understood the file.
+      preferences.syntaxHighlighting ? languageExtension(path) : [],
+      EditorState.tabSize.of(preferences.tabSize),
+      EditorView.theme({
+        "&": { fontSize: `${String(preferences.fontSize)}px` },
+        "@media (max-width: 1023.98px)": { "&": { fontSize: "16px" } },
+        "@media (pointer: coarse)": { "&": { fontSize: "16px" } },
+      }),
+    ];
+    if (preferences.theme === "dark") base.push(oneDark);
+    if (preferences.theme === "light") base.push(lightEditorTheme);
+    if (wordWrap) base.push(EditorView.lineWrapping);
+    base.push(
       Prec.highest(
         keymap.of([
           {
@@ -84,9 +148,18 @@ export function CodeEditor({ path, value, readOnly, wordWrap, line, onChange, on
         ]),
       ),
       EditorView.contentAttributes.of({ "aria-label": `Contents of ${path}` }),
-    ],
-    [path, wordWrap],
-  );
+    );
+    return base;
+  }, [
+    path,
+    wordWrap,
+    preferences.syntaxHighlighting,
+    preferences.tabSize,
+    preferences.fontSize,
+    preferences.theme,
+    preferences.lineNumbers,
+    preferences.highlightActiveLine,
+  ]);
 
   useEffect(() => {
     if (line === null || view === null) return;
@@ -101,16 +174,23 @@ export function CodeEditor({ path, value, readOnly, wordWrap, line, onChange, on
   return (
     <CodeMirror
       data-testid="explorer-code-editor"
-      theme={theme}
+      theme={themeProp}
       value={value}
       height="100%"
       // 16 px below `lg` and on a coarse pointer: iOS zooms the page into any editable text
-      // smaller than that, and a code editor that zooms on every tap is unusable.
+      // smaller than that, and a code editor that zooms on every tap is unusable. The chosen
+      // size (`preferences.fontSize`) is applied by the theme's own media queries, so both paths
+      // land on 16 px where the phone rule applies and on the preference everywhere else.
       className="h-full min-h-0 text-[12px] max-lg:text-base pointer-coarse:text-base [&_.cm-editor]:h-full"
       readOnly={readOnly}
       editable={!readOnly}
       extensions={extensions}
-      basicSetup={{ lineNumbers: true, foldGutter: true, highlightActiveLine: !readOnly, searchKeymap: true }}
+      basicSetup={{
+        lineNumbers: preferences.lineNumbers,
+        foldGutter: true,
+        highlightActiveLine: preferences.highlightActiveLine && !readOnly,
+        searchKeymap: true,
+      }}
       onCreateEditor={(created) => {
         setView(created);
         onViewRef.current?.(created);

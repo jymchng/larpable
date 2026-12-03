@@ -18,6 +18,7 @@ import { canSave, isDirty, type EditorDocument } from "@/ui/explorer/save-state"
 import { previewKindFor } from "@/ui/explorer/file-kind";
 import { nameOf } from "@/ui/explorer/paths";
 import { CodeEditor, openFind } from "@/ui/explorer/editor";
+import type { EditorPreferences } from "@/ui/editor-preferences";
 import { MetadataBar } from "@/ui/explorer/metadata-bar";
 import { DiffView } from "@/ui/explorer/diff-view";
 import { ImagePreview, JsonPreview, MarkdownPreview, UnsupportedPreview } from "@/ui/explorer/preview";
@@ -32,6 +33,11 @@ export interface EditorPaneProps {
   tabs: TabsState;
   docs: ReadonlyMap<string, EditorDocument>;
   wordWrap: boolean;
+  /**
+   * The editor's appearance (`editor-preferences.ts`). Passed straight through to `CodeEditor`:
+   * the pane renders controls and content, it does not own the preferences.
+   */
+  editor: EditorPreferences;
   composerAvailable: boolean;
   onWordWrap: (value: boolean) => void;
   onActivate: (path: string) => void;
@@ -211,6 +217,7 @@ export function EditorPane(props: EditorPaneProps): ReactNode {
 function DocumentView({
   doc,
   wordWrap,
+  editor,
   composerAvailable,
   onWordWrap,
   onClose,
@@ -365,6 +372,7 @@ function DocumentView({
               value={doc.draft}
               readOnly={doc.readOnlyReason !== null}
               wordWrap={wordWrap}
+              preferences={editor}
               line={doc.line}
               onChange={(text) => onEdit(path, text)}
               onSave={() => onSave(path)}

@@ -246,6 +246,7 @@ describe("SettingsPage: collapsible sections", () => {
     const toggles = Array.from(container!.querySelectorAll<HTMLButtonElement>('[data-testid="settings-section-toggle"]'));
     expect(toggles.map((button) => button.dataset.section)).toEqual([
       "settings-section-general",
+      "settings-section-editor",
       "settings-section-ai",
       "settings-section-advanced",
     ]);

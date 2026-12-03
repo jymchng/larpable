@@ -141,4 +141,32 @@ describe("ChatPanel", () => {
     const html = render({ ...initialChat(), running: true, toolsRunning: 2 });
     expect(html).toContain("2 tool calls running");
   });
+
+  it("draws no rule under the status row, and animates the words only while a run is live", () => {
+    const running = render({ ...initialChat(), running: true, toolsRunning: 0 });
+    // The request that produced this test: "when the agent is Thinking…, under it there is a
+    // line, remove that line". The row keeps its words; it no longer draws a bottom border.
+    const row = running.match(/<div class="([^"]*)"[^>]*>\s*<p data-testid="chat-status"/)?.[1] ?? "";
+    expect(row).not.toContain("border-b");
+    // Active, so the words carry the sweep and the ellipsis is three travelling dots — the only
+    // evidence in a 60-second provider call that the app has not frozen.
+    expect(running).toContain('data-live="true"');
+    expect(running).toContain("chat-status-live__sweep");
+    expect(running).toContain("chat-status-live__dots");
+    // The sentence itself is unchanged: the animation decorates it, it does not rewrite it.
+    expect(running).toContain("Thinking");
+  });
+
+  it("leaves a finished run's status line still — nothing is pretending to work", () => {
+    const finished = render({
+      entries: [{ kind: "user", id: "user-1", text: "Build me a portfolio" }],
+      running: false,
+      toolsRunning: 0,
+      lastStop: "cancelled",
+    });
+    expect(finished).toContain("The last run was cancelled.");
+    expect(finished).toContain('data-live="false"');
+    expect(finished).not.toContain("chat-status-live__sweep");
+    expect(finished).not.toContain("chat-status-live__dots");
+  });
 });

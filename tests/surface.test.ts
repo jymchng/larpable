@@ -58,14 +58,15 @@ describe("surface vocabulary", () => {
 });
 
 describe("settings sections", () => {
-  it("has the four canonical sections, in page order", () => {
-    expect(SETTINGS_SECTIONS).toEqual(["general", "ai", "preview", "advanced"]);
+  it("has the canonical sections, in page order", () => {
+    expect(SETTINGS_SECTIONS).toEqual(["general", "editor", "ai", "preview", "diagnostics", "advanced"]);
     expect(DEFAULT_SETTINGS_SECTION).toBe("general");
   });
 
   it("reads ?section= links, and falls back for anything else", () => {
     expect(settingsSectionFromSearch("?surface=settings&section=ai")).toBe("ai");
     expect(settingsSectionFromSearch("?section=preview")).toBe("preview");
+    expect(settingsSectionFromSearch("?section=editor")).toBe("editor");
     expect(settingsSectionFromSearch("?section=nonsense")).toBe(DEFAULT_SETTINGS_SECTION);
     expect(settingsSectionFromSearch("")).toBe(DEFAULT_SETTINGS_SECTION);
   });

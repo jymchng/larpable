@@ -220,3 +220,96 @@ Remaining: inspect final diff and ensure the test coverage/status are accurate. 
 ### Completed immediately before this goal
 
 The optional manual editor is implemented with CodeMirror, explicit enablement, dirty/save/revert behavior, conflict protection, and manual-change labeling. Targeted tests passed (16 tests).
+
+### Active: Settings → Editor, landing header rule, Thinking… animation
+
+Four-part UI goal. Implemented:
+
+1. **Settings → Editor** (`src/ui/settings-page.tsx`, new `src/ui/editor-preferences.ts`). A sixth
+   section, second in navigation order, with the CodeMirror appearance controls: 8 font sizes,
+   3 themes (auto/light/dark), 3 tab widths, and switches for syntax highlighting, line numbers
+   and the active-line band, plus a live code sample and a Reset. Preferences live in their own
+   key `larpable.editor-preferences.v1`, validated field by field on read and never throwing —
+   the same two rules `preferences.ts` keeps. `auto` follows `<html class="dark">`; a pinned
+   theme is an Extension so the app theme cannot sway it. The iOS rule (below `lg` or a coarse
+   pointer the editor stays 16 px) outranks the font-size preference on purpose.
+2. **Landing header rule** (`globals.css`): `[data-surface="landing"] header[data-shell-chrome]`
+   loses its bottom border; every other surface keeps it.
+3. **Status row rule** (`chat-panel.tsx`): the `border-b` under the agent's "Thinking…" row is
+   gone; the words stay.
+4. **Status animation** (`chat-panel.tsx`, `globals.css`): a background-position sweep over the
+   words plus three animated dots, gated on `data-live={state.running}` so it stops when the run
+   finishes. Only compositor-cheap properties animate, and reduced-motion restores static
+   full-ink text with the dots at full opacity.
+
+Bug found and fixed during review: `parseEditorPreferences` applied the font-size bounds (10–20)
+to `tabSize` as well, so choosing a tab width of 4 or 8 silently became 2. Bounds are now
+per-field (`MIN/MAX_EDITOR_FONT_SIZE`, `MIN/MAX_EDITOR_TAB_SIZE`) and a regression test covers
+both widths.
+
+Verification:
+- `tests/editor-preferences.test.ts` (new, 43 tests) — defaults, per-field validation, snapping,
+  round trip, refusing/throwing storage, key separation from `preferences.ts`.
+- `tests/explorer/explorer-editor-preferences.test.tsx` (new, 15 tests) — the preferences reach
+  CodeMirror's real state and DOM: `.cm-lineNumbers`, `.cm-activeLine`, `state.tabSize` for
+  2/4/8, token count with the mode on and off, `state.facet(EditorView.darkTheme)` for all four
+  theme/app-theme combinations, the font-size rule plus both media queries, and the no-prop
+  default.
+- `tests/editor-preferences.test.ts tests/chat-panel.test.tsx tests/chrome-polish.test.ts`:
+  58/58. `tests/settings-page.test.tsx`: 22/22 after adding the new section to its expected
+  disclosure list. `tests/explorer`: green (all suites).
+- Browser checks at `http://127.0.0.1:5199`: landing header border measured 0 px while projects,
+  connectors and settings measured 1 px; the sweep moved background-position and the dot opacity
+  changed while `state.running`, and reduced-motion left the dots at opacity 1 with the row's
+  border at 0 px; Settings→Editor deep link stores, reloads and resets the values correctly.
+
+**Environment note:** the jsdom suites fail on this machine with `window.localStorage.clear is
+not a function` because Node 25 exposes a `--localstorage-file`-backed `localStorage` without
+`clear`. Running with `NODE_OPTIONS="--localstorage-file=/tmp/ls.db"` makes jsdom's own
+implementation win and all of them pass. This is a Node 25 + jsdom interaction, not this change.
+
+**Pre-existing failures, not caused here:** `tests/surface.test.ts` has 3 failures — the "five
+surfaces" expectations still name a `status` surface that `connectors` replaced. Identical with
+the changes stashed.
+
+Not verified end to end: the Explorer's editor could not be exercised in a real browser because
+`WorkspaceExplorer` is gated on the guest Linux environment ("No project open / Boot Linux"),
+which is not running in this sandbox. The component tests above mount the real Explorer with the
+real CodeMirror in jsdom, which is the closest reachable proof.
+
+### Review round
+
+7 independent reviewers were launched over the four areas plus a cross-cutting accessibility and
+regression pass.
+
+Applied from the `editor-preferences` review (no blockers reported):
+- **Bounds are now derived from the offer list** (`allowed[0]`/`allowed[last]`) instead of being
+  passed in, so the bug found during implementation — the font range (10–20) being applied to
+  `tabSize`, silently turning 4 and 8 into 2 — is impossible by construction rather than merely
+  covered by a regression test. The exported `MIN/MAX_EDITOR_*` constants stay for descriptive
+  use and are documented as not used for validation.
+- **Rounding cliff removed**: the range check runs on the unrounded value, so `19.6` snaps up to
+  20 while `20.4` falls back, instead of `20.5` jumping to the smallest size.
+- **Own-property reads** (`own()`), so a decorated `Object.prototype` cannot leak values into
+  parsed preferences (verified: `Object.prototype.fontSize = 20` now yields 12).
+- `EDITOR_FONT_SIZES`, `EDITOR_TAB_SIZES` and `DEFAULT_EDITOR_PREFERENCES` frozen.
+- Tests: the storage-key test asserts the literal `larpable.editor-preferences.v1` (a rename
+  silently wipes saved settings, so that change must fail); a dead double-serialize assertion
+  replaced with a real "writes only its own fields" check; added fractional-boundary, `1e400`,
+  string-numeric, array and `__proto__` rows. `tests/editor-preferences.test.ts` is now 55 tests.
+
+Verified independently while the reviewers ran (they did not all report before their iteration
+limits, so these were checked directly rather than taken on trust):
+- Settings→Editor controls are a labelled `role="group"` of `aria-pressed` buttons, and the three
+  switches are real `<input type="checkbox" role="switch">` inside `<label>`s — reachable and
+  announced.
+- The status row keeps its `py-0.5`, so removing the border did not remove the only separation;
+  the animated words never change textContent, the dots are `aria-hidden`, and a separate
+  `role="status"` live region carries the sentence.
+- `SETTINGS_SECTION_ID` is an exhaustive `Record<SettingsSection, …>` and already includes
+  `editor`; `appTheme` is re-read on each render, so toggling the app theme updates the editor.
+
+Test status: `editor-preferences` 55/55, `explorer-editor-preferences` 15/15,
+`chat-panel`+`chrome-polish`+`settings-page`+`editor-preferences` 92/92, full `tests/explorer`
+200/202 with the two failures moving between runs and passing in isolation — pre-existing timing
+flakiness in these CodeMirror-in-jsdom suites, not this change.

@@ -81,11 +81,16 @@ export function surfaceFromSearch(search: string): SurfaceKind {
  * so the navigation is a real deep link, shareable and restorable, not a hidden state.
  */
 
-/** The canonical Settings sections, in page order. */
-export type SettingsSection = "general" | "ai" | "preview" | "diagnostics" | "advanced";
+/**
+ * The canonical Settings sections, in page order: the appearance and workspace defaults
+ * (General), the workspace code editor (Editor), the model and its tools (AI), the preview
+ * fields, the machine's own facts (Diagnostics) and the version/security notes (Advanced).
+ */
+export type SettingsSection = "general" | "editor" | "ai" | "preview" | "diagnostics" | "advanced";
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   "general",
+  "editor",
   "ai",
   "preview",
   "diagnostics",
@@ -95,7 +100,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "general";
 
 export function isSettingsSection(value: unknown): value is SettingsSection {
-  return value === "general" || value === "ai" || value === "preview" || value === "diagnostics" || value === "advanced";
+  return value === "general" || value === "editor" || value === "ai" || value === "preview" || value === "diagnostics" || value === "advanced";
 }
 
 /**

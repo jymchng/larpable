@@ -206,12 +206,34 @@ export function ChatPanel({
           region below, which also says when a run finished — a region that is only mounted
           while it has something to say would announce nothing. */}
       {status.length > 0 ? (
-        <div className="flex items-center gap-1.5 border-b px-2 py-0.5">
+        // No rule under the row (user request: "when the agent is Thinking…, under it there is
+        // a line, remove that line"): the words are the whole row, and a divider there read as
+        // the transcript's top edge rather than as a status.
+        <div className="flex items-center gap-1.5 px-2 py-0.5">
           <p
             data-testid="chat-status"
-            className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
+            // While a run is live the words move: a still line ("Thinking…") is indistinguishable
+            // from a UI that has stopped, so the sweep and the pulse are the only evidence that
+            // work is still happening. Both are off under reduced motion (`globals.css`).
+            data-live={state.running ? "true" : "false"}
+            className={cn(
+              "text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]",
+              state.running && "chat-status-live",
+            )}
           >
-            {status}
+            <span className={state.running ? "chat-status-live__sweep" : undefined}>
+              {state.running && status.endsWith("…") ? status.slice(0, -1) : status}
+            </span>
+            {/* The ellipsis is three dots that actually travel, not one glyph that sits still:
+                the pause between them is what reads as "still working" at a glance. Decorative —
+                the live region below carries the full sentence for a screen reader. */}
+            {state.running && status.endsWith("…") ? (
+              <span aria-hidden="true" className="chat-status-live__dots">
+                <i />
+                <i />
+                <i />
+              </span>
+            ) : null}
           </p>
         </div>
       ) : null}

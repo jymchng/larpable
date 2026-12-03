@@ -23,6 +23,12 @@ import { InspectorPanel } from "@/ui/inspector-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
 import {
+  DEFAULT_EDITOR_PREFERENCES,
+  loadEditorPreferences,
+  saveEditorPreferences,
+  type EditorPreferences,
+} from "@/ui/editor-preferences";
+import {
   applyTheme,
   DEFAULT_PREFERENCES,
   loadPreferences,
@@ -323,6 +329,35 @@ export function App() {
     setPreferences((current) => ({ ...current, ...patch }));
   }, []);
 
+  // ---------------------------------------------------------------------------
+  // Editor preferences (`editor-preferences.ts`): the workspace code editor's appearance. A
+  // separate storage key from `preferences` on purpose — the Explorer's editor is not the
+  // shell's chrome, and a font size is not a layout preset. Loaded the same never-throw way.
+  // ---------------------------------------------------------------------------
+  const [editorPreferences, setEditorPreferences] = useState<EditorPreferences>(() => {
+    if (typeof window === "undefined") return { ...DEFAULT_EDITOR_PREFERENCES };
+    try {
+      return loadEditorPreferences(window.localStorage);
+    } catch {
+      return { ...DEFAULT_EDITOR_PREFERENCES };
+    }
+  });
+  useEffect(() => {
+    try {
+      saveEditorPreferences(window.localStorage, editorPreferences);
+    } catch {
+      // A refused store keeps the session in-memory; the controls still work.
+    }
+  }, [editorPreferences]);
+
+  const updateEditorPreferences = useCallback((patch: Partial<EditorPreferences>) => {
+    setEditorPreferences((current) => ({ ...current, ...patch }));
+  }, []);
+
+  const resetEditorPreferences = useCallback(() => {
+    setEditorPreferences({ ...DEFAULT_EDITOR_PREFERENCES });
+  }, []);
+
   // Presets (§6.3): one action that writes the four layout preferences a preset names.
   const applyPreset = useCallback(
     (kind: WorkspacePresetKind) => {
@@ -567,6 +602,7 @@ export function App() {
         service={workspaceService}
         storageKey={sessionKey}
         unavailableReason={files.unavailable}
+        editor={editorPreferences}
         onNotify={(message, tone) => toast.raise({ id: `explorer-${tone}`, message, tone })}
       />
     ),
@@ -885,6 +921,11 @@ export function App() {
       selectedTools={selectedTools ?? chat.availableTools.map((tool) => tool.name)}
       onToolsChange={(tools) => setToolSelectionBySession((current) => ({ ...current, [sessionKey]: tools }))}
       preview={previewSettings}
+      editor={{
+        preferences: editorPreferences,
+        onChange: updateEditorPreferences,
+        onReset: resetEditorPreferences,
+      }}
       theme={preferences.theme}
       onThemeChange={(theme) => updatePreferences({ theme })}
       preset={preferences.preset}

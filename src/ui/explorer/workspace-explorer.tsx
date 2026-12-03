@@ -85,6 +85,7 @@ import { MoveDialog, NameDialog, UnsavedDialog } from "@/ui/explorer/dialogs";
 import { SearchPanel } from "@/ui/explorer/search-panel";
 import { ChangesView } from "@/ui/explorer/changes-view";
 import { EditorPane, type CloseAction } from "@/ui/explorer/editor-pane";
+import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences } from "@/ui/editor-preferences";
 
 export type ExplorerView = "files" | "changes";
 export type NotifyTone = "success" | "danger" | "info";
@@ -100,6 +101,12 @@ export interface WorkspaceExplorerProps {
   initialView?: ExplorerView;
   /** Names hidden from the tree (defaults to the workspace's ignore list). */
   ignored?: readonly string[];
+  /**
+   * The code editor's appearance (`editor-preferences.ts`), owned by the app above the
+   * Explorer because it is a preference about the app, not about this project: the same
+   * font size and theme apply in every project. Absent means the defaults.
+   */
+  editor?: EditorPreferences;
   className?: string;
 }
 
@@ -126,7 +133,7 @@ type AttachItem = { path: string; kind: "file" | "directory" };
 
 const SORT_LABELS: Record<SortKey, string> = { name: "Name", type: "Type", modified: "Modified", size: "Size" };
 
-function ExplorerBody({ service, storageKey, unavailableReason = null, onNotify, initialView = "files", ignored = DEFAULT_IGNORED, className }: WorkspaceExplorerProps): ReactNode {
+function ExplorerBody({ service, storageKey, unavailableReason = null, onNotify, initialView = "files", ignored = DEFAULT_IGNORED, editor = DEFAULT_EDITOR_PREFERENCES, className }: WorkspaceExplorerProps): ReactNode {
   const persisted = useMemo(() => loadExplorerState(storageKey), [storageKey]);
   const intents = useWorkspaceIntents();
   const snapshots = useMemo(() => new SnapshotStore(), []);
@@ -779,6 +786,7 @@ function ExplorerBody({ service, storageKey, unavailableReason = null, onNotify,
               tabs={docs.tabs}
               docs={docs.docs}
               wordWrap={wordWrap}
+              editor={editor}
               composerAvailable={composerAvailable}
               onWordWrap={setWordWrap}
               onActivate={docs.activate}

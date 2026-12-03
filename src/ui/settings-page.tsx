@@ -7,6 +7,10 @@
  * organises the page into the four sections the remediation names:
  *
  * - **General**: theme, the default workspace layout.
+ * - **Editor**: the workspace code editor's appearance — font size, theme, tab size, syntax
+ *   highlighting, line numbers and the active-line band (`editor-preferences.ts`). These are
+ *   the CodeMirror settings a person actually changes, and they apply to the Explorer's editor
+ *   everywhere, because a size chosen once should not have to be chosen again per project.
  * - **AI**: the provider panel, unchanged.
  * - **Preview**: the preview fields, unchanged.
  * - **Advanced**: version, the honest list of what is *not* configurable, and the
@@ -30,11 +34,18 @@
  * friendly names (`tool-names.ts`), with the raw wire id kept as secondary monospace text.
  */
 
-import { Activity, Check, ChevronRight, Cpu, File, Layers, MonitorPlay, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
+import { Activity, Check, ChevronRight, Code, Cpu, File, Layers, MonitorPlay, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
 import type { LlmSettings } from "@/llm/settings";
+import {
+  DEFAULT_EDITOR_PREFERENCES,
+  EDITOR_FONT_SIZES,
+  EDITOR_TAB_SIZES,
+  type EditorPreferences,
+  type EditorThemeKind,
+} from "@/ui/editor-preferences";
 import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
 import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
@@ -48,6 +59,8 @@ export interface SettingsPageProps {
   onSettingsChange: (settings: LlmSettings) => void;
   /** The preview's two settings; absent when there is no machine to point at. */
   preview?: PreviewFields;
+  /** The workspace code editor's appearance; absent when no editor is on screen to change. */
+  editor?: EditorFields;
   theme: ThemeKind;
   onThemeChange: (theme: ThemeKind) => void;
   preset: WorkspacePresetKind;
@@ -64,9 +77,23 @@ export interface SettingsPageProps {
   className?: string;
 }
 
+/**
+ * The Editor section's body: the workspace editor's stored appearance and the one writer.
+ *
+ * `onChange` takes a *patch* rather than a whole record so the page never has to know the
+ * current values to change one of them, and so a control cannot accidentally reset a field it
+ * does not draw. `onReset` is optional: a host that cannot persist may still offer the controls.
+ */
+export interface EditorFields {
+  preferences: EditorPreferences;
+  onChange: (patch: Partial<EditorPreferences>) => void;
+  onReset?: () => void;
+}
+
 /** The DOM id each section carries, so `#section=…` deep links have a target to name. */
 export const SETTINGS_SECTION_ID: Record<SettingsSection, string> = {
   general: "settings-section-general",
+  editor: "settings-section-editor",
   ai: "settings-section-ai",
   preview: "settings-section-preview",
   diagnostics: "settings-section-diagnostics",
@@ -77,6 +104,7 @@ export function SettingsPage({
   settings,
   onSettingsChange,
   preview,
+  editor,
   theme,
   onThemeChange,
   preset,
@@ -164,6 +192,17 @@ export function SettingsPage({
               {WORKSPACE_PRESETS.find((candidate) => candidate.kind === preset)?.description}
             </p>
           </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Editor"
+          icon={<Code aria-hidden="true" />}
+          testId="settings-section-editor"
+          sectionId={SETTINGS_SECTION_ID.editor}
+          highlighted={section === "editor"}
+          disclosure={disclosure}
+        >
+          <EditorSettingsFields editor={editor} />
         </SettingsSection>
 
         <SettingsSection
@@ -306,6 +345,204 @@ export function SettingsPage({
     </div>
   );
 }
+
+/**
+ * The Editor section's body: the workspace editor's appearance, with a live sample.
+ *
+ * Every control is a pressed state on a segmented button or a switch, so the current value is
+ * readable at a glance and by a screen reader (`aria-pressed`) without a value label beside it.
+ * The sample line is drawn in the chosen size and *the editor's own monospace face*, because
+ * "12 px" means nothing on its own — the point of the preference is how code reads, and the
+ * only honest preview of that is some code.
+ *
+ * `editor` being absent is a real state, not a defensive branch: `SettingsPage` renders in
+ * tests and in hosts with no workspace, and a control that writes nowhere would be a lie. The
+ * section then says so in one sentence instead of drawing dead buttons.
+ */
+function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }): ReactNode {
+  if (editor === undefined) {
+    return (
+      <p data-testid="settings-editor-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs">
+        <Code aria-hidden="true" className="size-4 shrink-0" />
+        Editor settings are unavailable in this session.
+      </p>
+    );
+  }
+  const { preferences, onChange, onReset } = editor;
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Font size</span>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor font size">
+          {EDITOR_FONT_SIZES.map((size) => (
+            <button
+              key={size}
+              type="button"
+              data-testid="settings-editor-font-size"
+              data-size={size}
+              aria-pressed={preferences.fontSize === size}
+              onClick={() => onChange({ fontSize: size })}
+              className={cn(
+                TOUCH_TARGET_BLOCK,
+                "min-h-8 min-w-8 rounded-md border px-2 text-[12px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                preferences.fontSize === size
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "text-muted-foreground border-border hover:bg-muted/60",
+              )}
+            >
+              {size}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Theme</span>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor theme">
+          {EDITOR_THEME_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              data-testid="settings-editor-theme"
+              data-value={option.value}
+              aria-pressed={preferences.theme === option.value}
+              title={option.hint}
+              onClick={() => onChange({ theme: option.value })}
+              className={cn(
+                TOUCH_TARGET_BLOCK,
+                "min-h-8 rounded-md border px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                preferences.theme === option.value
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "text-muted-foreground border-border hover:bg-muted/60",
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Tab size</span>
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor tab size">
+          {EDITOR_TAB_SIZES.map((size) => (
+            <button
+              key={size}
+              type="button"
+              data-testid="settings-editor-tab-size"
+              data-size={size}
+              aria-pressed={preferences.tabSize === size}
+              onClick={() => onChange({ tabSize: size })}
+              className={cn(
+                TOUCH_TARGET_BLOCK,
+                "min-h-8 min-w-8 rounded-md border px-2 text-[12px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                preferences.tabSize === size
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "text-muted-foreground border-border hover:bg-muted/60",
+              )}
+            >
+              {size}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-1.5 pt-0.5">
+        {EDITOR_SWITCHES.map((option) => {
+          const on = preferences[option.key];
+          return (
+            <label
+              key={option.key}
+              htmlFor={`settings-editor-switch-${option.key}`}
+              className="border-border hover:border-muted-foreground/30 flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 max-lg:min-h-11"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="text-foreground block text-[12.5px] font-medium">{option.label}</span>
+                <span className="text-muted-foreground block text-[11px] max-lg:text-xs leading-snug">{option.hint}</span>
+              </span>
+              <span aria-hidden="true" className={cn("relative flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors", on ? "bg-primary" : "bg-muted-foreground/25")}>
+                <span className={cn("flex size-5 items-center justify-center rounded-full bg-background shadow-sm transition-transform", on && "translate-x-4")}>
+                  {on ? <Check className="size-3 text-primary" /> : null}
+                </span>
+              </span>
+              <input
+                id={`settings-editor-switch-${option.key}`}
+                data-testid={option.testId}
+                type="checkbox"
+                role="switch"
+                checked={on}
+                aria-label={option.label}
+                className="sr-only"
+                onChange={(event) => onChange({ [option.key]: event.target.checked })}
+              />
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+        <p className="text-muted-foreground min-w-0 text-[11.5px] max-lg:text-xs">
+          Applies to the workspace code editor. Phones keep the 16 px field size that stops
+          iOS zooming into it.
+        </p>
+        {onReset !== undefined ? (
+          <button
+            type="button"
+            data-testid="settings-editor-reset"
+            onClick={onReset}
+            className={cn(
+              TOUCH_TARGET_BLOCK,
+              "text-muted-foreground hover:text-foreground border-border hover:bg-muted/60 inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            )}
+          >
+            <RotateCcw aria-hidden="true" className="size-3.5" />
+            Reset to defaults
+          </button>
+        ) : null}
+      </div>
+
+      {/* The sample is the point: a size in a pill says nothing about how code reads. */}
+      <pre
+        data-testid="settings-editor-font-sample"
+        aria-label="Sample code at the chosen size"
+        style={{ fontSize: `${String(preferences.fontSize)}px`, tabSize: preferences.tabSize }}
+        className="bg-muted/30 text-foreground overflow-x-auto rounded-lg border border-border px-2.5 py-2 font-mono leading-relaxed"
+      >{`const greeting = "hello";\nconsole.log(greeting);`}</pre>
+    </div>
+  );
+}
+
+const EDITOR_THEME_OPTIONS: readonly { value: EditorThemeKind; label: string; hint: string }[] = [
+  { value: "auto", label: "Follow app", hint: "Use the same light or dark theme as the rest of the app" },
+  { value: "light", label: "Light", hint: "Always a light editor, whatever the app theme is" },
+  { value: "dark", label: "Dark", hint: "Always a dark editor, whatever the app theme is" },
+];
+
+const EDITOR_SWITCHES: readonly {
+  key: "syntaxHighlighting" | "lineNumbers" | "highlightActiveLine";
+  label: string;
+  hint: string;
+  testId: string;
+}[] = [
+  {
+    key: "syntaxHighlighting",
+    label: "Syntax highlighting",
+    hint: "Colour code by language. Off shows the file as plain text.",
+    testId: "settings-editor-syntax",
+  },
+  {
+    key: "lineNumbers",
+    label: "Line numbers",
+    hint: "The gutter down the left of the editor.",
+    testId: "settings-editor-line-numbers",
+  },
+  {
+    key: "highlightActiveLine",
+    label: "Highlight the active line",
+    hint: "A faint band behind the line the cursor is on.",
+    testId: "settings-editor-active-line",
+  },
+];
 
 function groupTools(tools: readonly { name: string; description: string }[]): { category: string; tools: typeof tools[number][] }[] {
   const categories = new Map<string, typeof tools[number][]>();
