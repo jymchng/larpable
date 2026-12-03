@@ -107,6 +107,11 @@ service worker), shim replacing `window.WebSocket` in preview frames. Verified: 
 tests/gateway` 430/430. Not yet run: `bun run acceptance:hmr` (scripts/hmr-acceptance.ts — WS
 echo, relative WS, SSE, Bun HMR JS/CSS at desktop + phone).
 
+Ports panel actions (§4.5) done: Open in New Tab (no WebSockets there: the shim needs the app
+as its top window), Inspect process, Stop process (confirmed; SIGTERM via `executeArgv`, pid
+validated and re-checked against discovery). Verified: `bun run test -- tests/ports-panel.test.tsx
+tests/ports tests/use-workspace-ports.test.tsx` 94/94.
+
 Remaining Phase 2: WebSocket tunnel + HMR (injected WebSocket shim, RFC 6455 over connect),
 isolated preview origin (guest owns `/`, no shared app storage), keep-alive pooling, request
 cancellation/size caps end to end, Ports panel stop/inspect/new tab, HMR + multi-workspace
