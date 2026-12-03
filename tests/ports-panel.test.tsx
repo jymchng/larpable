@@ -10,7 +10,9 @@ import {
   PortsMenu,
   canOpenPort,
   localUrlFor,
+  newTabUrlFor,
   newlyReadyHttpPort,
+  openPortInNewTab,
   portStatusLabel,
 } from "../src/ui/ports-panel";
 import { ToolsMenu } from "../src/ui/tools-menu";
@@ -100,6 +102,165 @@ describe("PortsList", () => {
     act(() => root?.unmount());
     const el = render(<PortsList ports={[]} onOpen={vi.fn()} onCopy={vi.fn()} unavailableReason="No machine." />);
     expect(q(el, "[data-testid=ports-unavailable]")!.textContent).toBe("No machine.");
+  });
+});
+
+describe("Open in New Tab", () => {
+  it("opens the absolute gateway route with noopener", () => {
+    const open = vi.fn();
+    expect(newTabUrlFor(3000, "https://app.example")).toBe("https://app.example/__preview__/port-3000/");
+    expect(openPortInNewTab(5173, open, "https://app.example")).toBe("https://app.example/__preview__/port-5173/");
+    expect(open).toHaveBeenCalledWith("https://app.example/__preview__/port-5173/", "_blank", "noopener,noreferrer");
+  });
+
+  it("is offered only for ready HTTP ports, and only while the gateway runs", () => {
+    const onOpenInNewTab = vi.fn();
+    const ports = [
+      port(3000),
+      port(5432, { protocol: "unknown", command: "postgres" }),
+      port(5173, { status: "starting" }),
+    ];
+    const el = render(<PortsList ports={ports} onOpen={vi.fn()} onCopy={vi.fn()} onOpenInNewTab={onOpenInNewTab} />);
+    const button = (n: number) =>
+      q(el, `[data-testid=port-row][data-port="${String(n)}"] [data-testid=port-open-tab]`) as HTMLButtonElement;
+    expect(button(3000).disabled).toBe(false);
+    expect(button(5432).disabled).toBe(true);
+    expect(button(5432).title).toBe("Only a ready HTTP server can be opened");
+    expect(button(5173).disabled).toBe(true);
+    act(() => button(3000).click());
+    act(() => button(5432).click());
+    expect(onOpenInNewTab).toHaveBeenCalledTimes(1);
+    expect(onOpenInNewTab).toHaveBeenCalledWith(3000);
+
+    act(() => root?.unmount());
+    const off = render(
+      <PortsList
+        ports={[port(3000)]}
+        onOpen={vi.fn()}
+        onCopy={vi.fn()}
+        onOpenInNewTab={onOpenInNewTab}
+        newTabUnavailableReason="The port gateway is not running yet"
+      />,
+    );
+    const disabled = q(off, "[data-testid=port-open-tab]") as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    expect(disabled.title).toBe("The port gateway is not running yet");
+  });
+
+  it("is not rendered without a handler", () => {
+    const el = render(<PortsList ports={[port(3000)]} onOpen={vi.fn()} onCopy={vi.fn()} />);
+    expect(q(el, "[data-testid=port-open-tab]")).toBeNull();
+  });
+});
+
+describe("Inspect and Stop", () => {
+  const at = Date.UTC(2026, 11, 3, 12, 0, 0);
+
+  it("shows pid, command, status and times in an inline detail, for HTTP and non-HTTP ports alike", () => {
+    const el = render(
+      <PortsList
+        ports={[
+          port(3000, { processId: "4242", detectedAt: at, lastCheckedAt: at + 3000 }),
+          port(5432, { protocol: "unknown", command: "postgres -D /data", processId: "77", detectedAt: at }),
+        ]}
+        onOpen={vi.fn()}
+        onCopy={vi.fn()}
+      />,
+    );
+    const row = (n: number) => q(el, `[data-testid=port-row][data-port="${String(n)}"]`)!;
+    const inspect = q(row(5432), "[data-testid=port-inspect]")!;
+    expect(inspect.getAttribute("aria-expanded")).toBe("false");
+    expect(q(el, "[data-testid=port-detail]")).toBeNull();
+    act(() => inspect.click());
+    expect(inspect.getAttribute("aria-expanded")).toBe("true");
+    const detail = q(row(5432), "[data-testid=port-detail]")!;
+    expect(inspect.getAttribute("aria-controls")).toBe(detail.id);
+    expect(q(detail, "[data-testid=port-detail-pid]")!.textContent).toBe("77");
+    expect(q(detail, "[data-testid=port-detail-command]")!.textContent).toBe("postgres -D /data");
+    expect(q(detail, "[data-testid=port-detail-status]")!.textContent).toBe("Listening · not HTTP");
+    expect(q(detail, "[data-testid=port-detail-detected] time")!.getAttribute("dateTime")).toBe(new Date(at).toISOString());
+    expect(q(detail, "[data-testid=port-detail-checked]")!.textContent).toBe("—");
+    // Still never a page.
+    expect((q(row(5432), "[data-testid=port-open]") as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => q(row(3000), "[data-testid=port-inspect]")!.click());
+    const http = q(row(3000), "[data-testid=port-detail]")!;
+    expect(q(http, "[data-testid=port-detail-pid]")!.textContent).toBe("4242");
+    expect(q(http, "[data-testid=port-detail-status]")!.textContent).toBe("Ready · HTTP");
+    expect(q(http, "[data-testid=port-detail-checked] time")!.getAttribute("dateTime")).toBe(new Date(at + 3000).toISOString());
+    // One detail at a time.
+    expect(q(row(5432), "[data-testid=port-detail]")).toBeNull();
+    act(() => q(row(3000), "[data-testid=port-inspect]")!.click());
+    expect(q(el, "[data-testid=port-detail]")).toBeNull();
+  });
+
+  it("asks for confirmation before stopping, and can be cancelled", async () => {
+    const onStop = vi.fn(async () => undefined);
+    const el = render(
+      <PortsList
+        ports={[port(5432, { protocol: "unknown", command: "postgres", processId: "77" })]}
+        onOpen={vi.fn()}
+        onCopy={vi.fn()}
+        onStop={onStop}
+      />,
+    );
+    act(() => q(el, "[data-testid=port-inspect]")!.click());
+    expect(q(el, "[data-testid=port-stop-confirm]")).toBeNull();
+    act(() => q(el, "[data-testid=port-stop]")!.click());
+    expect(onStop).not.toHaveBeenCalled();
+    expect(q(el, "[data-testid=port-stop-confirm]")!.textContent).toContain("Send SIGTERM to process 77");
+    act(() => q(el, "[data-testid=port-stop-cancel]")!.click());
+    expect(q(el, "[data-testid=port-stop-confirm]")).toBeNull();
+    expect(onStop).not.toHaveBeenCalled();
+
+    act(() => q(el, "[data-testid=port-stop]")!.click());
+    await act(async () => q(el, "[data-testid=port-stop-confirm-yes]")!.click());
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onStop).toHaveBeenCalledWith(5432, "77");
+    // The attempt is over: back to the plain Stop button.
+    expect(q(el, "[data-testid=port-stop-confirm]")).toBeNull();
+    expect(q(el, "[data-testid=port-stop]")).not.toBeNull();
+  });
+
+  it("offers no Stop without a valid pid", () => {
+    const onStop = vi.fn();
+    for (const processId of [undefined, "0", "1", "-1", "12; reboot", "abc"]) {
+      const el = render(
+        <PortsList
+          ports={[port(3000, processId === undefined ? {} : { processId })]}
+          onOpen={vi.fn()}
+          onCopy={vi.fn()}
+          onStop={onStop}
+        />,
+      );
+      act(() => q(el, "[data-testid=port-inspect]")!.click());
+      expect(q(el, "[data-testid=port-stop]"), String(processId)).toBeNull();
+      expect(q(el, "[data-testid=port-stop-unknown]"), String(processId)).not.toBeNull();
+      act(() => root?.unmount());
+      root = null;
+      host?.remove();
+    }
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("lets a pending confirmation lapse when the port's owner changes", () => {
+    const onStop = vi.fn();
+    const props = { onOpen: vi.fn(), onCopy: vi.fn(), onStop };
+    const el = render(<PortsList ports={[port(3000, { processId: "100" })]} {...props} />);
+    act(() => q(el, "[data-testid=port-inspect]")!.click());
+    act(() => q(el, "[data-testid=port-stop]")!.click());
+    expect(q(el, "[data-testid=port-stop-confirm]")).not.toBeNull();
+    act(() => root!.render(<PortsList ports={[port(3000, { processId: "200" })]} {...props} />));
+    expect(q(el, "[data-testid=port-stop-confirm]")).toBeNull();
+    expect(q(el, "[data-testid=port-detail-pid]")!.textContent).toBe("200");
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("does not offer Stop without a handler", () => {
+    const el = render(<PortsList ports={[port(3000, { processId: "100" })]} onOpen={vi.fn()} onCopy={vi.fn()} />);
+    act(() => q(el, "[data-testid=port-inspect]")!.click());
+    expect(q(el, "[data-testid=port-stop]")).toBeNull();
+    expect(q(el, "[data-testid=port-stop-unknown]")).toBeNull();
   });
 });
 

@@ -134,3 +134,22 @@ Every entry point — the address bar's `localhost:3000` / `127.0.0.1:3000/path?
 panel's Open, the notice, a terminal link — goes through `usePortBrowser.open`. External
 `http(s)` URLs are still refused by `preview-address.ts`: they are never routed into the guest.
 Only ready HTTP ports get Open; a database is listed, never offered as a page.
+
+## Ports panel actions (PRD 07 §4.5)
+
+Each row in the Ports panel (`src/ui/ports-panel.tsx`) offers:
+
+| Action | Offered for | What it does |
+|---|---|---|
+| Open in Browser | ready HTTP ports | The in-app preview, via `usePortBrowser.open`. |
+| Open in New Tab | ready HTTP ports, while the port gateway is `ready` | `window.open(<origin>/__preview__/port-<n>/, "_blank", "noopener,noreferrer")`. The preview service worker answers a top-level navigation to a port route the same way it answers the frame (it forwards to the Larpable tab that owns the machine), so the tab works while a Larpable tab with the machine is open; otherwise the worker shows its "No Larpable tab is serving the workspace's ports" page. Disabled with the reason as its tooltip while the gateway is idle or failed. The tab shares the app's origin exactly as the preview frame does (see `src/preview/sandbox.ts`). WebSockets (and so HMR) do not work in such a tab: the injected shim (`public/preview-ws-shim.js`) asks its *top* window for the tunnel, and a standalone tab is its own top with no bridge, so `new WebSocket` there fails. Use the in-app preview for HMR. |
+| Copy URL | every port | Copies `http://localhost:<n>/`. |
+| Inspect process | every port | Inline detail under the row: pid, command, status and protocol, detected and last-checked times. |
+| Stop process | every port with a known pid (inside Inspect) | Asks for confirmation first, then `stopPortProcess` (`src/ports/stop.ts`) runs `kill -TERM <pid>` in the guest through `executeArgv` (an argv, never a shell string; the same transport discovery uses) and re-polls discovery (`refreshNow`) so the row turns unavailable promptly. A success or failure is a toast (`port-stop`). |
+
+Stop is guarded twice: `parseStoppablePid` accepts only the decimal digits of an integer between
+2 and `MAX_GUEST_PID` (never pid 1, never a negative "process group" pid, nothing a shell could
+read), and immediately before signalling, the pid must still be the one discovery lists as the
+port's owner, so a pid reused by another process since the last poll is refused. A confirmation
+that is pending when the port's owner changes lapses. Non-HTTP ports (a database) can be
+inspected and stopped but are never offered as pages.

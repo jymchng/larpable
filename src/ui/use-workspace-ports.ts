@@ -23,6 +23,7 @@ import { createPortDiscovery, type PortDiscovery, type PortDiscoveryOptions } fr
 import { createHttpProbe } from "@/ports/http-probe";
 import { usePorts } from "@/ports/react";
 import type { PortEvent, WorkspacePort } from "@/ports/registry";
+import { stopPortProcess, type StopPortResult } from "@/ports/stop";
 
 /** Probe budget: a cold dev server answers its first `HEAD /` slowly. */
 const PROBE_TIMEOUT_MS = 5_000;
@@ -41,6 +42,11 @@ export interface WorkspacePortsControl {
   urlFor: (port: number, path?: string) => string;
   /** Is the port open (re-polling once on a miss)? `closed` when there is no machine. */
   resolve: (port: number) => Promise<PortResolution>;
+  /**
+   * SIGTERM the process discovery lists as the owner of `port` (it must still be `pid`), through
+   * the same `executeArgv` transport discovery polls with, then re-poll. Never throws.
+   */
+  stop: (port: number, pid: string) => Promise<StopPortResult>;
 }
 
 export interface UseWorkspacePortsOptions {
@@ -150,5 +156,20 @@ export function useWorkspacePorts(options: UseWorkspacePortsOptions): WorkspaceP
     [access],
   );
 
-  return { discovery, ports, gateway, urlFor: portRouteUrl, resolve };
+  const stop = useCallback(
+    async (port: number, pid: string): Promise<StopPortResult> => {
+      if (environment === null || discovery === null) {
+        return { ok: false, port, message: "The Linux machine is not running, so no process can be stopped." };
+      }
+      return stopPortProcess({
+        discovery,
+        port,
+        pid,
+        run: (file, args, run) => environment.executeArgv(file, args, { timeoutMs: run.timeoutMs, signal: run.signal }),
+      });
+    },
+    [environment, discovery],
+  );
+
+  return { discovery, ports, gateway, urlFor: portRouteUrl, resolve, stop };
 }
