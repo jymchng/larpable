@@ -599,6 +599,11 @@ async function runViewport(browser: Browser, vp: Viewport): Promise<void> {
       await openAgent();
       const link = page.locator("[data-testid=chat-tool-open-file]").filter({ hasText: "dist/index.html" }).first();
       await link.waitFor({ state: "attached", timeout: UI_TIMEOUT_MS });
+      // Consecutive tool calls collapse into one summary row: expand the link's group first.
+      const group = page.locator("[data-testid=chat-tool-group]").filter({ has: link }).first();
+      if ((await group.count()) > 0 && (await group.locator("[data-testid=chat-tool-group-toggle]").getAttribute("aria-expanded")) !== "true") {
+        await group.locator("[data-testid=chat-tool-group-toggle]").click();
+      }
       await link.scrollIntoViewIfNeeded();
       await link.click();
       await explorer().waitFor({ timeout: 15_000 });
