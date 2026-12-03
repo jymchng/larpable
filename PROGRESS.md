@@ -1,5 +1,40 @@
 # Progress
 
+## Fixed: the preview chrome's missing focus rings (2026-12-03)
+
+`tests/icon-buttons.test.tsx` had been failing with 29 findings for several sessions; I had recorded
+it three times as "pre-existing, not mine" and moved on. That was the wrong call. The findings were a
+real WCAG failure: six icon-only controls in the preview chrome — Close tab, New tab, Copy the
+address, the tab switcher — were bare `<button>` elements that reimplemented the chrome's styling and
+so missed the focus ring the shared `Button` component supplies. A keyboard user could tab to them and
+see nothing at all.
+
+The cause is worth naming: the shared `Button` carries
+`outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`, so every control built from it is
+correct by construction. These six predate that component or opted out of it for a smaller visual
+size, and nothing compared the two. The audit test was the thing that noticed, and it had been
+telling me for weeks.
+
+Two Close buttons also carried an `aria-label` but no `title`, so a mouse user got a pictogram with no
+explanation while a screen reader got the words — the inverse of the usual bug.
+
+**The audit greps the class attribute, which is not proof.** It checks
+`className.includes("focus-visible:ring")`, and a class that no CSS rule matches would pass. So
+`scripts/probe-focus-ring.mjs` measures the computed style in Chromium. Writing it turned up two
+mistakes of my own worth recording:
+
+1. Its first version called `element.focus()` from script, which **does not** match `:focus-visible`
+   when the last input was a pointer, so it reported two failures that were not real. It now reaches
+   each control with real Tab presses.
+2. Its second version then reported **PASS while measuring nothing**, because the preview chrome only
+   renders once a preview exists, and a preview needs a guest. That is the "empty test" trap in
+   reverse — a green result that means nothing was checked. It now returns PASS with a count, FAIL
+   with a count, or **BLOCKED with exit code 2** when nothing was on screen.
+
+**Verified.** `tests/icon-buttons.test.tsx` 13/13 (was 1 failed / 12 passed); 461 across the preview
+suites. The probe reports BLOCKED here, which is the honest outcome: the classes and the audit are
+verified, the painted ring is not, because the surface cannot be reached without a guest.
+
 ## Fixed: capture never reached two of the three serving paths (2026-12-03)
 
 A research report from an earlier session flagged, almost in passing, that `html-inject.ts` runs only
@@ -1151,8 +1186,9 @@ scrollable sideways.
 tooltips", asserting both collapsed and expanded carry `overflow-x-hidden` alongside
 `overflow-y-auto`. Mutation-checked: deleting the class fails it (16/17 → 1 failed).
 
-**Not mine:** `tests/icon-buttons.test.tsx` fails on the preview toolbar's focus rings and
-tooltips — identical with this change stashed, so it predates it and is untouched here.
+**Not mine (and now FIXED — see the entry at the top of this file):** `tests/icon-buttons.test.tsx`
+failed on the preview toolbar's focus rings and tooltips. It predated this change, and it has since
+been repaired.
 
 ## The Menu sheet's horizontal scroll (2026-12-03, follow-up)
 

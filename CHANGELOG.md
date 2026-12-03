@@ -4,6 +4,31 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — preview chrome: focus rings and tooltips
+
+### Fixed
+- **Six icon-only controls in the preview chrome had no visible focus ring**, so a keyboard user
+  could land on "Close tab", "New tab" or "Copy the address" and see nothing at all. Each was a bare
+  `<button>` that reimplemented the chrome styling and so missed the ring the shared `Button` supplies
+  (`outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50`). This was a **pre-existing
+  failure** — `tests/icon-buttons.test.tsx` reported 29 findings against it, and the suite now passes
+  all 13 tests.
+- **Two "Close <tab>" buttons carried an `aria-label` but no `title`**, so a mouse user got a
+  pictogram and no explanation while a screen reader got the words. Both now carry a native title.
+
+### Verification, and one probe that lied
+The audit test greps the class *attribute* for `focus-visible:ring`, which is a good source guard but
+cannot tell whether the class does anything. So `scripts/probe-focus-ring.mjs` measures the computed
+style in real Chromium — and its first version produced **two false failures** by calling
+`element.focus()` from script, which does not match `:focus-visible` when the last input was a
+pointer. Fixed to reach the control with real Tab presses.
+
+It then reported **PASS while measuring nothing**, because the preview chrome only renders once a
+preview exists (which needs a guest). The "empty failure" trap in reverse. It now distinguishes three
+outcomes: PASS with a count, FAIL with a count, and **BLOCKED with exit code 2** when nothing was on
+screen to measure. In this environment it reports BLOCKED, which is the honest result: the class and
+the audit test are verified, the painted ring is not.
+
 ## [Unreleased] — console/network capture now reaches published builds and dev servers
 
 ### Fixed

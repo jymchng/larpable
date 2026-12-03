@@ -271,7 +271,7 @@ export function BrowserTabStrip({
                   title="Close tab (Ctrl+W)"
                   data-testid="preview-tab-close"
                   onClick={() => onClose(tab.id)}
-                  className="text-muted-foreground hover:bg-accent hover:text-foreground mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm pointer-coarse:size-10"
+                  className="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 text-muted-foreground hover:bg-accent hover:text-foreground mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm pointer-coarse:size-10"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -287,7 +287,7 @@ export function BrowserTabStrip({
         title={newTabBlockedReason ?? "New tab (Ctrl+T)"}
         disabled={newTabBlockedReason !== null}
         onClick={onNew}
-        className="text-muted-foreground hover:bg-accent hover:text-foreground mb-0.5 flex size-6 shrink-0 items-center justify-center rounded-md disabled:opacity-40 pointer-coarse:size-10"
+        className="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 text-muted-foreground hover:bg-accent hover:text-foreground mb-0.5 flex size-6 shrink-0 items-center justify-center rounded-md disabled:opacity-40 pointer-coarse:size-10"
       >
         <Plus aria-hidden="true" className="size-3.5" />
       </button>
@@ -322,7 +322,7 @@ export function PreviewTabSwitcher({
         aria-controls="preview-tab-switcher-list"
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
-        className="text-foreground/80 hover:bg-accent flex h-11 min-w-11 items-center justify-center rounded-md border px-2 font-mono text-xs"
+        className="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 text-foreground/80 hover:bg-accent flex h-11 min-w-11 items-center justify-center rounded-md border px-2 font-mono text-xs"
       >
         {count}
       </button>
@@ -358,9 +358,10 @@ export function PreviewTabSwitcher({
                 <button
                   type="button"
                   aria-label={`Close ${tab.label}`}
+                  title={`Close ${tab.label}`}
                   data-testid="preview-tab-switcher-close"
                   onClick={() => onClose(tab.id)}
-                  className="text-muted-foreground hover:bg-accent flex size-11 shrink-0 items-center justify-center rounded-md"
+                  className="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 text-muted-foreground hover:bg-accent flex size-11 shrink-0 items-center justify-center rounded-md"
                 >
                   <X aria-hidden="true" className="size-4" />
                 </button>
@@ -617,7 +618,7 @@ export function PreviewBrowserBar({
                 onCopyUrl();
                 setCopied(true);
               }}
-              className="text-muted-foreground hover:text-foreground -mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-full max-lg:size-9 pointer-coarse:size-9"
+              className="outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 text-muted-foreground hover:text-foreground -mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-full max-lg:size-9 pointer-coarse:size-9"
             >
               {copied ? <Check aria-hidden="true" className="size-3" /> : <Copy aria-hidden="true" className="size-3" />}
             </button>
