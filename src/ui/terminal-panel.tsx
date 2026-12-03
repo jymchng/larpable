@@ -132,6 +132,14 @@ export interface TerminalPanelProps {
    */
   onOpenPath?: (path: string) => void;
   /**
+   * Text to place at the active prompt, e.g. paths the Explorer asked to insert (PRD 08 §8).
+   *
+   * Declarative with a token rather than an imperative ref: the panel may have no tab yet, and an
+   * intent that arrives before the first shell opens must not be silently dropped — `token` is what
+   * makes a second request with the same text a new event.
+   */
+  insertAtPrompt?: { text: string; token: number };
+  /**
    * Called when a command's output in any tab goes quiet, i.e. a command has probably finished
    * (PRD 08 §8, "refresh Explorer state after relevant filesystem changes").
    *
@@ -252,6 +260,7 @@ export function TerminalPanel({
   onOpenLocalUrl,
   onOpenCwd,
   onOpenPath,
+  insertAtPrompt,
   onCommandFinished,
   processes,
 }: TerminalPanelProps) {
@@ -446,6 +455,22 @@ export function TerminalPanel({
     autoOpenedRef.current = true;
     openTab();
   }, [ready, openShell, openTab]);
+
+  // Inserting is a write to the pty, not a paste into the widget: xterm renders what the shell
+  // echoes back, so the two agree about the line, and the user can edit it before pressing Enter.
+  const lastInsertToken = useRef<number | null>(null);
+  useEffect(() => {
+    if (insertAtPrompt === undefined) return;
+    if (lastInsertToken.current === insertAtPrompt.token) return;
+    lastInsertToken.current = insertAtPrompt.token;
+    const tab = activeIdRef.current;
+    const handle = tab === null ? null : (handlesRef.current.get(tab) ?? null);
+    // No tab yet: the request is dropped rather than queued, because by the time a shell opens the
+    // user is in a different context and text appearing at a fresh prompt would be a surprise.
+    if (handle === null) return;
+    handle.session.write(insertAtPrompt.text).catch(() => undefined);
+    handle.focus();
+  }, [insertAtPrompt]);
 
   const selectTab = useCallback((id: string) => {
     activeIdRef.current = id;

@@ -74,6 +74,7 @@ import { usePreviewSettings } from "@/ui/use-preview-settings";
 import { useWorkspaceFiles } from "@/ui/use-workspace-files";
 import { createWorkspaceService, useReconciliation, WorkspaceServiceContext } from "@/workspace";
 import { createWorkspaceIntents, WorkspaceIntentsContext } from "@/workspace/intents";
+import { absoluteWorkspacePaths, pathsForShell } from "@/ui/terminal-insert";
 import { useComposerDraft } from "@/composer/draft-store";
 import type { ComposerHostCapabilities, ComposerSubmission } from "@/composer/types";
 import type { ComposerBinding } from "@/ui/prompt-composer";
@@ -404,6 +405,9 @@ export function App() {
   // Which surface is on screen. The others stay mounted (see `AppShell`), so switching
   // never drops a streaming reply, a build or the terminal.
   const [surface, setSurface] = useState<SurfaceKind>(initialSurface);
+  // Paths the Explorer asked to put at the prompt (PRD 08 §8). The token distinguishes two
+  // identical requests, so inserting the same file twice actually inserts it twice.
+  const [terminalInsert, setTerminalInsert] = useState<{ text: string; token: number } | null>(null);
   // The Settings section a deep link (or the workspace cog) asked for. Null when the user
   // navigated here normally — the highlight is an arrival cue, not decoration.
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(
@@ -454,6 +458,20 @@ export function App() {
   useEffect(
     () =>
       workspaceIntents.subscribe((intent) => {
+        if (intent.type === "insertInTerminal") {
+          // The token makes the same paths twice in a row two separate requests; without it the
+          // panel's effect would see an unchanged prop and insert nothing.
+          setTerminalInsert((previous) => ({
+            // Absolute, because the shell's cwd is wherever the user left it: the Explorer's
+            // relative paths would name a different file (or none) from anywhere but the root.
+            text: pathsForShell(absoluteWorkspacePaths(intent.paths, DEFAULT_WORKSPACE_PATH)),
+            token: (previous?.token ?? 0) + 1,
+          }));
+          // The terminal lives in the bottom panel, which may be collapsed; showing it is what
+          // makes the insert visible rather than a write into a hidden pty.
+          updatePreferences({ bottomPanelOpen: true });
+          return;
+        }
         if (intent.type !== "openFile" && intent.type !== "revealDirectory") return;
         updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
         setSurface("workspace");
@@ -923,6 +941,7 @@ export function App() {
             setSurface("workspace");
             workspaceIntents.dispatch({ type: "openFile", path });
           }}
+          {...(terminalInsert === null ? {} : { insertAtPrompt: terminalInsert })}
           // PRD 08 §8: a command's output going quiet means it has probably finished, so the
           // Explorer is relisted now instead of waiting for the five-second timer. `reconcileNow`
           // coalesces with a reconciliation already in flight, and never rejects, so a burst of

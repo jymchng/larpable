@@ -127,6 +127,7 @@ export type MenuAction =
   | "add-to-composer"
   | "ask-ai"
   | "copy-path"
+  | "insert-in-terminal"
   | "new-file"
   | "new-folder"
   | "upload"
@@ -152,6 +153,7 @@ export function menuItemsFor(kind: WorkspaceEntryKind | "multiple", options: { e
     return [
       ...(composer ? [{ action: "add-to-composer", label: "Add to Composer" } as const, { action: "ask-ai", label: "Ask AI about these" } as const] : []),
       { action: "copy-path", label: "Copy paths" },
+      { action: "insert-in-terminal", label: "Insert paths in terminal" },
       { action: "delete", label: "Delete…", destructive: true, separated: true },
     ];
   }
@@ -161,6 +163,7 @@ export function menuItemsFor(kind: WorkspaceEntryKind | "multiple", options: { e
       { action: "open", label: "Open" },
       ...(composer ? [{ action: "add-to-composer", label: "Add to Composer", separated: true } as const, { action: "ask-ai", label: "Ask AI" } as const] : []),
       { action: "copy-path", label: "Copy path" },
+      { action: "insert-in-terminal", label: "Insert path in terminal" },
       { action: "new-file", label: "New file…", separated: true },
       { action: "new-folder", label: "New folder…" },
       { action: "upload", label: "Upload files…" },
@@ -177,6 +180,7 @@ export function menuItemsFor(kind: WorkspaceEntryKind | "multiple", options: { e
     { action: "open-new-tab", label: "Open in new tab" },
     ...(composer ? [{ action: "add-to-composer", label: "Add to Composer", separated: true } as const, { action: "ask-ai", label: "Ask AI" } as const] : []),
     { action: "copy-path", label: "Copy path" },
+    { action: "insert-in-terminal", label: "Insert path in terminal" },
     { action: "rename", label: "Rename…", separated: true },
     { action: "duplicate", label: "Duplicate" },
     { action: "move", label: "Move…" },

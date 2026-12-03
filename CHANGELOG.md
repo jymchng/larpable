@@ -233,6 +233,16 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — insert Explorer paths at the terminal prompt (PRD 08 §8)
+
+- The Explorer's context menu can put the selected paths at the active terminal prompt instead of
+  the clipboard, so there is nothing to paste and nothing lost when the browser refuses clipboard
+  access. Paths are quoted for a POSIX shell (`src/ui/terminal-insert.ts`): a name with a space,
+  `$`, a backtick or a quote stays one word rather than becoming several arguments or an expansion.
+  A path needing no quoting is emitted verbatim, and nothing is executed — the newline is opt-in,
+  because a stray Enter would submit whatever the user had already half-typed. Paths are made
+  absolute first, since the shell's directory is wherever the user left it.
+
 ### Added — the Explorer follows the terminal (PRD 08 §8)
 
 - A file created by a command in the terminal appears in the Explorer without a manual refresh.

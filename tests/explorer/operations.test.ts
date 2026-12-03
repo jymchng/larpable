@@ -70,7 +70,7 @@ describe("operation helpers", () => {
 
   it("builds context menus", () => {
     const file = menuItemsFor("file").map((item) => item.action);
-    expect(file).toEqual(["open", "open-new-tab", "add-to-composer", "ask-ai", "copy-path", "rename", "duplicate", "move", "copy", "download", "delete"]);
+    expect(file).toEqual(["open", "open-new-tab", "add-to-composer", "ask-ai", "copy-path", "insert-in-terminal", "rename", "duplicate", "move", "copy", "download", "delete"]);
     const dir = menuItemsFor("directory", { expanded: true });
     expect(dir[0]).toEqual({ action: "toggle", label: "Collapse" });
     expect(menuItemsFor("directory")[0]?.label).toBe("Expand");
@@ -78,7 +78,15 @@ describe("operation helpers", () => {
     expect(dir.at(-1)).toMatchObject({ action: "delete", destructive: true });
     expect(menuItemsFor("file", { composer: false }).map((i) => i.action)).not.toContain("add-to-composer");
     expect(menuItemsFor("directory", { composer: false }).map((i) => i.action)).not.toContain("ask-ai");
-    expect(menuItemsFor("multiple").map((i) => i.action)).toEqual(["add-to-composer", "ask-ai", "copy-path", "delete"]);
-    expect(menuItemsFor("multiple", { composer: false }).map((i) => i.action)).toEqual(["copy-path", "delete"]);
+    expect(menuItemsFor("multiple").map((i) => i.action)).toEqual(["add-to-composer", "ask-ai", "copy-path", "insert-in-terminal", "delete"]);
+    expect(menuItemsFor("multiple", { composer: false }).map((i) => i.action)).toEqual(["copy-path", "insert-in-terminal", "delete"]);
+    // §8: every kind that can copy a path can also insert one, so the two actions never diverge.
+    for (const kind of ["file", "directory", "multiple"] as const) {
+      const actions = menuItemsFor(kind).map((item) => item.action);
+      expect(actions).toContain("insert-in-terminal");
+      expect(actions.indexOf("insert-in-terminal")).toBe(actions.indexOf("copy-path") + 1);
+    }
+    expect(menuItemsFor("file").find((item) => item.action === "insert-in-terminal")?.label).toBe("Insert path in terminal");
+    expect(menuItemsFor("multiple").find((item) => item.action === "insert-in-terminal")?.label).toBe("Insert paths in terminal");
   });
 });

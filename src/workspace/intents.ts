@@ -10,6 +10,7 @@
  * - `openPreview` — show the preview (a phone switches to its Preview stage), e.g. after a port
  *   was opened from the Ports panel or a terminal link (PRD 07).
  * - `openPorts` — show the preview and open its Ports panel.
+ * - `insertInTerminal` — put these workspace paths at the active terminal prompt (PRD 08 §8).
  */
 
 import { createContext, useContext } from "react";
@@ -20,7 +21,8 @@ export type WorkspaceIntent =
   | { type: "attach"; items: readonly { path: string; kind: "file" | "directory" }[] }
   | { type: "focusComposer" }
   | { type: "openPreview" }
-  | { type: "openPorts" };
+  | { type: "openPorts" }
+  | { type: "insertInTerminal"; paths: readonly string[] };
 
 export interface WorkspaceIntents {
   dispatch(intent: WorkspaceIntent): void;

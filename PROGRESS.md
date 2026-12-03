@@ -1,5 +1,37 @@
 # Progress
 
+## Done: 08 §8 — insert paths at the terminal prompt (2026-12-03)
+
+The Explorer's context menu gains "Insert path(s) in terminal". It is not a clipboard feature: the
+paths are written to the pty, so the shell echoes them at the prompt, the user can edit them before
+pressing Enter, and a refused clipboard permission costs nothing.
+
+The substance is quoting, delegated as one pure module and reviewed rather than taken on trust
+(`src/ui/terminal-insert.ts`). POSIX single quotes, because inside double quotes `$`, backticks and
+`\` still expand — a file named `` `id`.txt `` would run `id`. A path that needs no quoting is left
+verbatim so the user reads their own path. Duplicates collapse. The trailing newline is opt-in and
+defaults to off: inserting must not execute, or a stray Enter submits whatever was half-typed.
+
+**A defect I found only by looking at the real screen.** The module was correct and its tests were
+green, but the inserted word was `'space file.txt'` — the Explorer reports paths relative to the
+workspace, which is right for its own tree and fine for "Copy path", but at a prompt it names a file
+that depends on where the user has `cd`-ed to. From `/workspace/src` the insert would silently do
+nothing. `absoluteWorkspacePaths` prefixes the root, and `App` passes `DEFAULT_WORKSPACE_PATH`.
+
+**Verified.** 29 module tests, 4 panel-level insert tests against a fake pty that records writes, and
+275 across the terminal/explorer suites. Mutations caught: no quoting, double quotes instead of
+single, quoting everything, dropping duplicate collapsing, a default trailing newline, and all three
+of relative-instead-of-absolute, prefixing-when-already-absolute, and doubling the slash.
+
+**Live, twice, and the second time is why it matters.** The first live run reported success on a
+`textContent` check that was matching an injected stylesheet, not the terminal — so I narrowed it to
+`.xterm-rows`. That run then showed the relative-path bug above. After the fix, the pane reads
+`/workspace ⇒ '/workspace/space file.txt'`, nothing executed until Enter was pressed, and typing
+`&& ls -1` printed the file, which proves the shell read the quoted text as one argument with no
+"No such file".
+
+Still absent in 08 P5: process reconnection after a runtime disconnect.
+
 ## Done: 08 §8 — the Explorer follows the terminal (2026-12-03)
 
 **Done as far as this layer can honestly go.** §8 asks to "detect files created or modified by commands" and "refresh

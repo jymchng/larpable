@@ -482,6 +482,11 @@ function ExplorerBody({ service, storageKey, unavailableReason = null, onNotify,
       case "copy-path":
         copyPaths(paths);
         break;
+      case "insert-in-terminal":
+        // §8 "copy file paths into the terminal": the paths go to the prompt, not the clipboard, so
+        // there is nothing to paste and nothing to lose when the browser refuses clipboard access.
+        intents?.dispatch({ type: "insertInTerminal", paths });
+        break;
       case "new-file":
         setDialog({ type: "new-file", directory: kind === "directory" ? path : parentOf(path) });
         break;

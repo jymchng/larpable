@@ -111,6 +111,8 @@ function fakeSession(): {
 function controllableSession(): {
   session: ReturnType<typeof fakeSession>;
   emit: (text: string) => void;
+  /** Everything the panel has written to the pty, in order. */
+  written: string[];
 } {
   let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
   const output = new ReadableStream<Uint8Array>({
@@ -118,11 +120,21 @@ function controllableSession(): {
       controller = next;
     },
   });
+  const written: string[] = [];
   return {
-    session: { ...fakeSession(), output },
+    session: {
+      ...fakeSession(),
+      output,
+      // Recorded rather than discarded: an insert is a write to the pty, so the only way to see it
+      // is to look at what the panel sent.
+      write: async (data: string | Uint8Array) => {
+        written.push(typeof data === "string" ? data : new TextDecoder().decode(data));
+      },
+    },
     emit: (text: string) => {
       controller?.enqueue(new TextEncoder().encode(text));
     },
+    written,
   };
 }
 
@@ -140,12 +152,28 @@ async function mountPanel(
   session?: () => unknown,
   onOpenCwd?: (cwd: string) => void,
   onCommandFinished?: () => void,
-): Promise<{ openShell: ReturnType<typeof vi.fn> }> {
+  insertAtPrompt?: { text: string; token: number },
+): Promise<{ openShell: ReturnType<typeof vi.fn>; update: (next: { text: string; token: number }) => Promise<void> }> {
   created.length = 0;
   const openShell = vi.fn(async () => (session?.() ?? fakeSession()) as never);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  /** Re-render with a new insert request, the way `App` does when an intent arrives. */
+  const update = async (next: { text: string; token: number }): Promise<void> => {
+    await act(async () => {
+      root!.render(
+        <TerminalPanel
+          ready
+          cwd="/workspace"
+          openShell={openShell}
+          onOpenCwd={onOpenCwd}
+          {...(onCommandFinished === undefined ? {} : { onCommandFinished })}
+          insertAtPrompt={next}
+        />,
+      );
+    });
+  };
   await act(async () => {
     // The size is arranged in the same synchronous block as the render, so what the shell is
     // constructed with cannot be changed from under the test between the two statements. The clear
@@ -161,6 +189,7 @@ async function mountPanel(
         openShell={openShell}
         onOpenCwd={onOpenCwd}
         {...(onCommandFinished === undefined ? {} : { onCommandFinished })}
+        {...(insertAtPrompt === undefined ? {} : { insertAtPrompt })}
       />,
     );
   });
@@ -181,7 +210,7 @@ async function mountPanel(
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
-  return { openShell };
+  return { openShell, update };
 }
 
 function tab(id = "shell-1"): HTMLButtonElement | null {
@@ -559,5 +588,43 @@ describe("a command finishing (PRD 08 §8)", () => {
       await new Promise((resolve) => setTimeout(resolve, 900));
     });
     expect(onCommandFinished).not.toHaveBeenCalled();
+  });
+});
+
+describe("inserting paths at the prompt (PRD 08 §8)", () => {
+  it("writes the text to the pty rather than pasting into the widget", async () => {
+    const { session, written } = controllableSession();
+    const { update } = await mountPanel(undefined, () => session);
+
+    await update({ text: "'/workspace/my file.ts'\n", token: 1 });
+    // The shell echoes what it receives, so the line the user sees and the line the shell holds
+    // cannot disagree — and the user can still edit it before pressing Enter.
+    expect(written).toContain("'/workspace/my file.ts'\n");
+  });
+
+  it("inserts nothing until a request arrives", async () => {
+    const { session, written } = controllableSession();
+    await mountPanel(undefined, () => session);
+    expect(written.filter((entry) => entry.includes("workspace"))).toHaveLength(0);
+  });
+
+  it("inserts again when the same text is requested with a new token", async () => {
+    // Without the token the prop would be unchanged and the effect would not re-run, so a second
+    // "insert this file" would silently do nothing.
+    const { session, written } = controllableSession();
+    const { update } = await mountPanel(undefined, () => session);
+
+    await update({ text: "src/App.tsx\n", token: 1 });
+    await update({ text: "src/App.tsx\n", token: 2 });
+    expect(written.filter((entry) => entry === "src/App.tsx\n")).toHaveLength(2);
+  });
+
+  it("ignores a re-render that repeats the same token", async () => {
+    const { session, written } = controllableSession();
+    const { update } = await mountPanel(undefined, () => session);
+
+    await update({ text: "src/App.tsx\n", token: 7 });
+    await update({ text: "src/App.tsx\n", token: 7 });
+    expect(written.filter((entry) => entry === "src/App.tsx\n")).toHaveLength(1);
   });
 });
