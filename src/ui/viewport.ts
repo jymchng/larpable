@@ -12,7 +12,40 @@
  * has one) sees inside an iframe of that width.
  */
 
-export type ViewportName = "desktop" | "tablet" | "mobile";
+/**
+ * The presets, plus the one name that carries no size of its own: `custom`.
+ *
+ * "Custom" is a name and not a fourth row in `VIEWPORTS` because it has no number to print in
+ * that list — the number is whatever the user typed, and it travels beside the name (see
+ * `viewportFor`'s second argument). Keeping it out of the array also keeps the toolbar's three
+ * pictograms meaning exactly what they did before.
+ */
+export type ViewportName = "desktop" | "tablet" | "mobile" | "custom";
+
+/** A width and height the user chose, in CSS pixels. Always integral and inside the range below. */
+export interface CustomSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The smallest and largest side the custom fields accept.
+ *
+ * 200 is narrower than the narrowest layout anyone writes for (the smallest common phone width
+ * is 320), so a smaller frame would be a pane pretending to be a device rather than a preview of
+ * one; 4000 is wider than the widest laptop and wider than any pane can show at a legible scale,
+ * so past it a frame buys a horizontal scrollbar instead of a preview. The pair is a *range to
+ * clamp into*, not a validation cliff: a typed 8000 becomes 4000 and the field then shows 4000,
+ * because a number that silently does nothing is worse than one that visibly stops at the wall.
+ */
+export const MIN_VIEWPORT_SIDE = 200;
+export const MAX_VIEWPORT_SIDE = 4000;
+
+/**
+ * What the custom fields open at, and what `viewportFor("custom")` assumes when a caller does
+ * not know the size: a small laptop window, which is the shape a preview pane usually has.
+ */
+export const DEFAULT_CUSTOM_SIZE: CustomSize = { width: 1280, height: 800 };
 
 export interface ViewportPreset {
   name: ViewportName;
@@ -52,11 +85,130 @@ export const VIEWPORTS: readonly ViewportPreset[] = [
   { name: "mobile", label: "Mobile", width: 390, height: 844, note: "390 × 844 CSS px, portrait." },
 ];
 
-export function viewportFor(name: ViewportName): ViewportPreset {
+/** Whether a string is one of the names, including the one that carries its own size. */
+export function isViewportName(value: string): value is ViewportName {
+  return value === "custom" || VIEWPORTS.some((preset) => preset.name === value);
+}
+
+/**
+ * A preset for a name, and — for `custom` — the size that name is standing in for.
+ *
+ * The second argument is defaulted rather than required so every existing caller keeps its one
+ * argument: only a caller that can actually show a custom size has a size to pass.
+ *
+ * A custom preset is built on demand, not stored in `VIEWPORTS`, because it is the *shape* of a
+ * preset (two numbers and the same disclosure) and not one of the three the toolbar always
+ * offers. Its note repeats the size for the same reason the tablet's does: the note is what
+ * `describeViewport` composes into one sentence, and a sentence that said "Custom: your size"
+ * would name a size without stating it.
+ */
+export function viewportFor(
+  name: ViewportName,
+  custom: CustomSize = DEFAULT_CUSTOM_SIZE,
+): ViewportPreset {
+  if (name === "custom") {
+    const size = normaliseCustomSize(custom);
+    return {
+      name: "custom",
+      label: "Custom",
+      width: size.width,
+      height: size.height,
+      note: `${String(size.width)} × ${String(size.height)} CSS px, your own size.`,
+    };
+  }
   const preset = VIEWPORTS.find((candidate) => candidate.name === name);
   // Unreachable through the type, but a preset restored from storage could name a size that
   // no longer exists; filling the pane is the honest fallback.
   return preset ?? (VIEWPORTS[0] as ViewportPreset);
+}
+
+/** A side clamped into the accepted range and made whole, for a size that has already been read. */
+function clampedSide(value: number): number {
+  // `NaN` survives `Math.min`/`Math.max` untouched and `Math.round(NaN)` is still `NaN`, so the
+  // finiteness check has to come first or a `NaN` would be handed to a CSS `width`. The smallest
+  // allowed side is the answer, because that is a frame a person can still see.
+  if (!Number.isFinite(value)) return MIN_VIEWPORT_SIDE;
+  return Math.min(MAX_VIEWPORT_SIDE, Math.max(MIN_VIEWPORT_SIDE, Math.round(value)));
+}
+
+/**
+ * A size made drawable: both sides whole and inside the range.
+ *
+ * It exists so `viewportFor("custom", …)` cannot produce a frame of 0 px or of 99999 px whatever
+ * it is handed — an in-memory choice and a record read back from `localStorage` arrive by the same
+ * door, and only one of them was typed by someone looking at the inputs.
+ */
+export function normaliseCustomSize(size: CustomSize): CustomSize {
+  return { width: clampedSide(size.width), height: clampedSide(size.height) };
+}
+
+/**
+ * One side of the custom size, as the field spells it, or null when it is not a number at all.
+ *
+ * Digits only, after trimming: `12.5`, `-390`, `1e3`, `` and `abc` are all refused, because the
+ * claim this feature makes is exact CSS pixels and a silent rounding is a frame that is not the
+ * size the field says. An out-of-range *integer* is not refused but clamped (see
+ * `MIN_VIEWPORT_SIDE`), which is the difference between a typo and a person walking into a wall.
+ */
+export function parseViewportSide(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  return clampedSide(Number(trimmed));
+}
+
+/** The size the two fields spell, or null when either side is not a usable number. */
+export function parseCustomSize(widthText: string, heightText: string): CustomSize | null {
+  const width = parseViewportSide(widthText);
+  const height = parseViewportSide(heightText);
+  if (width === null || height === null) return null;
+  return { width, height };
+}
+
+/**
+ * One sentence naming the fix, or null when both fields are usable.
+ *
+ * Same shape as `preview-settings.ts`'s `draftProblem`, and for the same reason: the panel says
+ * what is wrong while the field is half-typed instead of waiting for Apply and then doing nothing.
+ */
+export function customSizeProblem(widthText: string, heightText: string): string | null {
+  if (parseCustomSize(widthText, heightText) !== null) return null;
+  return `Width and height must be whole numbers of CSS pixels. Anything outside ${String(MIN_VIEWPORT_SIDE)}–${String(MAX_VIEWPORT_SIDE)} is clamped.`;
+}
+
+/** The chosen preset and, kept beside it, the size `custom` stands for. */
+export interface ViewportChoice {
+  readonly name: ViewportName;
+  readonly custom: CustomSize;
+}
+
+export function defaultViewportChoice(): ViewportChoice {
+  return { name: "desktop", custom: DEFAULT_CUSTOM_SIZE };
+}
+
+/**
+ * The choice with `name` selected; the same object when it already is.
+ *
+ * Identity is the contract, as it is in `preview-settings.ts`: the pane compares the returned
+ * object with the previous one to decide whether the choice is worth writing to `localStorage`,
+ * so pressing the preset that is already pressed must not be a write.
+ */
+export function withViewportName(choice: ViewportChoice, name: ViewportName): ViewportChoice {
+  return choice.name === name ? choice : { ...choice, name };
+}
+
+/**
+ * The choice with a new custom size *and* `custom` selected — one call, because the two are one
+ * decision: applying a size the fields spell is asking to see a frame of that size.
+ *
+ * The size is normalised first for the reason `normaliseCustomSize` gives, and an unchanged pair
+ * returns the same object so re-applying the number already on screen is not a write.
+ */
+export function withCustomSize(choice: ViewportChoice, size: CustomSize): ViewportChoice {
+  const next = normaliseCustomSize(size);
+  if (choice.name === "custom" && choice.custom.width === next.width && choice.custom.height === next.height) {
+    return choice;
+  }
+  return { name: "custom", custom: next };
 }
 
 /**

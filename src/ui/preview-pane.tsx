@@ -104,9 +104,18 @@ import type { BuildControl } from "@/ui/use-build";
 import {
   viewportFor,
   viewportStyle,
+  withCustomSize,
+  withViewportName,
+  type CustomSize,
+  type ViewportChoice,
   type ViewportName,
   type ViewportPreset,
 } from "@/ui/viewport";
+import {
+  loadViewportChoice,
+  previewViewportStorage,
+  saveViewportChoice,
+} from "@/ui/viewport-preferences";
 import { useMediaQuery } from "@/ui/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -243,7 +252,16 @@ export interface PreviewPaneProps {
    * then behaves exactly as it did before — the publish button alone.
    */
   build?: BuildControl;
-  /** The viewport the pane opens at. A prop so a test can render the tablet/mobile frames. */
+  /**
+   * The viewport the pane opens at, when the caller has an opinion — a test rendering the phone
+   * frame, an embed that starts on a preset.
+   *
+   * Absent (the app's own case) means "whatever the user chose last", read from this browser's
+   * stored choice (`viewport-preferences.ts`). It deliberately has no default: a `"desktop"`
+   * default would overwrite the stored name on every mount, which would make persistence a
+   * decoration. A name is all it carries — an explicit custom size has no meaning without the
+   * numbers, and the stored ones are the only numbers the pane has.
+   */
   initialViewport?: ViewportName;
   /**
    * The Prod switch, as the pane needs it: which of the two previews this is.
@@ -382,7 +400,8 @@ export function PreviewPane({
   available,
   app,
   build,
-  initialViewport = "desktop",
+  initialViewport,
+
   // The same default as `defaultPreviewSettings()`: a pane rendered without the switch is a prod
   // preview, so it cannot quietly disagree with the app about which preview it is.
   prod = true,
@@ -397,7 +416,29 @@ export function PreviewPane({
   ownership,
   className,
 }: PreviewPaneProps) {
-  const [viewportName, setViewportName] = useState<ViewportName>(initialViewport);
+  // The chosen frame size and the custom numbers beside it, kept together and remembered in
+  // this browser: a typed `1180 × 740` is worth more than a preset the user can re-click, so it
+  // must survive a reload (`viewport-preferences.ts` owns the record and its rules). The
+  // `initialViewport` prop still wins on first mount, which is what lets a test or an embed open
+  // the pane on the phone frame.
+  const [viewportChoice, setViewportChoice] = useState<ViewportChoice>(() => {
+    const stored = loadViewportChoice(previewViewportStorage());
+    // The prop is an *explicit* opening frame (a test, an embed) and wins; without one the stored
+    // choice is what the user last asked for. That distinction is why the prop has no default:
+    // a `"desktop"` default would overwrite the stored name on every reload and the store would
+    // be a write-only decoration.
+    return initialViewport === undefined ? stored : withViewportName(stored, initialViewport);
+  });
+  useEffect(() => {
+    saveViewportChoice(previewViewportStorage(), viewportChoice);
+  }, [viewportChoice]);
+  const viewportName = viewportChoice.name;
+  const setViewportName = (name: ViewportName): void => {
+    setViewportChoice((previous) => withViewportName(previous, name));
+  };
+  const applyCustomSize = (size: CustomSize): void => {
+    setViewportChoice((previous) => withCustomSize(previous, size));
+  };
   // A session of the pane's own, for a caller without one. Always created (hooks cannot be
   // conditional) and cheap: one reducer with one tab.
   const own = usePortBrowser({
@@ -445,7 +486,7 @@ export function PreviewPane({
   // buttons there too). The chosen preset is kept, and applies again on a wider window. A media
   // query that is false without `matchMedia` (jsdom), so tests keep rendering the preset.
   const phone = useMediaQuery("(max-width: 1023.98px)");
-  const preset = viewportFor(phone ? "desktop" : viewportName);
+  const preset = viewportFor(phone ? "desktop" : viewportName, viewportChoice.custom);
   const ready = state.kind === "ready";
   const buildId = state.kind === "ready" ? state.buildId : null;
   const url = buildId === null ? null : previewUrlFor(buildId);
@@ -803,6 +844,8 @@ export function PreviewPane({
         onForward={() => dispatch({ type: "forward", tabId: active.id })}
         viewport={preset}
         onViewport={setViewportName}
+        customViewport={viewportChoice.custom}
+        onApplyCustomViewport={applyCustomSize}
       />
     </div>
   );
