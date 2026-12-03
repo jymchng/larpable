@@ -128,6 +128,21 @@ Not yet run in a real browser: the header/sidebar change and background resume.
 Verified: composer/chat/mobile tests green (283; the 1 failure is the pre-existing TemplateGallery
 test). Needs a real-device check: one-tap send with the keyboard open on iOS/Android.
 
+## UI changes (2026-12-03, batch 4) and PRD 07 browser tabs
+
+- Composer: idle "Ready for the next instruction." line and its rule removed (an sr-only live
+  region still announces status and "The agent finished."); the shared Popover keeps an 8 px
+  margin from the screen edges (mode menu fits at 390 px); landing composer identical to the
+  workspace one (send icon, same toolbar); rounded border around the input area again.
+- Phone bottom bar: icons only, a centred floating rounded pill with a filled active state.
+- PRD 07 Phase 3 — browser tabs (`src/ui/browser-tabs.ts`): per-workspace sessions, independent
+  history, up to 8 tabs, hidden tabs keep their frame mounted, Stop, Copy URL, page zoom, keyboard
+  shortcuts inside the pane, phone tab switcher; Open in Browser reuses a blank/same-port tab.
+Verified: 816/816 across composer, chat, nav, mobile, app, preview, ports tests.
+`bun run acceptance:ports` 13/13 at phone 390x844 including the new two-tab step (marker and
+scroll survive switching; only the active frame paints). The desktop run stopped at step 2: the
+guest's Bun download failed with TLS errors through the network proxy (infrastructure, retry).
+
 ## In progress: PRD 07 — Browser & port forwarding
 
 **Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
