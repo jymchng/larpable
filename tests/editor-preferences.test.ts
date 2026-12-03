@@ -227,6 +227,22 @@ describe("editor preferences: round trip and storage", () => {
     expect(EDITOR_PREFERENCES_STORAGE_KEY).not.toBe(PREFERENCES_STORAGE_KEY);
   });
 
+  it("round-trips every value the Settings page can offer", () => {
+    // The Settings buttons map over these very lists, so if a parser ever rejected or snapped one
+    // of them, the UI would show a choice it could not store — a control that silently lies.
+    for (const fontSize of EDITOR_FONT_SIZES) {
+      const parsed = parseEditorPreferences(JSON.stringify({ fontSize }));
+      expect(parsed.fontSize).toBe(fontSize);
+    }
+    for (const tabSize of EDITOR_TAB_SIZES) {
+      const parsed = parseEditorPreferences(JSON.stringify({ tabSize }));
+      expect(parsed.tabSize).toBe(tabSize);
+    }
+    for (const theme of ["auto", "light", "dark"] as const) {
+      expect(parseEditorPreferences(JSON.stringify({ theme })).theme).toBe(theme);
+    }
+  });
+
   it("cannot be reordered or mutated by a consumer", () => {
     expect(Object.isFrozen(EDITOR_FONT_SIZES)).toBe(true);
     expect(Object.isFrozen(EDITOR_TAB_SIZES)).toBe(true);
