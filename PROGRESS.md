@@ -1,5 +1,30 @@
 # Progress
 
+## Done: 07 P6 — the preview as composer context, and 07 P3's custom sizes (2026-12-03)
+
+**07 P6 (composer browser context) — done.** Three commits: `e81f60c`, `ba63522`, `ff6508e`.
+
+- `src/composer/browser-context.ts`: `safePageUrl` drops the query, the fragment and embedded credentials
+  rather than redacting them — redaction implies the rest was inspected and found clean, which is unknowable, and
+  `?code=`/`?token=`/`#access_token=` are all ordinary. `toPageContext` bounds outline/title/URL;
+  `describePageContext` writes labelled lines. `browserMentionAt`/`isBrowserMention` match `@browser`/`@page`/
+  `@preview` as whole tokens, so `@browserify` is not one.
+- `context.ts` + `types.ts`: a `browser-page` attachment travels the normal path (inspector, budgets, `limited`)
+  but is **not** `stat()`-ed, since a page has no workspace path. Its text is captured on the submission
+  (`pageContext`), because the preview can navigate or close before the turn starts.
+- `composer.tsx`: the mention menu offers the preview, **appended after real matches** (prepending broke three
+  existing tests and displaces the better first guess), only when the query could be the keyword, and without
+  recording it as a recent path.
+
+Mutation-checked on eight paths. One was instructive: mutating the "do not remember the keyword" rule passed until
+`recentVersion` was bumped too — the guard was real, the mutation was just unobservable. Worth remembering: a
+surviving mutation can mean the test is weak *or* that the mutation is inert.
+
+Measured fact correcting an earlier note: **`git` can be installed in the guest.** It is absent, but `apt`,
+passwordless sudo and outbound network are all present (`apt-get install -y git` succeeds given time). PRD 09 is
+still large — its worktree model also needs the workspace to be a git repository, and `/workspace/.git` does not
+exist — but it is not blocked by packaging, as I had claimed.
+
 ## Done: PRD 07 §9.3 + §9.1 P5 — arbitration and mutating browser tools (2026-12-03)
 
 I had recorded 07 P5 as "blocked on §9.3 arbitration". That was true as a *dependency*, not a reason to stop: §9.3
