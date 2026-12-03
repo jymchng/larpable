@@ -1,5 +1,29 @@
 # Progress
 
+## Done: 07 P3 custom viewport sizes, and 08 §8 terminal path links (2026-12-03)
+
+**07 P3 — done.** Custom width/height in the device toolbar, delegated to a subagent and reviewed before merge
+(`3a11590`). Sides are digits only (decimals, negatives, exponents, empty are refused with a sentence, because the
+claim is exact CSS pixels); out-of-range integers are *clamped* to 200–4000 rather than refused. The choice is stored
+name-and-numbers together, and nothing read back from `localStorage` is trusted.
+
+I did not take the subagent's report at face value. Two things came out of checking it:
+
+- Its test file failed intermittently when I ran it. That was **my** error, not the code's: I ran the suite against the
+  worktree while it was still being edited. Once clean it passed 9 consecutive runs. Worth remembering before
+  concluding a subagent shipped flaky tests.
+- I re-ran the mutations myself: removing the clamp fails 2 tests, accepting decimals fails 1.
+- In a fresh worktree `.husky/_` is absent, so the pre-commit hook never fires. The subagent ran typecheck explicitly
+  instead. That is a real gap in the worktree workflow: for worktree branches, typecheck is not automatic.
+
+**08 §8 path links — done** (`062abc5`). `src/ui/terminal-paths.ts` links a printed path only where it is reliably
+identifiable: no shell metacharacters or ANSI, explicitly relative or `/workspace`-rooted or starting with a known
+workspace directory, and never a path that climbs out of the workspace. Two corrections came from measuring rather
+than assuming: ANSI must be *stripped* before tokenising (as a separator it left `32m` glued to the filename), and the
+URL guard I first wrote was dead code because the tokeniser already splits on `:`. Verified live: hovering
+`./src/main.ts` gives `xterm-cursor-pointer` and clicking opens it in the editor; `./src/App.tsx` honestly reports
+"unavailable" because that file is not in the guest's project.
+
 ## Done: 07 P6 — the preview as composer context, and 07 P3's custom sizes (2026-12-03)
 
 **07 P6 (composer browser context) — done.** Three commits: `e81f60c`, `ba63522`, `ff6508e`.
