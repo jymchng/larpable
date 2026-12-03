@@ -566,3 +566,40 @@ tooltips", asserting both collapsed and expanded carry `overflow-x-hidden` along
 
 **Not mine:** `tests/icon-buttons.test.tsx` fails on the preview toolbar's focus rings and
 tooltips — identical with this change stashed, so it predates it and is untouched here.
+
+## The Menu sheet's horizontal scroll (2026-12-03, follow-up)
+
+Reported again after the sidebar fix as "the Menu sidebar is still horizontally scrollable" — and
+the report was right: the earlier fix patched `app-sidebar.tsx`'s inner scroller, but the element
+that actually scrolled the Menu panel is the **sheet body wrapper** in `components/sheet.tsx`.
+
+**Cause (measured, not guessed).** Same CSS trap, different element: the body wrapper carried
+`overflow-y-auto` alone, which computes `overflow-x` to `auto`, so it was a horizontal scroll
+container. What widened it was not sidebar content but **tooltips**: they are `position: absolute`
+bubbles inside that box, and an absolutely-positioned descendant still counts toward an ancestor's
+scrollable overflow. On a 390 px phone the body measured `clientWidth 303 / scrollWidth 451`, and
+the single offender was `sidebar-help-tip` — the "Help and documentation" bubble — reaching
+**148 px** past the right edge. A real horizontal wheel moved `scrollLeft` from 0 to **148**.
+
+**Why the first fix missed it.** The footer (theme, help, collapse buttons and their tooltips) is
+rendered *outside* `app-sidebar.tsx`'s inner scroller, so that scroller's `overflow-x-hidden`
+could never have contained them.
+
+**Fix.** `overflow-x-hidden` on the sheet's body wrapper (`src/ui/components/sheet.tsx:159`),
+carrying a comment with the measurements.
+
+**Verified in Chromium, one fresh page per candidate so no state leaks between runs:**
+baseline `scrollLeft` 148 after a wheel; with the fix it stays **0** at 390 and 768 (1440 has no
+sheet — the desktop rail). Candidates rejected on evidence: anchoring the help tooltip `left: 0`
+still left the box scrolling to 148 (other bubbles overflow too), and `overflow-clip-margin` does
+not apply because the box is not `overflow: clip`.
+
+**What it clips.** Nothing the user reads: with every tooltip hidden, no non-tooltip element in the
+sheet body extends past its right edge, and the bubbles were already being clipped at that edge —
+that is exactly why the symptom was a scrollbar rather than a visible bubble.
+
+**Test.** `tests/workspace-sheet.test.tsx` gains "cannot be scrolled sideways by the tooltips
+inside it". Mutation-checked: removing the class fails it (8 → 1 failed).
+
+**Also added**, in the earlier `app-sidebar` fix's spirit but now proven insufficient alone:
+`tests/app-sidebar.test.tsx`'s "never scrolls sideways" still holds for the inner scroller.

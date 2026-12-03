@@ -150,6 +150,25 @@ describe("the bottom sheet", () => {
     );
     expect(sheetSurface()?.getAttribute("data-side")).toBe("start");
   });
+
+  it("cannot be scrolled sideways by the tooltips inside it", () => {
+    // `overflow-y: auto` computes `overflow-x` to `auto` too, so this box was a horizontal
+    // scroll container as well. Nothing the user reads is wider than it, but the sidebar's
+    // tooltips are `position: absolute` bubbles inside it and an absolutely-positioned
+    // descendant still counts toward an ancestor's scrollable overflow: the "Help and
+    // documentation" bubble reached 148 px past the right edge on a 390 px phone, and a
+    // sideways gesture dragged the whole Menu panel. Measured in Chromium before the fix:
+    // a horizontal wheel moved scrollLeft from 0 to 148; after it, it stays 0.
+    mount(
+      <Sheet title="Menu" open side="start" onClose={() => undefined}>
+        <p>content</p>
+      </Sheet>,
+    );
+    const body = sheetSurface()?.querySelector("div.min-h-0");
+    expect(body).not.toBeNull();
+    expect(body!.className).toContain("overflow-y-auto");
+    expect(body!.className).toContain("overflow-x-hidden");
+  });
 });
 
 describe("the sidebar's Workspace segment driving the workspace", () => {

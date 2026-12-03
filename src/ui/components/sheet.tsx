@@ -156,7 +156,16 @@ export function Sheet({
             <X aria-hidden="true" />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2">{children}</div>
+        {/* `overflow-x-hidden` is load-bearing, not tidiness. `overflow-y: auto` computes
+            `overflow-x` to `auto` too, so this box was a horizontal scroll container as well.
+            Nothing the user reads is wider than it — but the sidebar's tooltips are
+            `position: absolute` bubbles *inside* it, and an absolutely-positioned descendant
+            still counts toward its ancestor's scrollable overflow. The "Help and documentation"
+            bubble alone reached 148 px past the right edge on a 390 px phone, so a sideways
+            gesture dragged the whole Menu panel and left it there. The bubbles are clipped at
+            this box's edge either way (that is what a scroll container does in x), so hiding x
+            removes the dead scroll and changes nothing that was visible. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-2">{children}</div>
       </div>
     </div>,
     document.body,
