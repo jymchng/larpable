@@ -132,7 +132,16 @@ The addon's API was checked in a real Chromium before writing against it (`findN
 
 Verified: 22 tests in `tests/terminal-search.test.ts`, 15 in `tests/terminal-search-ui.test.tsx`, 109 across
 the terminal suites. Mutation-checked: searching an empty query instead of clearing, counting from a constant,
-and skipping the clear-on-close each fail a test. Live in Chromium against the real guest: the bar opens with the
+and skipping the clear-on-close each fail a test.
+
+**The count's provenance was re-checked directly (2026-12-03).** "Comes from the transcript" is a claim with
+three independent ways to be wrong, so all three were mutated against current `main`: replacing the computation
+with a constant (`'1 match'` where `'2 matches'` was right), reading a transcript key other than the active
+tab's (`'No matches for “error”'` where `'2 matches'` was right), and ignoring `caseSensitive` (`'2 matches'`
+where `'1 match'` was right). Each fails `the match count` tests. The empty-query path was re-mutated in the
+shape that matters most — calling `findNext(query)` instead of `clearDecorations()` on the empty branch — and
+fails on the method identity itself (`expected [{method:'findNext'}] to deeply equal [{method:'clearDecorations'}]`),
+which distinguishes "does not search" from "clears existing highlights". Live in Chromium against the real guest: the bar opens with the
 input focused, typing `error` over real output reported the true count, a nonsense query said `No matches for
 “zzzznope”`, and Escape from the input closed the bar with no page errors.
 

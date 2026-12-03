@@ -1,5 +1,31 @@
 # Progress
 
+## Done: the search count's provenance, checked three ways (2026-12-03)
+
+Re-checked on request, against current `main`. "The count comes from the transcript, not the addon" is
+the load-bearing claim of §5.1's match counter, and it can be wrong in three independent ways — so I
+mutated all three rather than one:
+
+- **A constant instead of the computation** → `'1 match'` where `'2 matches'` was right.
+- **A transcript key other than the active tab's** → `'No matches for “error”'` where `'2 matches'` was
+  right. This is the subtle one: the code reads `transcriptsRef.current.get(active?.id ?? "")`, and
+  dropping the id still "reads a transcript", so a weaker test would have passed.
+- **`caseSensitive` ignored in the count** → `'2 matches'` where `'1 match'` was right.
+
+Each fails a named test in `the match count`. Also re-ran the empty-query mutation in its sharpest form —
+the empty branch calling `findNext(query)` instead of `clearDecorations()` — which fails on method
+identity, not merely on "it searched". That distinction matters: "does not search" and "clears the
+existing highlights" are different bugs, and only the method-identity mutation isolates the second.
+
+**Why no code change and no new commit.** All three mutations were caught by tests that already exist,
+so the guards are sound; the only thing missing was the *record* of what had been proven. Recording a
+passing check is worth doing, but it belongs in the docs commit, not in a change to working code. I did
+not rewrite the search bar: it is merged (`b966220`), tested and live-verified, and re-implementing it
+to satisfy a conditional that does not hold ("if it delivered nothing") would destroy working code.
+
+**Verified.** 63 tests across `terminal-search-ui`, `terminal-panel` and `terminal-search`; four
+mutations, each caught; tree clean afterwards.
+
 ## Done: mutation-checking the merged terminal search found a hang (2026-12-03)
 
 The request was to mutation-check the `clearDecorations`-on-empty path. That path was already

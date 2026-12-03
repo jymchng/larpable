@@ -4,6 +4,16 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — the search count's provenance, verified three ways
+
+No code change. Re-checked the claim behind §5.1's match counter — that it counts the tab's real
+transcript rather than the addon's viewport — by mutating all three independent ways it can be wrong:
+a constant instead of the computation, a transcript key other than the active tab's, and a count that
+ignores the case toggle. Each fails a named test in `the match count`, so the guards are sound and the
+only thing missing was the record of it. The empty-query path was re-mutated in its sharpest form
+(`findNext(query)` instead of `clearDecorations()`), which fails on method identity and so separates
+"does not search" from "clears the existing highlights".
+
 ## [Unreleased] — terminal search: two defects found by mutation-checking merged code
 
 Mutation-checking the already-shipped terminal search (`b966220`) turned up a missing assertion and
