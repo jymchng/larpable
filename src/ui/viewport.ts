@@ -124,6 +124,10 @@ export function viewportFor(
 
 /** A side clamped into the accepted range and made whole, for a size that has already been read. */
 function clampedSide(value: number): number {
+  // `NaN` survives `Math.min`/`Math.max` untouched and `Math.round(NaN)` is still `NaN`, so the
+  // finiteness check has to come first or a `NaN` would be handed to a CSS `width`. The smallest
+  // allowed side is the answer, because that is a frame a person can still see.
+  if (!Number.isFinite(value)) return MIN_VIEWPORT_SIDE;
   return Math.min(MAX_VIEWPORT_SIDE, Math.max(MIN_VIEWPORT_SIDE, Math.round(value)));
 }
 

@@ -252,7 +252,16 @@ export interface PreviewPaneProps {
    * then behaves exactly as it did before — the publish button alone.
    */
   build?: BuildControl;
-  /** The viewport the pane opens at. A prop so a test can render the tablet/mobile frames. */
+  /**
+   * The viewport the pane opens at, when the caller has an opinion — a test rendering the phone
+   * frame, an embed that starts on a preset.
+   *
+   * Absent (the app's own case) means "whatever the user chose last", read from this browser's
+   * stored choice (`viewport-preferences.ts`). It deliberately has no default: a `"desktop"`
+   * default would overwrite the stored name on every mount, which would make persistence a
+   * decoration. A name is all it carries — an explicit custom size has no meaning without the
+   * numbers, and the stored ones are the only numbers the pane has.
+   */
   initialViewport?: ViewportName;
   /**
    * The Prod switch, as the pane needs it: which of the two previews this is.
@@ -391,7 +400,8 @@ export function PreviewPane({
   available,
   app,
   build,
-  initialViewport = "desktop",
+  initialViewport,
+
   // The same default as `defaultPreviewSettings()`: a pane rendered without the switch is a prod
   // preview, so it cannot quietly disagree with the app about which preview it is.
   prod = true,
@@ -411,9 +421,14 @@ export function PreviewPane({
   // must survive a reload (`viewport-preferences.ts` owns the record and its rules). The
   // `initialViewport` prop still wins on first mount, which is what lets a test or an embed open
   // the pane on the phone frame.
-  const [viewportChoice, setViewportChoice] = useState<ViewportChoice>(() =>
-    withViewportName(loadViewportChoice(previewViewportStorage()), initialViewport),
-  );
+  const [viewportChoice, setViewportChoice] = useState<ViewportChoice>(() => {
+    const stored = loadViewportChoice(previewViewportStorage());
+    // The prop is an *explicit* opening frame (a test, an embed) and wins; without one the stored
+    // choice is what the user last asked for. That distinction is why the prop has no default:
+    // a `"desktop"` default would overwrite the stored name on every reload and the store would
+    // be a write-only decoration.
+    return initialViewport === undefined ? stored : withViewportName(stored, initialViewport);
+  });
   useEffect(() => {
     saveViewportChoice(previewViewportStorage(), viewportChoice);
   }, [viewportChoice]);

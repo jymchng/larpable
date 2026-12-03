@@ -690,7 +690,10 @@ function CustomViewportButton({
         <IconButton
           testId="preview-viewport-custom"
           label="Custom size"
-          hint={null}
+          // A native title, unlike the three presets: this button has no bubble of its own to
+          // describe, and a pictogram with no words at all is a riddle. The surface it opens
+          // carries the disclosure and the range.
+          hint="Set the width and height yourself"
           tone="nav"
           aria-pressed={selected}
           aria-expanded={open}
