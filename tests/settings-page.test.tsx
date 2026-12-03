@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { SETTINGS_COLLAPSED_STORAGE_KEY, SettingsPage, parseCollapsedSections } from "../src/ui/settings-page";
+import { LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY, SETTINGS_EXPANDED_STORAGE_KEY, SettingsPage, parseExpandedSections } from "../src/ui/settings-page";
 import { defaultSettings } from "../src/llm/settings";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -239,8 +239,9 @@ describe("SettingsPage: friendly tool names", () => {
 describe("SettingsPage: collapsible sections", () => {
   const toggle = (section: string) =>
     container!.querySelector<HTMLButtonElement>(`[data-testid="settings-section-toggle"][data-section="${section}"]`)!;
+  const storedExpanded = () => parseExpandedSections(window.localStorage.getItem(SETTINGS_EXPANDED_STORAGE_KEY));
 
-  it("renders every section as an expanded disclosure by default", () => {
+  it("renders every section as a collapsed disclosure by default", () => {
     mount(<SettingsPage {...pageProps()} />);
     const toggles = Array.from(container!.querySelectorAll<HTMLButtonElement>('[data-testid="settings-section-toggle"]'));
     expect(toggles.map((button) => button.dataset.section)).toEqual([
@@ -249,78 +250,89 @@ describe("SettingsPage: collapsible sections", () => {
       "settings-section-advanced",
     ]);
     for (const button of toggles) {
-      expect(button.getAttribute("aria-expanded")).toBe("true");
+      expect(button.getAttribute("aria-expanded")).toBe("false");
       const body = document.getElementById(button.getAttribute("aria-controls")!);
       expect(body).not.toBeNull();
-      expect(body!.hidden).toBe(false);
+      expect(body!.hidden).toBe(true);
       expect(button.closest("h2")).not.toBeNull();
     }
   });
 
-  it("collapses and expands a section from its heading, keeping the section testid", () => {
+  it("expands and collapses a section from its heading, keeping the section testid", () => {
     mount(<SettingsPage {...pageProps()} />);
     const button = toggle("settings-section-general");
     const body = document.getElementById(button.getAttribute("aria-controls")!)!;
     act(() => button.click());
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(body.hidden).toBe(true);
-    expect(container!.querySelector('[data-testid="settings-section-general"]')!.getAttribute("data-expanded")).toBe("false");
-    act(() => button.click());
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(body.hidden).toBe(false);
+    expect(container!.querySelector('[data-testid="settings-section-general"]')!.getAttribute("data-expanded")).toBe("true");
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(body.hidden).toBe(true);
   });
 
-  it("remembers collapsed sections across mounts", () => {
+  it("remembers expanded sections across mounts", () => {
     mount(<SettingsPage {...pageProps()} />);
     act(() => toggle("settings-section-advanced").click());
-    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toEqual(["settings-section-advanced"]);
+    expect(storedExpanded()).toEqual(["settings-section-advanced"]);
     act(() => root!.unmount());
     container!.remove();
     mount(<SettingsPage {...pageProps()} />);
-    expect(toggle("settings-section-advanced").getAttribute("aria-expanded")).toBe("false");
-    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
+    expect(toggle("settings-section-advanced").getAttribute("aria-expanded")).toBe("true");
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("ignores malformed stored state", () => {
-    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, "{not json");
+    window.localStorage.setItem(SETTINGS_EXPANDED_STORAGE_KEY, "{not json");
     mount(<SettingsPage {...pageProps()} />);
-    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
-    expect(parseCollapsedSections(JSON.stringify({ a: 1 }))).toEqual([]);
-    expect(parseCollapsedSections(JSON.stringify(["x", 3, "", "x"]))).toEqual(["x"]);
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("false");
+    expect(parseExpandedSections(JSON.stringify({ a: 1 }))).toEqual([]);
+    expect(parseExpandedSections(JSON.stringify(["x", 3, "", "x"]))).toEqual(["x"]);
   });
 
-  it("auto-expands a collapsed section that a deep link highlights, without losing the preference", () => {
-    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(["settings-section-ai", "settings-section-general"]));
+  it("ignores and removes the retired collapsed-sections record", () => {
+    window.localStorage.setItem(LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(["settings-section-ai"]));
+    mount(<SettingsPage {...pageProps()} />);
+    expect(toggle("settings-section-ai").getAttribute("aria-expanded")).toBe("false");
+    expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("false");
+    expect(window.localStorage.getItem(LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY)).toBeNull();
+  });
+
+  it("auto-expands a collapsed section that a deep link highlights, without rewriting the preference", () => {
     mount(<SettingsPage {...pageProps({ section: "ai" })} />);
     expect(toggle("settings-section-ai").getAttribute("aria-expanded")).toBe("true");
     expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("false");
     // The arrival does not rewrite what the user chose…
-    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toContain("settings-section-ai");
+    expect(storedExpanded()).toEqual([]);
     // …and the user can still collapse it again.
     act(() => toggle("settings-section-ai").click());
     expect(toggle("settings-section-ai").getAttribute("aria-expanded")).toBe("false");
+    expect(storedExpanded()).toEqual([]);
     // A later deep link to another collapsed section opens that one.
     act(() => root!.render(<SettingsPage {...pageProps({ section: "general" })} />));
     expect(toggle("settings-section-general").getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("server-renders a highlighted section expanded even when stored as collapsed", () => {
-    window.localStorage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(["settings-section-ai"]));
+  it("server-renders a highlighted section expanded and the rest collapsed", () => {
     const html = renderToStaticMarkup(<SettingsPage {...pageProps({ section: "ai" })} />);
     expect(html).toMatch(/data-section="settings-section-ai" aria-expanded="true"/);
+    expect(html).toMatch(/data-section="settings-section-general" aria-expanded="false"/);
   });
 
-  it("makes each Harness tools category collapsible and remembers it", () => {
+  it("makes each Harness tools category collapsible, collapsed by default, and remembers it", () => {
     const tools = [{ name: "read_file", description: "Read files" }, { name: "execute_command", description: "Run" }];
     mount(<SettingsPage {...pageProps({ toolOptions: tools, selectedTools: [], onToolsChange: () => undefined })} />);
     const categoryToggle = () =>
       container!.querySelector<HTMLButtonElement>('[data-testid="settings-tool-category-toggle"][data-section="tools:terminal"]')!;
-    expect(categoryToggle().getAttribute("aria-expanded")).toBe("true");
+    for (const button of Array.from(container!.querySelectorAll<HTMLButtonElement>('[data-testid="settings-tool-category-toggle"]'))) {
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+    }
     const body = document.getElementById(categoryToggle().getAttribute("aria-controls")!)!;
+    expect(body.hidden).toBe(true);
     expect(body.textContent).toContain("Run command");
     act(() => categoryToggle().click());
-    expect(categoryToggle().getAttribute("aria-expanded")).toBe("false");
-    expect(body.hidden).toBe(true);
-    expect(parseCollapsedSections(window.localStorage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY))).toEqual(["tools:terminal"]);
+    expect(categoryToggle().getAttribute("aria-expanded")).toBe("true");
+    expect(body.hidden).toBe(false);
+    expect(storedExpanded()).toEqual(["tools:terminal"]);
   });
 });

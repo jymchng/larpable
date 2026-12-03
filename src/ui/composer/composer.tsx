@@ -805,9 +805,14 @@ export function Composer({
               "placeholder:text-muted-foreground block w-full resize-none overflow-y-hidden bg-transparent outline-none disabled:opacity-60",
               // 16 px wherever iOS would zoom into a smaller field: every width below `lg`
               // (a landscape phone is wider than `sm`) and any coarse pointer above it.
+              // The placeholder is deliberately smaller than typed text (user request): iOS
+              // zooms on the field's own font-size, never the `::placeholder` pseudo-element's,
+              // so the hint can drop to 13 px (11.5 px for the desktop mono chat box) while the
+              // field stays at 16 px. A snug line height keeps a wrapped hint compact at 390 px.
+              "placeholder:leading-snug",
               hero
-                ? "min-h-[72px] px-2 pt-1.5 text-[15px] leading-relaxed max-lg:text-base pointer-coarse:text-base"
-                : "min-h-[38px] px-1.5 py-1 font-mono text-[12.5px] max-lg:min-h-11 max-lg:py-2 max-lg:text-base pointer-coarse:text-base",
+                ? "min-h-[72px] px-2 pt-1.5 text-[15px] leading-relaxed max-lg:text-base pointer-coarse:text-base placeholder:text-[13px]"
+                : "min-h-[38px] px-1.5 py-1 font-mono text-[12.5px] max-lg:min-h-11 max-lg:py-2 max-lg:text-base pointer-coarse:text-base placeholder:text-[11.5px] max-lg:placeholder:text-[13px] pointer-coarse:placeholder:text-[13px]",
             )}
           />
           <div className="flex items-center justify-between gap-1.5 px-0.5 pt-1">

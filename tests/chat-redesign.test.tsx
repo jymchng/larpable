@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The chat's redesigned behaviours: the live activity timeline, the markdown reply and
+ * The chat's redesigned behaviours: the screen-reader activity announcer, the markdown reply and
  * the shared draft. The transcript's older contract is covered by chat-panel.test.tsx.
  */
 
@@ -60,27 +60,27 @@ function tool(id: string, name: string, status: "running" | "ok" | "failed"): Ch
   };
 }
 
-describe("the activity timeline", () => {
-  it("renders only while a run is in flight and tools have run", () => {
+describe("the activity announcer (no visible activity list)", () => {
+  it("shows no \"Working on your website\" list, only a screen-reader live region while tools run", () => {
     const idle = render({ ...initialChat(), entries: [tool("t1", "write_file", "ok")] });
-    expect(idle).not.toContain('data-testid="chat-activity"');
+    expect(idle).not.toContain('data-testid="chat-activity-announcer"');
 
     const running = render({
       ...initialChat(),
       running: true,
       entries: [tool("t1", "write_file", "ok"), tool("t2", "build_project", "running")],
     });
-    expect(running).toContain('data-testid="chat-activity"');
-    expect(running).toContain("Working on your website");
-    expect(running).toContain("Updated 1 file");
-    expect(running).toContain("Building the site");
-    // A live region, so the phrases are announced without the tool output being.
-    expect(running).toMatch(/role="status"/);
+    expect(running).not.toContain('data-testid="chat-activity"');
+    expect(running).not.toContain('data-testid="chat-activity-item"');
+    expect(running).not.toContain("Working on your website");
+    expect(running).not.toContain("Updated 1 file");
+    // The active step is still announced, politely and visually hidden.
+    expect(running).toMatch(/data-testid="chat-activity-announcer" class="sr-only" role="status" aria-live="polite">Building the site</);
   });
 
   it("never renders without tool activity", () => {
     const html = render({ ...initialChat(), running: true });
-    expect(html).not.toContain('data-testid="chat-activity"');
+    expect(html).not.toContain('data-testid="chat-activity-announcer"');
   });
 });
 

@@ -15,7 +15,7 @@
  * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
-import { Check, ChevronRight, CircleAlert, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, SquareTerminal, Wrench, X } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Info, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { BUILTIN_COMMANDS } from "@/composer/commands";
@@ -30,7 +30,7 @@ import { Composer } from "@/ui/composer/composer";
 import { useWorkspaceIntents } from "@/workspace/intents";
 import { useWorkspaceService } from "@/workspace/react";
 import type { ComposerBinding } from "@/ui/prompt-composer";
-import { deriveAgentActivity, hasToolActivity, type ActivityKind } from "@/ui/agent-activity";
+import { deriveAgentActivity, hasToolActivity } from "@/ui/agent-activity";
 import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
 import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
@@ -213,9 +213,9 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      {/* Tool calls remain visible only as compact activity lines; raw output is not part of
-          the conversation transcript. */}
-      {state.running && hasToolActivity(state.entries) ? <ActivityTimeline state={state} resolveTool={resolveTool} /> : null}
+      {/* Tool calls are visible only as the transcript's grouped rows; while a run uses tools,
+          the active step is announced to screen readers (no visible activity list). */}
+      {state.running && hasToolActivity(state.entries) ? <ActivityAnnouncer state={state} resolveTool={resolveTool} /> : null}
 
       <ol
         ref={transcript}
@@ -600,78 +600,19 @@ function ToolDetail({ label, value, testId }: { label: string; value: string; te
 }
 
 /**
- * The activity kinds' icons, in one place: recognition over recall, the same icon for the
- * same kind of work everywhere the timeline is shown.
- */
-const ACTIVITY_ICONS: Record<ActivityKind, ReactNode> = {
-  read: <FileSearch aria-hidden="true" />,
-  write: <FilePen aria-hidden="true" />,
-  command: <SquareTerminal aria-hidden="true" />,
-  scaffold: <Package aria-hidden="true" />,
-  build: <Hammer aria-hidden="true" />,
-  netlify: <Globe aria-hidden="true" />,
-  preview: <MonitorPlay aria-hidden="true" />,
-  connector: <Plug aria-hidden="true" />,
-  other: <Wrench aria-hidden="true" />,
-};
-
-/**
- * The live activity timeline (§7.3): "✓ Installed dependencies ● Building the homepage".
+ * What the agent is doing right now, for screen readers only.
  *
- * Derived, not remembered: `deriveAgentActivity` folds the transcript's tool calls into
- * human lines, and this component renders them with the state each call actually
- * reported — done, active, failed. It is a polite live region, so a screen reader hears
- * the newest line without the transcript's every tool output being announced; §21's
- * "streaming output must not be disruptive" is why the region carries only the phrases,
- * never the output text.
+ * The visible "Working on your website" activity list was removed (user request): the
+ * transcript's grouped tool calls already show the work. What stays is the polite live
+ * region — `deriveAgentActivity` folds the transcript's tool calls into human phrases, and
+ * only the currently-active one is announced, so a screen reader hears the run's progress
+ * without every tool output being read out (§21: streaming output must not be disruptive).
  */
-function ActivityTimeline({ state, resolveTool }: { state: ChatState; resolveTool?: ToolResolver }): ReactNode {
-  const activity = deriveAgentActivity(state, resolveTool);
-  if (activity.items.length === 0) return null;
+function ActivityAnnouncer({ state, resolveTool }: { state: ChatState; resolveTool?: ToolResolver }): ReactNode {
+  const { activePhrase } = deriveAgentActivity(state, resolveTool);
   return (
-    <div
-      data-testid="chat-activity"
-      role="status"
-      aria-label="Agent activity"
-      className="bg-card/60 mx-1.5 mt-1 rounded-lg border px-2 py-1.5"
-    >
-      <p className="text-muted-foreground text-[10px] font-semibold tracking-[0.1em] uppercase">
-        {activity.headline}
-      </p>
-      <ol className="mt-1 space-y-0.5" aria-live="polite">
-        {activity.items.map((item) => (
-          <li
-            key={item.id}
-            data-testid="chat-activity-item"
-            data-state={item.state}
-            className={cn(
-              "flex items-center gap-1.5 text-[12px]",
-              item.state === "failed" && "text-destructive",
-            )}
-          >
-            <span aria-hidden="true" className="text-muted-foreground shrink-0 [&_svg]:size-3.5">
-              {item.connector !== undefined ? (
-                <ConnectorIcon id={item.connector.connectorId} name={item.connector.connectorName} icon={item.connector.icon} size="xs" />
-              ) : (
-                ACTIVITY_ICONS[item.kind]
-              )}
-            </span>
-            <span className="min-w-0 flex-1 truncate">{item.phrase}</span>
-            {item.state === "done" ? (
-              <Check aria-hidden="true" className="text-success size-3.5 shrink-0" />
-            ) : item.state === "active" ? (
-              <Loader2 aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0 animate-spin" />
-            ) : (
-              <X aria-hidden="true" className="text-destructive size-3.5 shrink-0" />
-            )}
-          </li>
-        ))}
-      </ol>
-      {activity.activePhrase !== null ? (
-        <p className="sr-only" aria-live="polite">
-          {activity.activePhrase}
-        </p>
-      ) : null}
-    </div>
+    <p data-testid="chat-activity-announcer" className="sr-only" role="status" aria-live="polite">
+      {activePhrase ?? ""}
+    </p>
   );
 }

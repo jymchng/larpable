@@ -23,9 +23,10 @@
  * heading list works as the page's own table of contents.
  *
  * Every section — and every tool category under Harness tools — is a disclosure: its heading
- * holds a button (`aria-expanded`/`aria-controls`) that folds the body away. All start open;
- * what the user collapsed is remembered in this browser (`SETTINGS_COLLAPSED_STORAGE_KEY`),
- * and a section a deep link names is opened on arrival regardless. Tools are listed by their
+ * holds a button (`aria-expanded`/`aria-controls`) that folds the body away. All start
+ * collapsed; what the user expanded is remembered in this browser
+ * (`SETTINGS_EXPANDED_STORAGE_KEY`), and a section a deep link names is opened on arrival
+ * regardless. Tools are listed by their
  * friendly names (`tool-names.ts`), with the raw wire id kept as secondary monospace text.
  */
 
@@ -316,22 +317,29 @@ function groupTools(tools: readonly { name: string; description: string }[]): { 
 }
 
 /**
- * Collapsed sections, remembered in this browser.
+ * Expanded sections, remembered in this browser.
  *
  * Every section (and every tool category inside Harness tools) is a disclosure that starts
- * open. Which ones the user closed is a preference about the app, not a fact about a project,
- * so it is one small localStorage record of its own — validated on read like
- * `preferences.ts` and `explorer/persistence.ts`: anything malformed is "nothing collapsed",
+ * collapsed. Which ones the user opened is a preference about the app, not a fact about a
+ * project, so it is one small localStorage record of its own — validated on read like
+ * `preferences.ts` and `explorer/persistence.ts`: anything malformed is "nothing expanded",
  * and storage that throws (privacy mode, a sandboxed frame) just means nothing is remembered.
+ *
+ * The record lists *expanded* keys under a new key; the retired
+ * `larpable.settings-collapsed.v1` record (which listed collapsed keys when sections started
+ * open) is ignored and removed, so old data never inverts meaning.
  */
-export const SETTINGS_COLLAPSED_STORAGE_KEY = "larpable.settings-collapsed.v1";
+export const SETTINGS_EXPANDED_STORAGE_KEY = "larpable.settings-expanded.v1";
+
+/** The retired record of collapsed keys, deleted on first load. */
+export const LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY = "larpable.settings-collapsed.v1";
 
 /** At most this many keys are kept: there are a handful of sections and categories. */
-const MAX_COLLAPSED_KEYS = 64;
+const MAX_EXPANDED_KEYS = 64;
 
-type CollapseStorage = Pick<Storage, "getItem" | "setItem">;
+type DisclosureStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-function collapseStorage(): CollapseStorage | null {
+function disclosureStorage(): DisclosureStorage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
   } catch {
@@ -339,32 +347,37 @@ function collapseStorage(): CollapseStorage | null {
   }
 }
 
-/** Stored JSON → the collapsed keys. Only an array of short, non-empty strings is accepted. */
-export function parseCollapsedSections(raw: string | null): string[] {
+/** Stored JSON → the expanded keys. Only an array of short, non-empty strings is accepted. */
+export function parseExpandedSections(raw: string | null): string[] {
   if (raw === null) return [];
   try {
     const data: unknown = JSON.parse(raw);
     if (!Array.isArray(data)) return [];
     const keys = data.filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= 128);
-    return [...new Set(keys)].slice(0, MAX_COLLAPSED_KEYS);
+    return [...new Set(keys)].slice(0, MAX_EXPANDED_KEYS);
   } catch {
     return [];
   }
 }
 
-export function loadCollapsedSections(storage: CollapseStorage | null = collapseStorage()): string[] {
+export function loadExpandedSections(storage: DisclosureStorage | null = disclosureStorage()): string[] {
   if (storage === null) return [];
   try {
-    return parseCollapsedSections(storage.getItem(SETTINGS_COLLAPSED_STORAGE_KEY));
+    storage.removeItem(LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY);
+  } catch {
+    // Nothing to clean up, or storage refuses: the old record is ignored either way.
+  }
+  try {
+    return parseExpandedSections(storage.getItem(SETTINGS_EXPANDED_STORAGE_KEY));
   } catch {
     return [];
   }
 }
 
-function saveCollapsedSections(keys: readonly string[], storage: CollapseStorage | null = collapseStorage()): void {
+function saveExpandedSections(keys: readonly string[], storage: DisclosureStorage | null = disclosureStorage()): void {
   if (storage === null) return;
   try {
-    storage.setItem(SETTINGS_COLLAPSED_STORAGE_KEY, JSON.stringify(keys.slice(0, MAX_COLLAPSED_KEYS)));
+    storage.setItem(SETTINGS_EXPANDED_STORAGE_KEY, JSON.stringify(keys.slice(0, MAX_EXPANDED_KEYS)));
   } catch {
     // Quota or disabled storage: the toggle still works for this visit.
   }
@@ -376,12 +389,13 @@ interface SectionDisclosure {
 }
 
 /**
- * The page's disclosure state. A section a deep link names is opened on arrival even if the
- * user had collapsed it — the link's whole point is to show that section — without rewriting
- * the stored preference; once the user toggles it, their choice wins again.
+ * The page's disclosure state. Everything starts collapsed except what the user opened before.
+ * A section a deep link names is opened on arrival even if it is stored as collapsed — the
+ * link's whole point is to show that section — without rewriting the stored preference; once
+ * the user toggles it, their choice wins again.
  */
 function useSectionDisclosure(section: SettingsSection | null): SectionDisclosure {
-  const [collapsed, setCollapsed] = useState<readonly string[]>(() => loadCollapsedSections());
+  const [expandedKeys, setExpandedKeys] = useState<readonly string[]>(() => loadExpandedSections());
   const [forcedOpen, setForcedOpen] = useState<string | null>(section === null ? null : SETTINGS_SECTION_ID[section]);
   const [arrivedAt, setArrivedAt] = useState(section);
   if (section !== arrivedAt) {
@@ -389,16 +403,16 @@ function useSectionDisclosure(section: SettingsSection | null): SectionDisclosur
     setArrivedAt(section);
     setForcedOpen(section === null ? null : SETTINGS_SECTION_ID[section]);
   }
-  const isExpanded = (key: string) => key === forcedOpen || !collapsed.includes(key);
+  const isExpanded = (key: string) => key === forcedOpen || expandedKeys.includes(key);
   return {
     isExpanded,
     toggle: (key) => {
       const expand = !isExpanded(key);
       if (key === forcedOpen) setForcedOpen(null);
-      const rest = collapsed.filter((item) => item !== key);
-      const next = expand ? rest : [...rest, key];
-      setCollapsed(next);
-      saveCollapsedSections(next);
+      const rest = expandedKeys.filter((item) => item !== key);
+      const next = expand ? [...rest, key] : rest;
+      setExpandedKeys(next);
+      saveExpandedSections(next);
     },
   };
 }
