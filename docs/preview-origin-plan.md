@@ -1,6 +1,8 @@
 # Preview origin isolation — plan (PRD 07 §7, §8, §15)
 
-Status: **design, awaiting decisions** (2026-12-03). Nothing here is implemented.
+Status: **deferred (2026-12-03, the user's decision).** Previews stay same-origin with the app;
+the risk stays documented in docs/security.md. Nothing here is implemented; revisit only if the
+user asks.
 
 ## Problem
 
