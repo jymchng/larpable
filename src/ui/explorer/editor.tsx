@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { EditorView, keymap } from "@codemirror/view";
 import { EditorSelection, EditorState, Prec, type Extension } from "@codemirror/state";
+import { indentUnit } from "@codemirror/language";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { openSearchPanel } from "@codemirror/search";
 import { javascript } from "@codemirror/lang-javascript";
@@ -125,6 +126,11 @@ export function CodeEditor({ path, value, readOnly, wordWrap, preferences, line,
       // it understood the file.
       preferences.syntaxHighlighting ? languageExtension(path) : [],
       EditorState.tabSize.of(preferences.tabSize),
+      // `tabSize` alone only sets how wide an existing tab *renders*; indentation commands use
+      // `indentUnit`, which otherwise stays CodeMirror's two spaces. Without this, choosing a
+      // tab width of 4 or 8 in Settings changed the display but Tab still indented by two — the
+      // control would be half-honoured, which is worse than not offering it.
+      indentUnit.of(" ".repeat(preferences.tabSize)),
       EditorView.theme({
         "&": { fontSize: `${String(preferences.fontSize)}px` },
         "@media (max-width: 1023.98px)": { "&": { fontSize: "16px" } },

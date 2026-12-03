@@ -19,13 +19,13 @@ derives from the same controller the canonical page reads.
 | Home | The product's discovery experience: hero with the real composer, a pinned assembly stage, a features section, a drawn-pipeline stage, the template gallery, a curated recent-projects section with a hand-off to Projects, and a closing band (v0.3 overhaul — `docs/design-language.md`) | `src/ui/landing.tsx`, `src/ui/discovery/` |
 | Projects | The canonical project directory: search, grid/list views, the manager's own open/rename/delete actions, empty and unavailable states | `src/ui/projects-page.tsx` |
 | Workspace | The development experience: agent + preview + inspector + build panel; on a phone, a bottom navigation (Agent · Preview · Files · Tools), a hamburger drawer, bottom sheets and a Tools launcher screen | `src/ui/dashboard.tsx`, `src/ui/workspace-nav.tsx`, `src/ui/workspace-drawer.tsx`, `src/ui/tools-menu.tsx`, `src/ui/components/sheet.tsx` |
-| Settings | The canonical settings experience: General, AI, Preview, Diagnostics, Advanced; diagnostics includes machine status, browser requirements and environment controls | `src/ui/settings-page.tsx`, `src/ui/system-status.tsx` |
+| Settings | The canonical settings experience: General, Editor, AI, Preview, Diagnostics, Advanced; diagnostics includes machine status, browser requirements and environment controls. Editor holds the code editor's own appearance (font size, theme, syntax highlighting, line numbers, active line, tab width) | `src/ui/settings-page.tsx`, `src/ui/system-status.tsx` |
 
 Templates is a view of Home (the landing page scrolled to the gallery), not a separate
 surface. All surfaces stay mounted in `app-shell.tsx`; the visible one is chosen by CSS
 keyed on `data-surface`, so navigation never drops a streaming reply, a build in flight,
 the terminal or the conversation. `?surface=` names any of them; `?surface=settings`
-accepts `&section=general|ai|preview|diagnostics|advanced` (`src/ui/surface.ts`).
+accepts `&section=general|editor|ai|preview|diagnostics|advanced` (`src/ui/surface.ts`).
 
 ## The duplication audit, and what happened to each finding
 

@@ -4,9 +4,10 @@
  * The provider and preview settings already existed as a popover body
  * (`settings-panel.tsx`); the redesign's job is a *unified experience*, so this page
  * keeps those exact bodies — the same components, the same testids, the same notes — and
- * organises the page into the four sections the remediation names:
+ * organises the page into the sections the remediation names:
  *
  * - **General**: theme, the default workspace layout.
+ * - **Editor**: the workspace code editor's appearance.
  * - **Editor**: the workspace code editor's appearance — font size, theme, tab size, syntax
  *   highlighting, line numbers and the active-line band (`editor-preferences.ts`). These are
  *   the CodeMirror settings a person actually changes, and they apply to the Explorer's editor
@@ -40,7 +41,6 @@ import { useState, type ReactNode } from "react";
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
 import type { LlmSettings } from "@/llm/settings";
 import {
-  DEFAULT_EDITOR_PREFERENCES,
   EDITOR_FONT_SIZES,
   EDITOR_TAB_SIZES,
   type EditorPreferences,
@@ -364,7 +364,8 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
     return (
       <p data-testid="settings-editor-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs">
         <Code aria-hidden="true" className="size-4 shrink-0" />
-        Editor settings are unavailable in this session.
+        Editor settings are unavailable in this session — open a project to change the code
+        editor's appearance.
       </p>
     );
   }
@@ -381,6 +382,7 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
               data-testid="settings-editor-font-size"
               data-size={size}
               aria-pressed={preferences.fontSize === size}
+              aria-label={`${String(size)} pixels`}
               onClick={() => onChange({ fontSize: size })}
               className={cn(
                 TOUCH_TARGET_BLOCK,
@@ -406,6 +408,10 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
               data-testid="settings-editor-theme"
               data-value={option.value}
               aria-pressed={preferences.theme === option.value}
+              // The hint used to live only in `title`, which a touch user never sees and a
+              // keyboard user only gets by hovering. It is the description, so it is attached
+              // as one (and still shown on hover for a pointer user).
+              aria-describedby={`settings-editor-theme-hint-${option.value}`}
               title={option.hint}
               onClick={() => onChange({ theme: option.value })}
               className={cn(
@@ -417,6 +423,9 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
               )}
             >
               {option.label}
+              <span id={`settings-editor-theme-hint-${option.value}`} className="sr-only">
+                {option.hint}
+              </span>
             </button>
           ))}
         </div>
@@ -454,7 +463,7 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
             <label
               key={option.key}
               htmlFor={`settings-editor-switch-${option.key}`}
-              className="border-border hover:border-muted-foreground/30 flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 max-lg:min-h-11"
+              className="border-border hover:border-muted-foreground/30 focus-within:ring-ring/50 flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 outline-none focus-within:ring-[3px] max-lg:min-h-11"
             >
               <span className="min-w-0 flex-1">
                 <span className="text-foreground block text-[12.5px] font-medium">{option.label}</span>
@@ -501,12 +510,16 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
         ) : null}
       </div>
 
-      {/* The sample is the point: a size in a pill says nothing about how code reads. */}
+      {/* The sample is the point: a size in a pill says nothing about how code reads. `role="img"`
+          because `aria-label` is only allowed on elements that accept a name, and this `<pre>` is
+          a picture of the result rather than something to read out. It also obeys the same phone
+          rule as the real editor, so the note above it is not contradicted by the sample. */}
       <pre
         data-testid="settings-editor-font-sample"
+        role="img"
         aria-label="Sample code at the chosen size"
         style={{ fontSize: `${String(preferences.fontSize)}px`, tabSize: preferences.tabSize }}
-        className="bg-muted/30 text-foreground overflow-x-auto rounded-lg border border-border px-2.5 py-2 font-mono leading-relaxed"
+        className="bg-muted/30 text-foreground overflow-x-auto rounded-lg border border-border px-2.5 py-2 font-mono leading-relaxed max-lg:text-base pointer-coarse:text-base"
       >{`const greeting = "hello";\nconsole.log(greeting);`}</pre>
     </div>
   );

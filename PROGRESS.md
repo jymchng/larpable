@@ -313,3 +313,42 @@ Test status: `editor-preferences` 55/55, `explorer-editor-preferences` 15/15,
 `chat-panel`+`chrome-polish`+`settings-page`+`editor-preferences` 92/92, full `tests/explorer`
 200/202 with the two failures moving between runs and passing in isolation — pre-existing timing
 flakiness in these CodeMirror-in-jsdom suites, not this change.
+
+### Second review round: applied findings
+
+The Settings-section reviewer's report arrived late and found real things. Applied:
+
+- **The three switches had no visible focus indicator** — `sr-only` checkboxes inside a label with
+  hover styling but no `focus-within`, so a keyboard user tabbing to a switch saw nothing (WCAG
+  2.4.7). The label now carries `focus-within:ring-[3px] focus-within:ring-ring/50`, matching the
+  harness tool cards.
+- **Theme hints lived only in `title`** — invisible to touch and keyboard users. Each theme button
+  now points at a visually-hidden description with `aria-describedby`.
+- **`<pre aria-label>` had no role**, so the label was prohibited-attribute noise; it is now
+  `role="img"`, following `explorer/file-tree.tsx`. The sample also contradicted the note directly
+  above it (painted at the chosen size even on a phone) — it now obeys the same 16 px phone rule.
+- Font-size buttons announce "… pixels" instead of a bare number; removed a dead
+  `DEFAULT_EDITOR_PREFERENCES` import; the header comment says "the sections", not "four".
+- The unavailable note now says *what to do* (open a project) rather than just stating the state.
+- **`tests/settings-page.test.tsx` had no Editor coverage at all.** Added four tests: the controls
+  offer exactly what the parser accepts with the current value pressed, a click emits the right
+  patch, the no-editor fallback renders with no dead buttons, and every switch is a real
+  `role="switch"` whose checked state matches its preference.
+
+Also fixed, found by the same reviewer outside its area: **`tabSize` alone was half-honoured.**
+`EditorState.tabSize` decides how wide a tab *renders*, but indentation commands read
+`indentUnit`, which stayed CodeMirror's two spaces — so choosing 4 or 8 changed the display while
+Tab still indented by two. `indentUnit.of(" ".repeat(tabSize))` now follows the preference, with an
+`it.each` test for 2/4/8.
+
+Verification: `editor-preferences` 56, `explorer-editor-preferences` 18 (now including the
+indent-unit cases), `explorer-editor-reconfigure` 5, `settings-page` 26, `chat-panel` and
+`chrome-polish` — **102/102 across the five affected suites**.
+
+**Incident, recorded because it changed files:** the original implementation subagent was still
+running and wrote to files after this work had been committed — it overwrote
+`tests/editor-preferences.test.ts` with an older ~18-test draft and rewrote
+`src/ui/explorer/editor.tsx` and `tests/explorer/explorer-editor.test.tsx`. The committed versions
+were restored (`git checkout HEAD --`). The rewritten `editor.tsx` was not adopted: it moved the
+font-size media queries out of the editor theme into wrapper classes, which breaks the phone-rule
+assertion in the committed test, and it was unreviewed. It was told to stop writing files.

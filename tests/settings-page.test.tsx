@@ -14,6 +14,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { LEGACY_SETTINGS_COLLAPSED_STORAGE_KEY, SETTINGS_EXPANDED_STORAGE_KEY, SettingsPage, parseExpandedSections } from "../src/ui/settings-page";
 import { defaultSettings } from "../src/llm/settings";
+import {
+  DEFAULT_EDITOR_PREFERENCES,
+  EDITOR_FONT_SIZES,
+  EDITOR_TAB_SIZES,
+  type EditorPreferences,
+} from "../src/ui/editor-preferences";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -335,5 +341,100 @@ describe("SettingsPage: collapsible sections", () => {
     expect(categoryToggle().getAttribute("aria-expanded")).toBe("true");
     expect(body.hidden).toBe(false);
     expect(storedExpanded()).toEqual(["tools:terminal"]);
+  });
+});
+
+describe("SettingsPage: the Editor section", () => {
+  /** The editor prop Settings needs to render live controls rather than the fallback note. */
+  function editorProp(overrides: Partial<Parameters<typeof SettingsPage>[0]["editor"]> = {}) {
+    return {
+      preferences: { ...DEFAULT_EDITOR_PREFERENCES },
+      onChange: () => undefined,
+      ...overrides,
+    };
+  }
+
+  /** Sections are collapsed disclosures by default, so a test that reads controls must open one. */
+  function expandEditor(): void {
+    const toggle = container!.querySelector<HTMLButtonElement>(
+      '[data-testid="settings-section-toggle"][data-section="settings-section-editor"]',
+    );
+    if (toggle === null) throw new Error("No Editor section toggle");
+    act(() => {
+      toggle.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  function buttons(testId: string): HTMLButtonElement[] {
+    return Array.from(container!.querySelectorAll<HTMLButtonElement>(`[data-testid="${testId}"]`));
+  }
+
+  it("offers exactly the values the parser accepts, with the current one pressed", () => {
+    mount(
+      <SettingsPage
+        {...pageProps({
+          editor: editorProp({ preferences: { ...DEFAULT_EDITOR_PREFERENCES, fontSize: 14, theme: "dark", tabSize: 4 } }),
+        })}
+      />,
+    );
+    expandEditor();
+    const sizes = buttons("settings-editor-font-size");
+    expect(sizes).toHaveLength(EDITOR_FONT_SIZES.length);
+    expect(sizes.map((button) => button.dataset.size)).toEqual(EDITOR_FONT_SIZES.map(String));
+    expect(sizes.filter((button) => button.getAttribute("aria-pressed") === "true")).toHaveLength(1);
+    expect(sizes.find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.size).toBe("14");
+
+    expect(buttons("settings-editor-tab-size").map((button) => button.dataset.size)).toEqual(EDITOR_TAB_SIZES.map(String));
+    expect(buttons("settings-editor-theme").map((button) => button.dataset.value)).toEqual(["auto", "light", "dark"]);
+    expect(buttons("settings-editor-theme").find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.value).toBe("dark");
+  });
+
+  it("emits the patch a click asks for", () => {
+    const patches: Partial<EditorPreferences>[] = [];
+    mount(<SettingsPage {...pageProps({ editor: editorProp({ onChange: (patch) => patches.push(patch) }) })} />);
+    expandEditor();
+
+    // The buttons are the only way a preference is set, so this is the contract that matters.
+    const size = buttons("settings-editor-font-size").find((button) => button.dataset.size === "18");
+    act(() => {
+      size!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(patches).toEqual([{ fontSize: 18 }]);
+
+    const tab = buttons("settings-editor-tab-size").find((button) => button.dataset.size === "8");
+    act(() => {
+      tab!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(patches).toEqual([{ fontSize: 18 }, { tabSize: 8 }]);
+  });
+
+  it("says so in one sentence when there is no editor to configure", () => {
+    mount(<SettingsPage {...pageProps()} />);
+    expandEditor();
+    expect(container!.querySelector('[data-testid="settings-editor-unavailable"]')).not.toBeNull();
+    // No dead controls: a button that writes nowhere would be a lie.
+    expect(buttons("settings-editor-font-size")).toHaveLength(0);
+  });
+
+  it("gives every switch a real switch role and every theme hint a description", () => {
+    mount(<SettingsPage {...pageProps({ editor: editorProp() })} />);
+    expandEditor();
+    const switches = Array.from(container!.querySelectorAll<HTMLInputElement>('input[role="switch"][data-testid^="settings-editor-"]'));
+    expect(switches.map((input) => input.dataset.testid)).toEqual([
+      "settings-editor-syntax",
+      "settings-editor-line-numbers",
+      "settings-editor-active-line",
+    ]);
+    // Each switch reflects its own preference, so the toggle the user sees is the state stored.
+    for (const input of switches) {
+      const key = input.id.replace("settings-editor-switch-", "");
+      expect(input.checked).toBe(DEFAULT_EDITOR_PREFERENCES[key as keyof EditorPreferences]);
+      expect(input.getAttribute("aria-label")?.length).toBeGreaterThan(0);
+    }
+    for (const button of buttons("settings-editor-theme")) {
+      const describedBy = button.getAttribute("aria-describedby");
+      expect(describedBy).toBeTruthy();
+      expect(container!.querySelector(`#${describedBy}`)?.textContent?.trim().length).toBeGreaterThan(0);
+    }
   });
 });

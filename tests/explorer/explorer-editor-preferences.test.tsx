@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from "vitest";
 import { EditorView } from "@codemirror/view";
+import { indentUnit } from "@codemirror/language";
 
 import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences } from "../../src/ui/editor-preferences";
 import { byTestId, editorView, openByClick, q, qa, settle, setup } from "./dom";
@@ -68,6 +69,14 @@ describe("editor appearance: tab width", () => {
     // these two cases are the regression guard for that bug.
     const view = await openWith(prefs({ tabSize }));
     expect(view.state.tabSize).toBe(tabSize);
+  });
+
+  it.each([2, 4, 8])("indents by %s spaces, not just renders tabs that wide", async (tabSize) => {
+    // `tabSize` only changes how a tab looks; the indentation commands read `indentUnit`, which
+    // stays CodeMirror's two spaces unless the preference is applied to it too. Offering 4 and 8
+    // while Tab still indented by two would be a half-honoured control.
+    const view = await openWith(prefs({ tabSize }));
+    expect(view.state.facet(indentUnit)).toBe(" ".repeat(tabSize));
   });
 });
 
