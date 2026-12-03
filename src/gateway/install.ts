@@ -16,6 +16,7 @@ import {
 } from "../preview/client";
 import type { CookieJar } from "./cookies";
 import type { GuestHttpLimits } from "./http";
+import { createConnectionPool, type ConnectionPoolLimits, type GuestConnectionPool } from "./pool";
 import { attachPortGateway, portRouteUrl, type GatewayMessageContainer, type PortGateway } from "./port-route";
 import { attachWebSocketBridge, type BridgeWindow, type WebSocketBridge, type WebSocketBridgeOptions } from "./ws-bridge";
 
@@ -35,13 +36,20 @@ export interface InstallPortGatewayOptions {
   window?: BridgeWindow | null;
   webSocketLimits?: WebSocketBridgeOptions["limits"];
   socketLimits?: WebSocketBridgeOptions["socketLimits"];
+  /** Keep-alive reuse of HTTP connections per port (`pool.ts`). False: one connection per request. */
+  connectionPool?: Partial<ConnectionPoolLimits> | false;
 }
 
 /** The HTTP gateway plus the WebSocket tunnel, disposed together. */
 export interface InstalledPortGateway extends PortGateway {
   /** Null when there is no window to listen on (tests, workers). */
   webSockets: WebSocketBridge | null;
-  /** End every tunnelled WebSocket to `port` (it became unavailable). */
+  /** The HTTP keep-alive pool, or null when pooling is off. */
+  connections: GuestConnectionPool | null;
+  /**
+   * `port` became unavailable: end every tunnelled WebSocket to it and close its idle HTTP
+   * connections. Returns the number of WebSockets ended.
+   */
   closePort(port: number): number;
 }
 
@@ -61,11 +69,13 @@ export async function installPortGateway(options: InstallPortGatewayOptions): Pr
   }
   // One jar per port for both HTTP and WebSockets: a session cookie set by a page rides the upgrade.
   const jars = options.jars ?? new Map<number, CookieJar>();
+  // HTTP requests reuse idle keep-alive sockets per port; WebSockets always dial their own.
+  const connections = options.connectionPool === false ? null : createConnectionPool(options.connect, options.connectionPool);
   // Listen before the worker can forward anything, so no request is broadcast to nobody.
   const http = attachPortGateway({
     // The same object as the registration's container: `Client.postMessage` fires there.
     container: container as unknown as GatewayMessageContainer,
-    connect: options.connect,
+    connect: connections?.connect ?? options.connect,
     ...(options.isPortAllowed === undefined ? {} : { isPortAllowed: options.isPortAllowed }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
     jars,
@@ -88,11 +98,16 @@ export async function installPortGateway(options: InstallPortGatewayOptions): Pr
     dispose() {
       http.dispose();
       webSockets?.dispose();
+      connections?.dispose();
     },
     answered: () => http.answered(),
     failures: () => http.failures(),
     webSockets,
-    closePort: (port) => webSockets?.closePort(port) ?? 0,
+    connections,
+    closePort: (port) => {
+      connections?.closePort(port);
+      return webSockets?.closePort(port) ?? 0;
+    },
   };
   try {
     await registerPreviewWorker({ container });

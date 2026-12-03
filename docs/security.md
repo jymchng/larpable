@@ -121,6 +121,12 @@ endpoint. On top of that:
   `AbortController`, iframe removed) posts `{t:"cancel"}` before the response head as well as
   mid-body, the page aborts `guestHttpRequest`, and a page whose claim arrives after the request
   is over is released without dialling;
+- keep-alive reuse is bounded and conservative (`src/gateway/pool.ts`): at most 6 idle sockets
+  per port and 32 in total, closed after 4 s idle or when the port closes or the gateway goes
+  away; a socket is reused only after a response whose framing ended exactly where its bytes
+  did, so one response can never be read as part of another (no pipelining, no reuse after
+  close-delimited, aborted, errored or partly read bodies); requests on reused sockets carry the
+  same filtered headers and per-port cookies as any other;
 - the guest's cookies are kept per port on the page, never in the browser's cookie jar.
 
 #### The WebSocket tunnel

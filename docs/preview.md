@@ -426,7 +426,21 @@ What the gateway does to a request and its answer, and nothing more:
   left waiting for a body.
 - **WebSockets and HMR are carried by a tunnel**, not by the worker (next section). The HTTP
   path itself still refuses a `101` (`upgrade-not-supported`).
-- **Not carried yet:** HTTPS to guest servers, keep-alive (one connection per request).
+- **Keep-alive** (`src/gateway/pool.ts`): HTTP requests reuse idle guest sockets per port, so a
+  dev-server page that loads hundreds of modules does not open a guest connection for each.
+  At most 6 idle sockets per port and 32 in total; an idle socket closes after 4 s (below
+  Node's 5 s `keepAliveTimeout`, so the gateway rarely races the server's own close); one request
+  per socket at a time (no pipelining). A socket goes back to the pool only after a response
+  delimited by its own framing (`Content-Length` consumed exactly, or the chunked terminator)
+  with no byte past its end, a fully sent request, and no `Connection: close` (HTTP/1.0 needs
+  `Connection: keep-alive`); close-delimited bodies, `HEAD`, upgrades, errors, aborts, timeouts
+  and cancelled or partly read bodies close it. An idle socket that the server closes, resets or
+  writes to is dropped at once. When a reused socket dies before any answer byte, a `GET`/`HEAD`/
+  `OPTIONS` (or a request of which nothing was sent) is retried once on a fresh connection. The
+  pool is drained when a port closes (`gateway.closePort`) and when the gateway is disposed;
+  `installPortGateway({ connectionPool: false })` turns it off. WebSockets always dial their own
+  socket.
+- **Not carried yet:** HTTPS to guest servers.
 
 The attached `app-*` sessions keep their buffered answer and their rewriting (above); they now
 also receive the request's headers and body.
