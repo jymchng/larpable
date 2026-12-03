@@ -7,7 +7,10 @@
 
 export type RandomFill = (array: Uint8Array) => Uint8Array;
 
-const defaultRandom: RandomFill = (array) => globalThis.crypto.getRandomValues(array);
+// `getRandomValues` takes an `ArrayBuffer`-backed view (TS 7's lib); callers here always pass
+// `new Uint8Array(n)`, which is one.
+const defaultRandom: RandomFill = (array) =>
+  globalThis.crypto.getRandomValues(array as Uint8Array<ArrayBuffer>);
 
 const VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 

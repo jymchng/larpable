@@ -7,7 +7,6 @@
     "jsx": "react-jsx",
     "types": ["node"],
 
-    "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"]
     },
