@@ -199,6 +199,18 @@ describe("the search bar", () => {
     expect(addonCalls.some((call) => call.term === "")).toBe(false);
   });
 
+  it("searches incrementally, so the highlight follows the typing", async () => {
+    // Measured gap: flipping `incremental: true` to `false` in the panel passed every other test in
+    // this file, so nothing pinned the one option the feature's own comment claims. Without it the
+    // addon only moves on Enter and the bar looks broken while a person types.
+    await mountPanel();
+    openSearch();
+    type("ERR");
+    const last = addonCalls.at(-1);
+    expect(last?.method).toBe("findNext");
+    expect(last?.options?.incremental).toBe(true);
+  });
+
   it("passes case sensitivity through when the toggle is on", async () => {
     await mountPanel();
     openSearch();
