@@ -25,6 +25,7 @@
 import type { ExecutionEnvironment, FileEntry, FileKind } from "./execution";
 import { joinGuestPath, relativeToWorkspace, resolveWorkspacePath } from "./paths";
 import { OutsideWorkspaceError } from "./environment-errors";
+import { DEFAULT_READY_TIMEOUT_MS, whenReady } from "./ready";
 
 /** Who made a change: a host caller (bridge write) or the guest (found by a scan). */
 export type ChangeOrigin = "host" | "guest";
@@ -59,6 +60,11 @@ export interface WorkspaceBridgeOptions {
   maxEntries?: number;
   /** Injectable clock for change timestamps. */
   now?: () => number;
+  /**
+   * How long an operation that arrives mid-boot waits for `ready` (`src/env/ready.ts`).
+   * Default five minutes: a backstop, not a budget.
+   */
+  readyTimeoutMs?: number;
 }
 
 /**
@@ -97,6 +103,7 @@ export class WorkspaceBridge {
   readonly #ignored: ReadonlySet<string>;
   readonly #maxEntries: number;
   readonly #now: () => number;
+  readonly #readyTimeoutMs: number;
   readonly #listeners = new Set<(change: WorkspaceChange) => void>();
   #index = new Map<string, IndexEntry>();
 
@@ -105,6 +112,18 @@ export class WorkspaceBridge {
     this.#ignored = new Set(options.ignore ?? DEFAULT_IGNORE);
     this.#maxEntries = options.maxEntries ?? 5_000;
     this.#now = options.now ?? Date.now;
+    this.#readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+  }
+
+  /**
+   * Every operation that reaches the environment waits here first. The app hands the bridge a
+   * machine that may still be booting (projects restore as soon as the adapter exists), and a
+   * write that arrives mid-boot must land once the guest is ready rather than throw
+   * `NotReadyError` at a user who did nothing wrong. Not booting and not ready still fails at
+   * once, as before.
+   */
+  async #ready(operation: string): Promise<void> {
+    await whenReady(this.#environment, operation, this.#readyTimeoutMs);
   }
 
   /** Guest-absolute workspace root, e.g. `/workspace`. */
@@ -129,7 +148,9 @@ export class WorkspaceBridge {
   }
 
   async read(path: string): Promise<Uint8Array> {
-    return this.#environment.readFile(this.guestPathOf(path));
+    const target = this.guestPathOf(path);
+    await this.#ready(`read ${target}`);
+    return this.#environment.readFile(target);
   }
 
   async readText(path: string): Promise<string> {
@@ -142,6 +163,7 @@ export class WorkspaceBridge {
     const parent = relative.includes("/") ? relative.slice(0, relative.lastIndexOf("/")) : "";
     const name = relative.includes("/") ? relative.slice(relative.lastIndexOf("/") + 1) : relative;
     try {
+      await this.#ready(`look up ${this.guestPathOf(relative)}`);
       const entries = await this.#environment.listFiles(
         parent === "" ? this.#environment.workspacePath : joinGuestPath(this.#environment.workspacePath, parent),
       );
@@ -154,7 +176,9 @@ export class WorkspaceBridge {
   /** Write a file and report it. Parent directories are created for you. */
   async write(path: string, content: Uint8Array | string, origin: ChangeOrigin = "host"): Promise<void> {
     const relative = this.#requirePath(path);
-    await this.#environment.writeFile(this.guestPathOf(relative), content);
+    const target = this.guestPathOf(relative);
+    await this.#ready(`write ${target}`);
+    await this.#environment.writeFile(target, content);
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
     this.#index.set(relative, {
       kind: "file",
@@ -166,7 +190,9 @@ export class WorkspaceBridge {
 
   async mkdir(path: string): Promise<void> {
     const relative = this.#requirePath(path);
-    await this.#environment.createDirectory(this.guestPathOf(relative));
+    const target = this.guestPathOf(relative);
+    await this.#ready(`create ${target}`);
+    await this.#environment.createDirectory(target);
     this.#index.set(relative, { kind: "directory", size: 0, hash: null });
     this.#emit({ kind: "mkdir", path: relative, origin: "host" });
   }
@@ -174,16 +200,18 @@ export class WorkspaceBridge {
   /** Remove a file or an empty directory. */
   async remove(path: string): Promise<void> {
     const relative = this.#requirePath(path);
-    await this.#environment.removeFile(this.guestPathOf(relative));
+    const target = this.guestPathOf(relative);
+    await this.#ready(`remove ${target}`);
+    await this.#environment.removeFile(target);
     this.#index.delete(relative);
     this.#emit({ kind: "delete", path: relative, origin: "host" });
   }
 
   async list(path = ""): Promise<WorkspaceEntryInfo[]> {
     const relative = this.resolve(path);
-    const entries = await this.#environment.listFiles(
-      relative === "" ? this.#environment.workspacePath : joinGuestPath(this.#environment.workspacePath, relative),
-    );
+    const target = relative === "" ? this.#environment.workspacePath : joinGuestPath(this.#environment.workspacePath, relative);
+    await this.#ready(`list ${target}`);
+    const entries = await this.#environment.listFiles(target);
     return entries.map((entry) => ({
       path: relative === "" ? entry.name : `${relative}/${entry.name}`,
       kind: entry.kind,

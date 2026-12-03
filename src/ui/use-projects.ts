@@ -13,7 +13,9 @@
  * 1. **Nothing happens before the machine is ready.** A project is files in `/workspace`, and
  *    before boot there is no `/workspace` to read: the bridge would throw on every call. So the
  *    hook reports `unavailable` with the reason, and the panel says so instead of showing an
- *    empty list that looks like "you have no projects".
+ *    empty list that looks like "you have no projects". The environment is published while it
+ *    is still booting, so the bridge waits for `ready` before each operation
+ *    (`src/env/ready.ts`) instead of throwing `NotReadyError` at a cold start.
  * 2. **The manager is rebuilt when the machine changes, not patched.** A rebooted guest is a
  *    different `ExecutionEnvironment`; keeping the old manager would mean a bridge writing into
  *    a dead kernel. The effect is keyed on the environment, and its cleanup calls `stop()`,
@@ -30,6 +32,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ExecutionEnvironment } from "@/env/execution";
+import { NotReadyError } from "@/env/environment-errors";
 import { WorkspaceBridge } from "@/env/fs-bridge";
 import { EMPTY_PROJECT_STATE, ProjectManager, type ProjectState } from "@/projects/manager";
 import { openProjectStore, type ProjectStore } from "@/projects/store";
@@ -116,7 +119,7 @@ export function useProjects(options: ProjectsOptions): ProjectsControl {
       try {
         await manager.start();
       } catch (cause) {
-        if (!cancelled) setError(messageOf(cause));
+        if (!cancelled && !isBootRace(cause)) setError(messageOf(cause));
       }
     })();
 
@@ -140,7 +143,7 @@ export function useProjects(options: ProjectsOptions): ProjectsControl {
     try {
       await action(manager);
     } catch (cause) {
-      setError(messageOf(cause));
+      if (!isBootRace(cause)) setError(messageOf(cause));
     } finally {
       setBusy(false);
     }
@@ -168,6 +171,17 @@ export function useProjects(options: ProjectsOptions): ProjectsControl {
     rename,
     remove,
   };
+}
+
+/**
+ * A project operation that met a machine which is not ready. The bridge already waits out a boot
+ * in progress (`src/env/ready.ts`), so this only reaches here when the boot *failed* or the
+ * machine was stopped — and the boot-failure UI (the `machine` toast, System Status) already says
+ * so. Printing "Cannot write /workspace/package.json while the environment is …" under the
+ * projects list as well would be the same news twice, in words about internals.
+ */
+function isBootRace(cause: unknown): boolean {
+  return cause instanceof NotReadyError;
 }
 
 function messageOf(cause: unknown): string {
