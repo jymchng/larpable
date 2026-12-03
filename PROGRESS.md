@@ -62,6 +62,23 @@ leave something untested. Corrected in `docs/prd-queue-status.md`, where an earl
 otherwise. PRD 09's blocker is narrower and real: it needs a `git` binary inside the guest, which
 nothing in the repo installs.
 
+## Done: PRD 07 §9.1 — `browser_snapshot` (2026-12-03)
+
+The agent can now read the page it built: URL, title, viewport, and an outline of landmarks,
+headings and controls (`src/agent/tools/browser.ts`, `src/ui/browser-port.ts`).
+
+- Read-only on purpose. The rest of §9.1 mutates the page or needs frame instrumentation that does
+  not exist here, and §9.3 forbids taking over the user's tab — so the half that raises no
+  ownership question ships first, and the tool description says plainly that it cannot click,
+  type or navigate.
+- The bridge is the existing same-origin frame access (`readFrameUrl`/`readFrameTitle` already do
+  it), not a new message channel. `PreviewPane.onFrameReady` hands out the *active* tab's frame.
+- Guest-authored text goes into a prompt, so the outline is bounded hard and every read returns
+  `null` rather than throwing — including for a cross-origin frame, which is what a separate
+  preview origin would give.
+- Verified: 18 tests, 76 across affected suites, typecheck clean, two guards mutation-checked, and
+  the selectors checked against a real Chromium DOM.
+
 PRD queue (in order): 05 connectors → 06 composer & explorer → 07 browser & port forwarding →
 08 terminal & process manager → 09 concurrent agents. All five are saved in `prds/`.
 

@@ -233,6 +233,27 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the agent can look at the page it built (PRD 07 §9.1)
+
+- **`browser_snapshot`** (`src/agent/tools/browser.ts`): reports the preview's URL, title,
+  viewport, and an outline of its landmarks, headings and form controls — enough for an agent to
+  check that what it wrote actually rendered. Read-only, and offered only when the app has a frame
+  to read.
+- **The read-only limit is deliberate.** Every other §9.1 tool either mutates the page (click,
+  type, navigate) or needs instrumentation this codebase does not have yet (console and network
+  capture; `src/gateway/html-inject.ts` is the only injection point). §9.3 also forbids taking
+  over a tab the user is using. Reading raises no ownership question, so it ships first.
+- **No message channel was needed.** The preview frame is same-origin — which is what already lets
+  the browser chrome read its `location` and `title` — so `src/ui/browser-port.ts` reads the same
+  document, through `PreviewPane.onFrameReady` (the *active* tab's frame, never a background one).
+  The document is guest-authored, so the outline is bounded (60 lines, 120 chars, 200 controls)
+  and every read is guarded: a cross-origin or unloaded frame reports "nothing to look at"
+  instead of throwing, which is what keeps it working if the deferred separate preview origin
+  lands.
+- Verified: 18 tests in `tests/browser-tools.test.ts`; 76 passing across the affected suites;
+  typecheck clean; two guards mutation-checked (`about:blank` and the outline bound); and the
+  selectors confirmed against a real Chromium DOM rather than assumed.
+
 ### Added — the process manager (PRD 08 §6)
 
 - **Tools → Processes** (`src/ui/processes-panel.tsx`): every command the agent ran, still
