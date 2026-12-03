@@ -39,7 +39,7 @@ import {
   type HeaderPairs,
 } from "./headers";
 import { injectShimStream, shouldInjectShim } from "./html-inject";
-import { guestHttpRequest, type GuestHttpLimits } from "./http";
+import { DEFAULT_GUEST_HTTP_LIMITS, guestHttpRequest, type GuestHttpLimits } from "./http";
 import { FORWARD_CLAIM_MESSAGE, FORWARD_REQUEST_MESSAGE } from "../preview/forwarder";
 import { claimWithStream, type ClaimTarget, type StreamedAnswer } from "../preview/forward-channel";
 
@@ -178,6 +178,22 @@ export async function servePortRequest(request: PortRequest, options: PortGatewa
     );
   }
 
+  // The frame gave up already (navigation, abort): do not dial the guest at all.
+  if (options.signal?.aborted === true) {
+    return gatewayErrorAnswer(statusForGatewayError("aborted"), "The request was cancelled.");
+  }
+  // The worker refuses an oversized upload before reading it (`MAX_REQUEST_BODY_BYTES`); this is
+  // the defensive second check, so a buffered body over the cap never reaches the guest socket.
+  const maxBodyBytes = options.limits?.maxRequestBodyBytes ?? DEFAULT_GUEST_HTTP_LIMITS.maxRequestBodyBytes;
+  const bufferedBytes =
+    request.body instanceof ArrayBuffer || request.body instanceof Uint8Array ? request.body.byteLength : null;
+  if (bufferedBytes !== null && bufferedBytes > maxBodyBytes) {
+    return gatewayErrorAnswer(
+      413,
+      `The request body (${String(bufferedBytes)} bytes) is larger than the preview's ${String(maxBodyBytes)}-byte upload limit, so it was not sent to the app.`,
+    );
+  }
+
   const jars = options.jars ?? new Map<number, CookieJar>();
   let jar = jars.get(request.port);
   if (jar === undefined) {
@@ -296,6 +312,9 @@ export function attachPortGateway(options: AttachPortGatewayOptions): PortGatewa
 
     void (async () => {
       const body = hasBody ? await stream.body() : null;
+      // The worker cancelled before sending the body (the frame aborted, the upload was over the
+      // cap, the claim came too late): nobody is listening, so no guest socket is opened.
+      if (stream.signal.aborted) return;
       const answer = await servePortRequest(
         { port: route.port, method, target: route.target, headers, body, appOrigin: route.origin, isDocument },
         {
@@ -306,6 +325,9 @@ export function attachPortGateway(options: AttachPortGatewayOptions): PortGatewa
           ...(options.limits === undefined ? {} : { limits: options.limits }),
         },
       );
+      // Cancelled while the guest was answering: `guestHttpRequest` saw the same signal and closed
+      // the socket; there is no frame left to tell, and a cancellation is not a failure.
+      if (stream.signal.aborted && answer.headers.some(([name]) => name === "x-larpable-gateway-error")) return;
       if (answer.headers.some(([name]) => name === "x-larpable-gateway-error")) {
         const message = new TextDecoder().decode(answer.body as Uint8Array);
         failures.push(message);
