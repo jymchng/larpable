@@ -91,7 +91,8 @@ showing attachments/mode. Also: write_file reports `created`, so new agent files
   every section plus each Harness-tools category collapsible, persisted in localStorage
   (`larpable.settings-collapsed.v1`), deep-linked sections auto-expand.
 Verified: 141/141 across chat and settings tests; surface.test.ts's 4 failures are pre-existing.
-Not yet run in a real browser: workspace acceptance (step 7 now expands the tool group first).
+`bun run acceptance:workspace` 49 passed, 0 failed, 2 n/a (phone-only step) at desktop, tablet, phone;
+step 7 opens a file link from inside a collapsed tool group.
 
 ## In progress: PRD 07 — Browser & port forwarding
 

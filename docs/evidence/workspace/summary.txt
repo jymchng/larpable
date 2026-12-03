@@ -1,4 +1,4 @@
-Workspace acceptance (PRD 06) — 2026-12-02T21:46:13.212Z — http://127.0.0.1:5193
+Workspace acceptance (PRD 06) — 2026-12-03T01:04:34.912Z — http://127.0.0.1:5193
 
 step                                                      desktop  tablet   phone  
 --------------------------------------------------------  -------  -------  -------
@@ -23,7 +23,7 @@ boot the machine                                          PASS     PASS     PASS
 49 passed, 0 failed, 2 n/a
 
 Details:
-  [desktop] PASS boot the machine — already ready in 60 s
+  [desktop] PASS boot the machine — already ready in 29 s
   [desktop] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
   [desktop] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
   [desktop] PASS 1c open, edit and save the file — saved and re-read from the guest
@@ -37,10 +37,10 @@ Details:
   [desktop] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
   [desktop] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
   [desktop] PASS 7 file link in tool activity opens the file — dist/index.html open (inspector Files tab)
-  [desktop] PASS 3 shell-made file appears as observed — in the tree 0.6 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [desktop] PASS 3 shell-made file appears as observed — in the tree 0.8 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
   [desktop] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
   [desktop] N/A 8 phone files stage: tree → editor → back, height — phone only
-  [tablet] PASS boot the machine — already ready in 23 s
+  [tablet] PASS boot the machine — already ready in 28 s
   [tablet] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
   [tablet] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
   [tablet] PASS 1c open, edit and save the file — saved and re-read from the guest
@@ -54,10 +54,10 @@ Details:
   [tablet] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
   [tablet] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
   [tablet] PASS 7 file link in tool activity opens the file — dist/index.html open (Files stage pressed: true)
-  [tablet] PASS 3 shell-made file appears as observed — in the tree 0.8 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [tablet] PASS 3 shell-made file appears as observed — in the tree 0.7 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
   [tablet] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
   [tablet] N/A 8 phone files stage: tree → editor → back, height — phone only
-  [phone] PASS boot the machine — already ready in 22 s
+  [phone] PASS boot the machine — already ready in 24 s
   [phone] PASS 1a explorer lists the workspace after boot — rows: src, index.html, package.json, README.md
   [phone] PASS 1b create a file and a folder — created acc-note.md and acc-dir/ (New folder In the workspace root Name Cancel Create)
   [phone] PASS 1c open, edit and save the file — saved and re-read from the guest
@@ -71,6 +71,6 @@ Details:
   [phone] PASS 4d user bubble shows the attachment and the mode — What does the attached file say? Answer in one sentence. Ask mode acc-renamed.md
   [phone] PASS 2 conflict on save after a change on disk; Reload works — "changed on disk" banner before save: yes; conflict offered Compare/Reload/Overwrite; Reload shows disk-version
   [phone] PASS 7 file link in tool activity opens the file — dist/index.html open (Files stage pressed: true)
-  [phone] PASS 3 shell-made file appears as observed — in the tree 1.5 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
+  [phone] PASS 3 shell-made file appears as observed — in the tree 1.3 s after the turn; "Created: observed.txt changed (source unknown)"; agent write: "Created: dist/index.html by the agent"
   [phone] PASS 5 messages sent during a run are queued and run in order — queue ["queued one","queued two"] while running; ran as ["! sleep 15","queued one","queued two"]
   [phone] PASS 8 phone files stage: tree → editor → back, height — editor stage full height (844 = 844 px); Back → list
