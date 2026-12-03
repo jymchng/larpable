@@ -66,6 +66,44 @@ export function closeTab(
   return { tabs: remaining, activeId: neighbour?.id ?? null };
 }
 
+/** The longest label stored, so a pasted paragraph cannot become the tab strip. */
+export const MAX_TAB_LABEL_LENGTH = 40;
+
+/**
+ * Normalize what the user typed into a label, or null when it is not a name at all.
+ *
+ * Three things happen here and each one is a decision:
+ *
+ * - **Whitespace collapses and trims.** A label is one line of 10.5 px monospace in a strip;
+ *   a newline or a tab pasted from a document would draw as an invisible (or wrapping) gap and
+ *   push the close button away from the words.
+ * - **Empty is not a name.** `null` is returned so the caller keeps the old label: a rename that
+ *   produced a blank tab would leave the user with a strip of unlabelled shells and no way to
+ *   tell them apart — strictly worse than not renaming.
+ * - **Long names are cut, not refused.** Refusing would make the commit button appear broken for
+ *   a name the user just typed; the label is a memory aid, and its first 40 characters are the
+ *   part that stays visible in a narrow strip anyway.
+ */
+export function normalizeTabLabel(raw: string): string | null {
+  const collapsed = raw.replace(/\s+/g, " ").trim();
+  if (collapsed.length === 0) return null;
+  return collapsed.slice(0, MAX_TAB_LABEL_LENGTH);
+}
+
+/**
+ * Rename one tab, returning the new set of tabs.
+ *
+ * A name that normalizes to nothing (`""`, `"   "`, a stray newline) leaves the tab exactly as it
+ * was — the previous label, not a blank one — and an unknown id changes nothing at all, so a
+ * stale click on a tab that closed a moment ago cannot invent one. Untouched tabs keep their
+ * identity, which matters because the id is the React key and the handle's key in the panel.
+ */
+export function renameTab(tabs: readonly ShellTab[], id: string, label: string): ShellTab[] {
+  const name = normalizeTabLabel(label);
+  if (name === null) return [...tabs];
+  return tabs.map((tab) => (tab.id === id ? { ...tab, label: name } : tab));
+}
+
 /** The tab to render as active, tolerating an id that no longer exists. */
 export function activeTabOf(
   tabs: readonly ShellTab[],

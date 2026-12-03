@@ -1,0 +1,326 @@
+/**
+ * The terminal panel's two user-facing handles: the text size and the tab name.
+ *
+ * xterm is mocked here, and only xterm. Everything else in the test — the panel's own state, the
+ * pure tab rules, the preference store — is the real code, because those are what these tests are
+ * about: a size that must reach the *constructor of a running shell* and a label that must survive
+ * Enter, Escape and an accidental empty one. The real xterm needs a canvas and a real layout, so a
+ * test that used it would be measuring jsdom rather than the panel.
+ *
+ * The mock records the options each terminal was constructed with, which is the only honest way to
+ * assert "the pane draws at 14 px" without reading pixels.
+ */
+
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+interface CreatedTerminal {
+  options: Record<string, unknown>;
+  opened: number;
+  writes: string[];
+  disposed: boolean;
+}
+
+const created: CreatedTerminal[] = [];
+
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    options: Record<string, unknown>;
+    constructor(options: Record<string, unknown>) {
+      // xterm copies the options object; the mock keeps a copy of the *constructor's* argument and
+      // exposes it as `options` afterwards, which is what a later `options.fontSize = …` mutates.
+      this.options = { ...options };
+      created.push({ options: this.options, opened: 0, writes: [], disposed: false });
+    }
+    loadAddon() {}
+    open() {
+      const record = created[created.length - 1];
+      if (record) record.opened += 1;
+    }
+    onData() {
+      return { dispose: () => undefined };
+    }
+    registerLinkProvider() {
+      return { dispose: () => undefined };
+    }
+    getSelection() {
+      return "";
+    }
+    clearSelection() {}
+    clear() {}
+    paste() {}
+    focus() {}
+    dispose() {
+      const record = created[created.length - 1];
+      if (record) record.disposed = true;
+    }
+    write(text: string) {
+      const record = created[created.length - 1];
+      if (record) record.writes.push(text);
+    }
+    refresh() {}
+  },
+}));
+
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}));
+
+import { TerminalPanel } from "../src/ui/terminal-panel";
+import {
+  DEFAULT_TERMINAL_FONT_SIZE,
+  TERMINAL_FONT_SIZE_STORAGE_KEY,
+  setTerminalFontSize,
+} from "../src/ui/terminal-preferences";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function fakeSession(): {
+  write: (data: string | Uint8Array) => Promise<void>;
+  resize: (cols: number, rows: number) => void;
+  kill: () => void;
+  close: () => Promise<void>;
+  output: ReadableStream<Uint8Array>;
+  ended: Promise<never>;
+} {
+  return {
+    write: async () => undefined,
+    resize: () => undefined,
+    kill: () => undefined,
+    close: async () => undefined,
+    output: new ReadableStream<Uint8Array>({ start() {} }),
+    ended: new Promise<never>(() => undefined),
+  };
+}
+
+/**
+ * Mount the real panel against a fake pty, and let its async open path finish.
+ *
+ * The panel loads xterm and its fit addon through dynamic `import()`s, and the *first* mount in a
+ * file pays for that: on a cold module graph the fixed 250 ms below is not enough, so the shell
+ * had not opened yet and a test with no warm-up saw zero Terminals. Warming the graph once here
+ * keeps every test's budget meaning "let the pty settle" rather than "outwait a first import".
+ * (Found by measurement: adding one throwaway mount before the failing test made it pass.)
+ */
+async function mountPanel(
+  storedSize?: number,
+): Promise<{ openShell: ReturnType<typeof vi.fn> }> {
+  created.length = 0;
+  const openShell = vi.fn(async () => fakeSession() as never);
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    // The size is arranged in the same synchronous block as the render, so what the shell is
+    // constructed with cannot be changed from under the test between the two statements. The clear
+    // is here for the same reason: with `--localstorage-file` Node's `localStorage` is one store
+    // shared by every test *process*, so another suite's write can land between `beforeEach` and
+    // the mount.
+    window.localStorage.clear();
+    if (storedSize !== undefined) setTerminalFontSize(storedSize);
+    root!.render(<TerminalPanel ready cwd="/workspace" openShell={openShell} />);
+  });
+  // The shell's effect awaits two dynamic imports, then the pty. A fixed sleep is a guess: on a
+  // cold module graph the first mount in a file had not opened its shell by the time a 250 ms
+  // timer expired, which read as "the panel never made a Terminal". So wait for the observable
+  // outcome — the constructor having run *and* the pty having resolved — rather than a duration.
+  // "A Terminal exists" is not "the panel is ready": the constructor runs before the pty resolves
+  // and before React has committed the tab strip, so a test that presses a key the moment `created`
+  // becomes non-empty can still be looking at the previous render. Wait for the shell to report
+  // itself connected, which is the state every test below actually assumes.
+  for (let attempt = 0; attempt < 160; attempt += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    if (created.length > 0 && container.querySelector('[data-testid="terminal-screen"]') !== null) break;
+  }
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  return { openShell };
+}
+
+function tab(id = "shell-1"): HTMLButtonElement | null {
+  return container!.querySelector<HTMLButtonElement>(`[data-testid="terminal-tab-${id}"]`);
+}
+
+function renameField(): HTMLInputElement | null {
+  return container!.querySelector<HTMLInputElement>('[data-testid^="terminal-tab-rename-"]');
+}
+
+/** Type a value the way a user does: React's onChange, then the key that ends the edit. */
+function type(value: string): void {
+  const field = renameField()!;
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function press(key: string): void {
+  act(() => {
+    renameField()!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+}
+
+beforeEach(() => {
+  try {
+    window.localStorage.clear();
+  } catch {
+    // A storage that refuses to clear is still a storage the panel must survive.
+  }
+});
+
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  root = null;
+  container = null;
+  vi.clearAllMocks();
+  try {
+    window.localStorage.clear();
+  } catch {
+    // Nothing to clear.
+  }
+});
+
+describe("TerminalPanel: text size", () => {
+  it("opens a shell at the stored size, not at the size the pane used to hard-code", async () => {
+    await mountPanel(16);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options.fontSize).toBe(16);
+  });
+
+  it("falls back to 12.5 px when nothing has been chosen, so an upgrade moves nothing", async () => {
+    await mountPanel();
+    expect(created[0]?.options.fontSize).toBe(DEFAULT_TERMINAL_FONT_SIZE);
+  });
+
+  it("applies a new size to the shell that is already running, without re-opening its pty", async () => {
+    const { openShell } = await mountPanel();
+    // This is the whole point of `setFontSize` on the handle: re-running the shell's effect would
+    // close the pty and start a second shell, which is how a font-size click kills a running build.
+    act(() => {
+      setTerminalFontSize(14);
+    });
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options.fontSize).toBe(14);
+    expect(created[0]?.disposed).toBe(false);
+    expect(openShell).toHaveBeenCalledTimes(1);
+  });
+
+  it("steps the size from the pane's own header and stores the result", async () => {
+    await mountPanel(12.5);
+    expect(container!.querySelector('[data-testid="terminal-font-size"]')?.textContent).toBe("12.5");
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-font-larger"]')!.click();
+    });
+    expect(container!.querySelector('[data-testid="terminal-font-size"]')?.textContent).toBe("14");
+    expect(window.localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe("14");
+    expect(created[0]?.options.fontSize).toBe(14);
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-font-smaller"]')!.click();
+    });
+    expect(container!.querySelector('[data-testid="terminal-font-size"]')?.textContent).toBe("12.5");
+  });
+
+  it("disables the steppers at the ends rather than wrapping around", async () => {
+    await mountPanel(11);
+    const smaller = container!.querySelector<HTMLButtonElement>('[data-testid="terminal-font-smaller"]')!;
+    expect(smaller.disabled).toBe(true);
+    const larger = container!.querySelector<HTMLButtonElement>('[data-testid="terminal-font-larger"]')!;
+    expect(larger.disabled).toBe(false);
+    act(() => {
+      setTerminalFontSize(16);
+    });
+    expect(larger.disabled).toBe(true);
+    expect(smaller.disabled).toBe(false);
+  });
+});
+
+describe("TerminalPanel: renaming a tab", () => {
+  it("turns the label into a field on double-click and commits what was typed on Enter", async () => {
+    await mountPanel();
+    expect(tab()?.textContent).toBe("Shell 1");
+    act(() => {
+      tab()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    expect(renameField()?.value).toBe("Shell 1");
+    // The field replaces the tab button rather than sitting beside it: a tab being renamed is not
+    // a link any more, and two controls that mean the same thing in a 15 px strip is one too many.
+    expect(tab()).toBeNull();
+    type("build watcher");
+    press("Enter");
+    expect(renameField()).toBeNull();
+    expect(tab()?.textContent).toBe("build watcher");
+    expect(tab()?.getAttribute("aria-label")).toBe("build watcher (connected)");
+  });
+
+  it("reverts on Escape, keeping the old label", async () => {
+    await mountPanel();
+    act(() => {
+      tab()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    type("throw this away");
+    press("Escape");
+    expect(renameField()).toBeNull();
+    expect(tab()?.textContent).toBe("Shell 1");
+  });
+
+  it("keeps the previous label when the field is emptied, rather than leaving a blank tab", async () => {
+    await mountPanel();
+    act(() => {
+      tab()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    type("   ");
+    press("Enter");
+    expect(tab()?.textContent).toBe("Shell 1");
+    // A blank tab would be unlabelled *and* unidentifiable: there would be nothing left to
+    // double-click to fix it.
+    expect(tab()?.textContent).not.toBe("");
+  });
+
+  it("commits on blur, so clicking away does not throw the typing away", async () => {
+    await mountPanel();
+    act(() => {
+      tab()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    type("logs");
+    act(() => {
+      // A blur, the way React sees it: `focusout` is the bubbling event its `onBlur` listens for,
+      // and it also fires when focus leaves the document the way a click elsewhere does.
+      renameField()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(renameField()).toBeNull();
+    expect(tab()?.textContent).toBe("logs");
+  });
+
+  it("renames only the tab that was double-clicked", async () => {
+    await mountPanel();
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-new-shell"]')!.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    act(() => {
+      tab("shell-2")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    type("second");
+    press("Enter");
+    expect(tab("shell-1")?.textContent).toBe("Shell 1");
+    expect(tab("shell-2")?.textContent).toBe("second");
+  });
+});

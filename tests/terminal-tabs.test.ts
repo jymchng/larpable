@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { activeTabOf, addTab, closeTab, type ShellTab } from "../src/ui/terminal-tabs";
+import { activeTabOf, addTab, closeTab, MAX_TAB_LABEL_LENGTH, normalizeTabLabel, renameTab, type ShellTab } from "../src/ui/terminal-tabs";
 
 const one: ShellTab = { id: "shell-1", label: "Shell 1" };
 const two: ShellTab = { id: "shell-2", label: "Shell 2" };
@@ -65,8 +65,60 @@ describe("closeTab", () => {
   });
 });
 
-describe("activeTabOf", () => {
-  it("falls back to the last tab when the id is stale", () => {
+describe("renameTab", () => {
+  it("changes only the named tab's label", () => {
+    const next = renameTab([one, two, three], "shell-2", "build watcher");
+    expect(next.map((tab) => tab.label)).toEqual(["Shell 1", "build watcher", "Shell 3"]);
+    // The id is the React key and the handle's key in the panel: a rename must not touch it.
+    expect(next.map((tab) => tab.id)).toEqual(["shell-1", "shell-2", "shell-3"]);
+    expect(next[0]).toBe(one);
+    expect(next[2]).toBe(three);
+  });
+
+  it("does not mutate the array it was given", () => {
+    const tabs = [one, two];
+    renameTab(tabs, "shell-1", "logs");
+    expect(tabs).toEqual([one, two]);
+  });
+
+  it("collapses whitespace, so a pasted name cannot become two lines of tab strip", () => {
+    expect(renameTab([one], "shell-1", "  build\n\twatcher  ")[0]?.label).toBe("build watcher");
+  });
+
+  it.each([[""], ["   "], ["\n\t "], ["\u00a0"]])(
+    "keeps the old label when the new name is %j",
+    (name) => {
+      // A rename that produced a blank tab would leave a strip of unlabelled shells that cannot be
+      // told apart — strictly worse than not renaming at all.
+      expect(renameTab([one, two], "shell-1", name)).toEqual([one, two]);
+    },
+  );
+
+  it("cuts a name that is too long to fit, rather than refusing it", () => {
+    const long = "w".repeat(MAX_TAB_LABEL_LENGTH + 30);
+    const label = renameTab([one], "shell-1", long)[0]?.label ?? "";
+    expect(label).toHaveLength(MAX_TAB_LABEL_LENGTH);
+    expect(long.startsWith(label)).toBe(true);
+  });
+
+  it("ignores an unknown id, so a stale rename cannot invent a tab", () => {
+    expect(renameTab([one], "shell-9", "ghost")).toEqual([one]);
+  });
+});
+
+describe("normalizeTabLabel", () => {
+  it("answers null for a name that is not a name", () => {
+    expect(normalizeTabLabel("")).toBeNull();
+    expect(normalizeTabLabel(" \t\n ")).toBeNull();
+  });
+
+  it("trims and collapses, leaving a real name alone", () => {
+    expect(normalizeTabLabel("logs")).toBe("logs");
+    expect(normalizeTabLabel("  shell 2 ")).toBe("shell 2");
+  });
+});
+
+describe("activeTabOf", () => {  it("falls back to the last tab when the id is stale", () => {
     expect(activeTabOf([one, two], "shell-9")?.id).toBe("shell-2");
   });
 

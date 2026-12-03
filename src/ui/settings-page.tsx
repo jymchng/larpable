@@ -7,11 +7,12 @@
  * organises the page into the sections the remediation names:
  *
  * - **General**: theme, the default workspace layout.
- * - **Editor**: the workspace code editor's appearance.
- * - **Editor**: the workspace code editor's appearance — font size, theme, tab size, syntax
- *   highlighting, line numbers and the active-line band (`editor-preferences.ts`). These are
- *   the CodeMirror settings a person actually changes, and they apply to the Explorer's editor
- *   everywhere, because a size chosen once should not have to be chosen again per project.
+ * - **Editor**: the code editor's and the terminal's appearance — font size, theme, tab size,
+ *   syntax highlighting, line numbers and the active-line band (`editor-preferences.ts`), plus the
+ *   terminal's own text size (`terminal-preferences.ts`), which is the same kind of choice about
+ *   the same kind of text. These are the settings a person actually changes, and they apply to the
+ *   Explorer's editor everywhere, because a size chosen once should not have to be chosen again
+ *   per project.
  * - **AI**: the provider panel, unchanged.
  * - **Preview**: the preview fields, unchanged.
  * - **Advanced**: version, the honest list of what is *not* configurable, and the
@@ -47,6 +48,7 @@ import {
   type EditorThemeKind,
 } from "@/ui/editor-preferences";
 import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
+import { useTerminalFontSize, setTerminalFontSize, TERMINAL_FONT_SIZES } from "@/ui/terminal-preferences";
 import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { cn } from "@/lib/utils";
@@ -203,6 +205,7 @@ export function SettingsPage({
           disclosure={disclosure}
         >
           <EditorSettingsFields editor={editor} appTheme={theme} />
+          <TerminalTextSizeRow />
         </SettingsSection>
 
         <SettingsSection
@@ -569,6 +572,44 @@ function EditorSettingsFields({
           sampleIsDark ? "border-border bg-[#282c34] text-[#abb2bf]" : "border-border bg-muted/30 text-foreground",
         )}
       >{`const greeting = "hello";\nconsole.log(greeting);`}</pre>
+    </div>
+  );
+}
+
+/**
+ * The terminal's text size, in the Editor section because it is the same kind of preference:
+ * how big monospaced text draws. It has no `editor`-style prop and no fallback note, because
+ * unlike the code editor there is always a terminal — the pane is part of the workspace whether
+ * or not a shell is open in it, and the value it changes is in `terminal-preferences.ts`, which
+ * both this page and the pane subscribe to.
+ *
+ * The same five sizes, in the same order, are the terminal header's `A−` / `A+` steppers; this
+ * row is where they are all visible at once, so a user who wants 16 px does not have to press a
+ * button four times to learn it exists.
+ */
+function TerminalTextSizeRow(): ReactNode {
+  const fontSize = useTerminalFontSize();
+  return (
+    <div className="border-border mt-3 border-t pt-2.5">
+      <SegmentedRow
+        label="Terminal size"
+        ariaLabel="Terminal font size"
+        testId="settings-terminal-font-size"
+        options={TERMINAL_FONT_SIZES.map((size) => ({
+          key: String(size),
+          value: size,
+          text: String(size),
+          pixelLabel: size,
+        }))}
+        selected={fontSize}
+        onSelect={(size) => setTerminalFontSize(size)}
+        narrow
+      />
+      <p className="text-muted-foreground mt-1.5 text-[11.5px] max-lg:text-xs">
+        How large the terminal's own shell draws. It applies to running shells straight away, and
+        the pane's <span className="font-mono">A−</span>/<span className="font-mono">A+</span>{" "}
+        buttons step through the same values.
+      </p>
     </div>
   );
 }

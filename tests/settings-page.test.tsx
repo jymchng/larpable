@@ -17,9 +17,16 @@ import { defaultSettings } from "../src/llm/settings";
 import {
   DEFAULT_EDITOR_PREFERENCES,
   EDITOR_FONT_SIZES,
+  EDITOR_PREFERENCES_STORAGE_KEY,
   EDITOR_TAB_SIZES,
   type EditorPreferences,
 } from "../src/ui/editor-preferences";
+import {
+  DEFAULT_TERMINAL_FONT_SIZE,
+  TERMINAL_FONT_SIZES,
+  TERMINAL_FONT_SIZE_STORAGE_KEY,
+  setTerminalFontSize,
+} from "../src/ui/terminal-preferences";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -480,5 +487,48 @@ describe("SettingsPage: the Editor section", () => {
     // "Follow app" is the whole point of that option: it resolves against the app's own theme.
     expect(sample("auto", "dark")).toContain("bg-[#282c34]");
     expect(sample("auto", "light")).not.toContain("bg-[#282c34]");
+  });
+});
+
+describe("SettingsPage: the terminal's text size", () => {
+  function expandEditor(): void {
+    const toggle = container!.querySelector<HTMLButtonElement>(
+      '[data-testid="settings-section-toggle"][data-section="settings-section-editor"]',
+    );
+    if (toggle === null) throw new Error("No Editor section toggle");
+    act(() => {
+      toggle.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  function sizeButtons(): HTMLButtonElement[] {
+    return Array.from(
+      container!.querySelectorAll<HTMLButtonElement>('[data-testid="settings-terminal-font-size"]'),
+    );
+  }
+
+  it("offers exactly the sizes the terminal draws and stores, with the current one pressed", () => {
+    // The buttons map over this list and `setTerminalFontSize` snaps to it, so a value that is
+    // offered but not storable would be a control that silently lies.
+    mount(<SettingsPage {...pageProps()} />);
+    expandEditor();
+    expect(sizeButtons().map((button) => button.dataset.size)).toEqual(TERMINAL_FONT_SIZES.map(String));
+    const pressed = sizeButtons().filter((button) => button.getAttribute("aria-pressed") === "true");
+    expect(pressed.map((button) => button.dataset.size)).toEqual([String(DEFAULT_TERMINAL_FONT_SIZE)]);
+  });
+
+  it("stores the size a click asks for, and shows it pressed on the next render", () => {
+    mount(<SettingsPage {...pageProps()} />);
+    expandEditor();
+    const larger = sizeButtons().find((button) => button.dataset.size === "16");
+    act(() => {
+      larger!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    // Stored, not just remembered in React: the terminal reads the store, not this page's state.
+    expect(window.localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe("16");
+    expect(sizeButtons().find((button) => button.getAttribute("aria-pressed") === "true")?.dataset.size).toBe("16");
+    // The page's own record and the terminal's are next to each other, in the Editor section but
+    // never in the same key: choosing a shell size must not resize the code editor.
+    expect(EDITOR_PREFERENCES_STORAGE_KEY).not.toBe(TERMINAL_FONT_SIZE_STORAGE_KEY);
   });
 });

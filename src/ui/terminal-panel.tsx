@@ -56,7 +56,12 @@ import {
   type KeyDefinition,
   type ModifierState,
 } from "@/ui/terminal-keys";
-import { activeTabOf, addTab, closeTab, type ShellTab } from "@/ui/terminal-tabs";
+import {
+  setTerminalFontSize,
+  stepTerminalFontSize,
+  useTerminalFontSize,
+} from "@/ui/terminal-preferences";
+import { activeTabOf, addTab, closeTab, renameTab, type ShellTab } from "@/ui/terminal-tabs";
 import {
   clipboardKeyAction,
   copySelection as copyFromTerminal,
@@ -119,6 +124,16 @@ interface TabHandle {
   session: TerminalSession;
   fit(): void;
   focus(): void;
+  /**
+   * Re-draw this shell at a new text size.
+   *
+   * xterm takes the size as a constructor option, so changing it later means writing
+   * `options.fontSize` — but the *cell* metrics change with it, which is why the fit and the
+   * resize have to follow: a pane that re-draws at 16 px without re-measuring keeps the column
+   * count of 12.5 px and overflows its own right edge, and the shell's `$COLUMNS` goes on lying
+   * about where the line wraps.
+   */
+  setFontSize(size: number): void;
 }
 
 const TERMINAL_THEME = {
@@ -164,6 +179,12 @@ function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
+/** The label being typed, and which tab it belongs to. One rename at a time, like a file tree. */
+interface Renaming {
+  id: string;
+  draft: string;
+}
+
 export function TerminalPanel({
   ready,
   cwd,
@@ -179,6 +200,14 @@ export function TerminalPanel({
   >({});
   const [modifiers, setModifiers] = useState<ModifierState>(NO_MODIFIERS);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [renaming, setRenaming] = useState<Renaming | null>(null);
+  // Mirrors `renaming` for the commit path: Enter and blur can both fire for one keystroke, and
+  // whichever runs second must find nothing left to commit rather than commit a stale draft.
+  const renamingRef = useRef<Renaming | null>(null);
+  // The panel and the Settings page both own this one number (`terminal-preferences.ts`), so it
+  // is read from the shared store rather than held here: a size changed in the sheet must re-flow
+  // the shell that is already running behind it.
+  const fontSize = useTerminalFontSize();
 
   const handlesRef = useRef(new Map<string, TabHandle>());
   const modifiersRef = useRef<ModifierState>(NO_MODIFIERS);
@@ -194,6 +223,30 @@ export function TerminalPanel({
   const applyModifiers = useCallback((next: ModifierState) => {
     modifiersRef.current = next;
     setModifiers(next);
+  }, []);
+
+  /**
+   * Commit the label being typed, or keep the old one when there is nothing to commit.
+   *
+   * `renameTab` already refuses an empty name — it returns the tabs unchanged — so this is only
+   * about leaving edit mode: an Enter on a field the user cleared keeps the old label rather than
+   * leaving a blank tab. The draft lives in a ref as well as in state, because a blur and an Enter
+   * can both fire for one keystroke and only the first may commit.
+   */
+  const commitRename = useCallback((commit: boolean) => {
+    const current = renamingRef.current;
+    renamingRef.current = null;
+    setRenaming(null);
+    if (current === null || !commit) return;
+    const next = renameTab(tabsRef.current, current.id, current.draft);
+    tabsRef.current = next;
+    setTabs(next);
+  }, []);
+
+  const startRename = useCallback((tab: ShellTab) => {
+    const next: Renaming = { id: tab.id, draft: tab.label };
+    renamingRef.current = next;
+    setRenaming(next);
   }, []);
 
   const openTab = useCallback(() => {
@@ -337,6 +390,25 @@ export function TerminalPanel({
   const activeConnection = active === null ? null : (activeStatus?.connection ?? "connecting");
   const activeError = activeStatus?.error ?? null;
 
+  // The size is applied to every live shell, not only the visible one: a hidden tab is a running
+  // program, and leaving it at the old cell grid would make it re-fit — and re-wrap its output —
+  // the first time the user switched back to it. A shell still opening has no terminal yet; its
+  // constructor reads the current value when it gets there.
+  useEffect(() => {
+    for (const handle of handlesRef.current.values()) {
+      try {
+        handle.setFontSize(fontSize);
+      } catch {
+        // A disposed terminal: the tab's own cleanup is already on its way.
+      }
+    }
+  }, [fontSize]);
+
+  // Clamped, not wrapped: the buttons go `disabled` at the ends rather than jumping from the
+  // largest size back to the smallest, which would be a control that lies about its direction.
+  const smallerSize = stepTerminalFontSize(fontSize, -1);
+  const largerSize = stepTerminalFontSize(fontSize, 1);
+
   // The fact the header's dot used to paint, handed to the debug popover instead (user request:
   // "remove the green dot from the terminal panel and move its information into the debug
   // popover"). An effect rather than a line in `reportStatus`, because closing the selected tab
@@ -367,6 +439,7 @@ export function TerminalPanel({
         {tabs.map((tab) => {
           const selected = tab.id === active?.id;
           const status = statuses[tab.id]?.connection ?? "connecting";
+          const editing = renaming?.id === tab.id;
           return (
             <span
               key={tab.id}
@@ -377,28 +450,66 @@ export function TerminalPanel({
                   : "border-transparent bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200",
               )}
             >
-              <button
-                type="button"
-                role="tab"
-                id={`terminal-tab-${tab.id}`}
-                data-testid={`terminal-tab-${tab.id}`}
-                aria-selected={selected}
-                aria-controls={`terminal-tabpanel-${tab.id}`}
-                aria-label={`${tab.label} (${status})`}
-                title={`${tab.label} (${status})`}
-                onClick={() => selectTab(tab.id)}
-                // A tab is one line of text inside the strip, so it takes the *inline* floor —
-                // 24 px, WCAG 2.5.8 — instead of the 36 px block one. The block floor gave a
-                // two-tab strip 40 px of height for 15 px of words (user request: "the Shell <N>
-                // tab in the terminal pane has too high a y padding around the Shell <B> text").
-                // `data-inline` is what tells the mobile audit which floor applies; it measures
-                // `getBoundingClientRect()` rather than reading class names
-                // (`scripts/mobile-acceptance.ts`), so the two cannot drift apart.
-                data-inline="true"
-                className="inline-flex items-center px-0.5 py-0.5 font-mono text-[10.5px] leading-tight max-lg:min-h-6"
-              >
-                {tab.label}
-              </button>
+              {editing ? (
+                // A field *instead of* the tab button, not beside it: a tab that is being renamed
+                // is no longer a link, and swapping the element is what lets the field take focus
+                // without a keyboard user tabbing through two controls that mean the same thing.
+                <input
+                  data-testid={`terminal-tab-rename-${tab.id}`}
+                  aria-label={`Rename ${tab.label}`}
+                  value={renaming.draft}
+                  autoFocus
+                  spellCheck={false}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => {
+                    const next = { id: tab.id, draft: event.target.value };
+                    renamingRef.current = next;
+                    setRenaming(next);
+                  }}
+                  // Enter commits, Escape reverts, and losing focus commits — the same three ways
+                  // out the project card's rename form has, minus the buttons a 15 px tab strip has
+                  // no room for. Leaving without choosing is not a fourth answer: a field the user
+                  // clicked away from should keep what they typed, or the typing was wasted.
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      commitRename(true);
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      commitRename(false);
+                    }
+                  }}
+                  onBlur={() => commitRename(true)}
+                  // 16 px on a phone and a coarse pointer for the same reason as the preview's
+                  // address field: iOS zooms the whole app into any smaller input.
+                  className="w-24 rounded border border-sky-400/70 bg-slate-950 px-0.5 font-mono text-[10.5px] text-slate-100 outline-none max-lg:text-base pointer-coarse:text-base"
+                />
+              ) : (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`terminal-tab-${tab.id}`}
+                  data-testid={`terminal-tab-${tab.id}`}
+                  aria-selected={selected}
+                  aria-controls={`terminal-tabpanel-${tab.id}`}
+                  aria-label={`${tab.label} (${status})`}
+                  title={`${tab.label} (${status}) — double-click to rename`}
+                  onClick={() => selectTab(tab.id)}
+                  onDoubleClick={() => startRename(tab)}
+                  // A tab is one line of text inside the strip, so it takes the *inline* floor —
+                  // 24 px, WCAG 2.5.8 — instead of the 36 px block one. The block floor gave a
+                  // two-tab strip 40 px of height for 15 px of words (user request: "the Shell <N>
+                  // tab in the terminal pane has too high a y padding around the Shell <B> text").
+                  // `data-inline` is what tells the mobile audit which floor applies; it measures
+                  // `getBoundingClientRect()` rather than reading class names
+                  // (`scripts/mobile-acceptance.ts`), so the two cannot drift apart.
+                  data-inline="true"
+                  className="inline-flex max-w-32 items-center truncate px-0.5 py-0.5 font-mono text-[10.5px] leading-tight max-lg:min-h-6"
+                >
+                  {tab.label}
+                </button>
+              )}
               <button
                 type="button"
                 data-testid={`terminal-tab-close-${tab.id}`}
@@ -443,6 +554,46 @@ export function TerminalPanel({
             keeps the actions on the right edge where the dot left them. */}
 
         <div className="ml-auto flex items-center gap-0.5">
+          {/* The text size, here as well as in Settings: the shell is the thing the size is for,
+              and making the user leave the pane to change it (or remember where the setting is)
+              is how a control goes unused. Steppers rather than a row of five sizes because the
+              strip is 15 px tall — the same five values, in the same order, are segmented in the
+              Settings page's Terminal row. */}
+          <button
+            type="button"
+            data-testid="terminal-font-smaller"
+            aria-label="Smaller terminal text"
+            title="Smaller terminal text"
+            disabled={fontSize === smallerSize}
+            onClick={() => setTerminalFontSize(smallerSize)}
+            className={cn(
+              "flex size-6 shrink-0 items-center justify-center rounded font-mono text-[10.5px] text-slate-300 outline-none hover:bg-slate-800 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70 disabled:opacity-40",
+              TOUCH_TARGET_ICON,
+            )}
+          >
+            A−
+          </button>
+          <span
+            data-testid="terminal-font-size"
+            aria-live="polite"
+            className="w-6 shrink-0 text-center font-mono text-[10.5px] tabular-nums text-slate-400"
+          >
+            {fontSize}
+          </span>
+          <button
+            type="button"
+            data-testid="terminal-font-larger"
+            aria-label="Larger terminal text"
+            title="Larger terminal text"
+            disabled={fontSize === largerSize}
+            onClick={() => setTerminalFontSize(largerSize)}
+            className={cn(
+              "flex size-6 shrink-0 items-center justify-center rounded font-mono text-[10.5px] text-slate-300 outline-none hover:bg-slate-800 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70 disabled:opacity-40",
+              TOUCH_TARGET_ICON,
+            )}
+          >
+            A+
+          </button>
           {/* Pictograms, and the terminal's own palette rather than the app's: this strip sits on
               a near-black screen, where `text-muted-foreground` would be unreadable. `IconButton`
               still supplies the accessible name, the tooltip and the 32 px target. */}
@@ -566,6 +717,7 @@ export function TerminalPanel({
             unavailableReason={unavailableReason ?? null}
             modifiersRef={modifiersRef}
             openLocalUrlRef={openLocalUrlRef}
+            fontSize={fontSize}
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
             register={register}
@@ -602,6 +754,12 @@ interface ShellTabProps {
   modifiersRef: { current: ModifierState };
   /** The panel's `onOpenLocalUrl`, latest value; undefined means printed URLs stay plain text. */
   openLocalUrlRef: { current: ((target: LocalUrlTarget) => void) | undefined };
+  /**
+   * The text size at mount. Only read here: changes arrive through `setFontSize` on the handle,
+   * so this changing identity must *not* re-run the effect — that would close and re-open the pty
+   * to redraw at a new size, which is how a running build gets killed by a font-size click.
+   */
+  fontSize: number;
   onConsumeModifiers(next: ModifierState): void;
   onStatus(id: string, connection: Connection, error: string | null): void;
   register(id: string, handle: TabHandle | null): void;
@@ -624,6 +782,7 @@ function ShellTab({
   unavailableReason,
   modifiersRef,
   openLocalUrlRef,
+  fontSize,
   onConsumeModifiers,
   onStatus,
   register,
@@ -633,6 +792,11 @@ function ShellTab({
   const [connection, setConnection] = useState<Connection>("waiting");
   const [error, setError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState("");
+  // The size the *effect* reads when it constructs the terminal. A ref rather than the prop, so
+  // a size change cannot be part of the effect's dependencies: re-running that effect tears the
+  // pty down and opens a new one, and a font-size click must not kill a running build.
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
 
   useEffect(() => {
     onStatus(tab.id, connection, error);
@@ -697,7 +861,7 @@ function ShellTab({
           cursorBlink: true,
           fontFamily:
             'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-          fontSize: 12.5,
+          fontSize: fontSizeRef.current,
           lineHeight: 1.25,
           scrollback: 5_000,
           theme: TERMINAL_THEME,
@@ -729,6 +893,15 @@ function ShellTab({
           session,
           fit: () => fit.fit(),
           focus: () => terminal.focus(),
+          setFontSize: (size) => {
+            // xterm re-measures every cell from `fontSize`, but the DOM canvas keeps its old pixel
+            // size until something asks it to reflow — hence the fit, and the resize after it: the
+            // guest's idea of the window (`stty size`) is what a full-screen program lays itself
+            // out with, so it has to hear about the new column count or it will draw past the edge.
+            terminal.options.fontSize = size;
+            fit.fit();
+            session?.resize(terminal.cols, terminal.rows);
+          },
         };
         register(tab.id, handleRef.current);
         setConnection("connected");
