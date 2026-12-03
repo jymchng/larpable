@@ -293,6 +293,20 @@ describe("AppSidebar", () => {
     expect(rail).toMatch(/data-testid="sidebar-nav-projects"[^>]*class="[^"]*pointer-coarse:min-h-11/);
   });
 
+  it("never scrolls sideways, with or without the rail's tooltips", () => {
+    // `overflow-y: auto` computes `overflow-x` to `auto` too, and the collapsed rail's tooltips
+    // are absolutely-positioned *inside* the scroll box: at 47 px wide their bubbles made the
+    // scroll width 281 px, so a sideways gesture dragged the whole rail and left it off-centre.
+    // Measured in Chromium before the fix: a horizontal wheel moved scrollLeft to 200.
+    for (const collapsed of [true, false]) {
+      const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ collapsed })} />);
+      const scroller = html.match(/class="([^"]*min-h-0 flex-1[^"]*)"/)?.[1] ?? "";
+      expect(scroller).toContain("overflow-y-auto");
+      // The declaration that makes the box stop being a horizontal scroller.
+      expect(scroller).toContain("overflow-x-hidden");
+    }
+  });
+
   it("offers help only when it has a real URL", () => {
     const without = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
     expect(without).toMatch(/data-testid="sidebar-help"[^>]*disabled=""/);

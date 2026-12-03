@@ -227,7 +227,15 @@ export function AppSidebar({
         </div>
       )}
 
-      <div className={cn("min-h-0 flex-1 overflow-y-auto", !collapsed && "pb-1")}>
+      {/* `overflow-x-hidden` is not cosmetic: `overflow-y: auto` computes `overflow-x` to `auto`
+          as well, which makes this column a horizontal scroller too. Nothing in it is wider than
+          it — but the collapsed rail's tooltips are `position: absolute` *inside* it, and an
+          absolutely-positioned box still counts toward its scrollable overflow: at 47 px wide the
+          bubbles pushed the scroll width to 281 px, so a sideways gesture dragged the whole rail
+          and left it there. The bubbles are already clipped at the rail's edge (that is what a
+          scroll container does in x), so hiding x removes the dead scroll and changes nothing
+          that was visible. */}
+      <div className={cn("min-h-0 flex-1 overflow-y-auto overflow-x-hidden", !collapsed && "pb-1")}>
         <SidebarSegment testId="sidebar-segment-navigate" label="Navigate" collapsed={collapsed} first>
           {SIDEBAR_NAV.map((item) => {
             const isCurrent = item.kind === surface;

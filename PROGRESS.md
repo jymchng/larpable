@@ -527,3 +527,42 @@ suites touched, plus `acceptance:mobile`'s 14 chrome checks in real Chromium.
 here), the 3 pre-existing `tests/surface.test.ts` failures, and the live pass of
 `acceptance:mobile`, which needs the VM and fails at its first click on a disabled
 `sidebar-nav-workspace` button — confirmed identical with these changes stashed.
+
+## Sidebar: the dead horizontal scroll (2026-12-03)
+
+Reported as "the sidebar is now scrollable horizontally even though nothing exceeds its width".
+Reproduced and fixed.
+
+**Cause.** The column's scroller carried only `overflow-y-auto`. Per CSS, when one axis is `auto`
+and the other is `visible`, the `visible` one computes to `auto` — so the box was a horizontal
+scroll container as well as a vertical one. In the expanded rail that cost nothing (scroll width
+equals client width: 215 = 215). In the **collapsed** rail it did not: the rows' tooltips are
+`position: absolute` inside the scroll box, and an absolutely-positioned descendant still counts
+toward its ancestor's *scrollable* overflow. At 47 px wide the bubbles pushed `scrollWidth` to
+281 px, so a horizontal wheel or trackpad gesture dragged the whole rail sideways and left it
+there. Measured in Chromium: a 120 px horizontal wheel moved `scrollLeft` from 0 to 200.
+
+**Fix.** `overflow-x-hidden` on that one div (`src/ui/app-sidebar.tsx:230`), with a comment
+recording why it is load-bearing rather than tidy.
+
+**What was checked, not assumed.** `overflow-x: hidden` clips, so the risk was killing the
+tooltips to stop the scroll. Two measurements settled it:
+
+- At the *unmodified* baseline the bubbles were already clipped at the rail's 47 px edge — that is
+  what a scroll container does in x, and it predates this change. A before/after screenshot diff
+  of the hovered row shows the painted pixels reaching exactly column 46, both before and after
+  the fix: identical. The fix removes the scroll and changes nothing visible.
+- `overflow-x: hidden` still leaves the box *programmatically* scrollable (`scrollLeft = 200`
+  succeeds), which is why the first probe looked like it had failed. The honest test is a real
+  gesture: a horizontal wheel now leaves `scrollLeft` at **0**.
+
+Verified in Chromium at four states — collapsed 1440 (47 px box, scroll width 281, `scrollLeft`
+stays 0), expanded 1440, tablet 1024, and the 390 px sheet — all `overflow-x: hidden`, none
+scrollable sideways.
+
+**Test.** `tests/app-sidebar.test.tsx` gains "never scrolls sideways, with or without the rail's
+tooltips", asserting both collapsed and expanded carry `overflow-x-hidden` alongside
+`overflow-y-auto`. Mutation-checked: deleting the class fails it (16/17 → 1 failed).
+
+**Not mine:** `tests/icon-buttons.test.tsx` fails on the preview toolbar's focus rings and
+tooltips — identical with this change stashed, so it predates it and is untouched here.
