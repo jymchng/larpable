@@ -17,7 +17,16 @@ export const COMPOSER_MODES: readonly { mode: ComposerMode; label: string; descr
   { mode: "ask", label: "Ask", description: "Answers questions about the project. Cannot change files or run commands." },
 ];
 
-export type ComposerAttachmentKind = "workspace-file" | "workspace-directory" | "local-file";
+/**
+ * `browser-page` is the preview the user is looking at (PRD 07 §9.3). It is an *attachment* rather
+ * than a special case in the envelope so it travels the same path as everything else: it appears in
+ * the context inspector, it counts against the same budgets, and it is reported when it is limited.
+ */
+export type ComposerAttachmentKind =
+  | "workspace-file"
+  | "workspace-directory"
+  | "local-file"
+  | "browser-page";
 
 /** §5.4. Workspace attachments are references (a path), never a copy of the content. */
 export interface ComposerAttachment {
@@ -32,7 +41,15 @@ export interface ComposerAttachment {
    * How it got here, for the context inspector. `upload` is a device file the Composer saved
    * into the workspace's `uploads/` directory (`src/composer/uploads.ts`).
    */
-  source?: "explorer" | "picker" | "drop" | "mention" | "local" | "upload";
+  source?: "explorer" | "picker" | "drop" | "mention" | "local" | "upload" | "browser";
+  /**
+   * The text a `browser-page` attachment contributes, produced when the message is sent.
+   *
+   * It lives on the attachment rather than being looked up during resolution because the page can
+   * change (or close) between pressing send and the turn starting; the user attached *that* page, so
+   * that is what the agent is told about. `describePageContext` is what fills it.
+   */
+  pageContext?: string;
 }
 
 /**

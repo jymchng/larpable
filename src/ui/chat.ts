@@ -33,7 +33,11 @@ export interface ChatUserEntry {
   id: string;
   text: string;
   /** What the user attached (PRD 06 §5.4), shown as chips under the message. References only. */
-  attachments?: readonly { name: string; path?: string; kind: "workspace-file" | "workspace-directory" | "local-file" }[];
+  attachments?: readonly {
+    name: string;
+    path?: string;
+    kind: "workspace-file" | "workspace-directory" | "local-file" | "browser-page";
+  }[];
   /** Set for Plan / Ask turns, so the transcript says which mode a message ran in. */
   mode?: "plan" | "ask";
 }

@@ -81,6 +81,12 @@ export function collectContextItems(submission: ComposerSubmission): ComposerAtt
   const out: ComposerAttachment[] = [];
   const paths = new Set<string>();
   for (const attachment of submission.attachments) {
+    // A browser page has no path to de-duplicate on, and there can only be one preview: it is
+    // either attached or it is not.
+    if (attachment.kind === "browser-page") {
+      out.push(attachment);
+      continue;
+    }
     if (attachment.kind !== "local-file") {
       const path = (attachment.path ?? "").replace(/\/+$/, "");
       if (paths.has(path)) continue;
@@ -198,7 +204,10 @@ export async function resolveSubmission(
         status: "too-large",
         detail: local
           ? `${label} is ${formatCount(text.length)} characters, over the ${formatCount(limits.fileChars)}-character limit for one file, so it was not sent. Import it into the workspace so the agent can read it.`
-          : `${label} is ${formatCount(text.length)} characters, over the ${formatCount(limits.fileChars)}-character limit for one file. Only its path was sent; the agent can read it with its tools.`,
+          : attachment.kind === "browser-page"
+            // A page has no path to fall back on, so promising one would be a false statement.
+            ? `${label} is ${formatCount(text.length)} characters, over the ${formatCount(limits.fileChars)}-character limit, so it was not sent. Ask for the part of the page you need.`
+            : `${label} is ${formatCount(text.length)} characters, over the ${formatCount(limits.fileChars)}-character limit for one file. Only its path was sent; the agent can read it with its tools.`,
       };
       return { item, block: tagFor(item, item.detail, sizeAttr) };
     }
@@ -210,7 +219,9 @@ export async function resolveSubmission(
         status: "too-large",
         detail: local
           ? `${label} did not fit in the ${formatCount(limits.totalChars)}-character budget for attached context, so it was not sent. Import it into the workspace so the agent can read it.`
-          : `${label} did not fit in the ${formatCount(limits.totalChars)}-character budget for attached context. Only its path was sent; the agent can read it with its tools.`,
+          : attachment.kind === "browser-page"
+            ? `${label} did not fit in the ${formatCount(limits.totalChars)}-character budget for attached context, so it was not sent.`
+            : `${label} did not fit in the ${formatCount(limits.totalChars)}-character budget for attached context. Only its path was sent; the agent can read it with its tools.`,
       };
       return { item, block: tagFor(item, item.detail, sizeAttr) };
     }
@@ -267,6 +278,32 @@ export async function resolveSubmission(
         continue;
       }
       sections.push(includeText(attachment, text, bytes.byteLength, label));
+      continue;
+    }
+
+    /* ---------------------------------------------- the preview page */
+    if (attachment.kind === "browser-page") {
+      // Not stat-ed: a page has no path in the workspace. Its text was captured when the message was
+      // sent, because the preview can navigate or close before the turn actually starts.
+      const text = attachment.pageContext ?? "";
+      if (text.trim() === "") {
+        limited = true;
+        const item: ResolvedContextItem = {
+          attachment,
+          status: "missing",
+          detail: `${label} was not sent: there was nothing on the preview to describe when the message was sent.`,
+        };
+        sections.push({ item, block: tagFor(item, item.detail) });
+        continue;
+      }
+      sections.push(
+        includeText(
+          attachment,
+          text,
+          text.length,
+          `${label} (the page in the preview)`,
+        ),
+      );
       continue;
     }
 
