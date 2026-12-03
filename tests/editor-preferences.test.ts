@@ -13,8 +13,10 @@ import {
   EDITOR_FONT_SIZES,
   EDITOR_PREFERENCES_STORAGE_KEY,
   EDITOR_TAB_SIZES,
+  applyEditorPatch,
   loadEditorPreferences,
   parseEditorPreferences,
+  resetEditorPreferencesValue,
   saveEditorPreferences,
   serializeEditorPreferences,
   type EditorPreferenceStorage,
@@ -247,5 +249,77 @@ describe("editor preferences: round trip and storage", () => {
     expect(Object.isFrozen(EDITOR_FONT_SIZES)).toBe(true);
     expect(Object.isFrozen(EDITOR_TAB_SIZES)).toBe(true);
     expect(Object.isFrozen(DEFAULT_EDITOR_PREFERENCES)).toBe(true);
+  });
+});
+
+describe("editor preferences: the transitions App applies", () => {
+  const edited: EditorPreferences = {
+    fontSize: 18,
+    theme: "light",
+    syntaxHighlighting: false,
+    lineNumbers: false,
+    highlightActiveLine: false,
+    tabSize: 8,
+  };
+
+  it("changes only the field a control names", () => {
+    // The Settings page sends one field per click; everything else must survive, or moving the
+    // font size would quietly reset the theme the user chose a moment before.
+    const next = applyEditorPatch(edited, { fontSize: 10 });
+    expect(next).toEqual({ ...edited, fontSize: 10 });
+    expect(next.theme).toBe("light");
+    expect(next.tabSize).toBe(8);
+  });
+
+  it("survives several patches in a row", () => {
+    let current = DEFAULT_EDITOR_PREFERENCES;
+    current = applyEditorPatch(current, { theme: "dark" });
+    current = applyEditorPatch(current, { tabSize: 4 });
+    current = applyEditorPatch(current, { lineNumbers: false });
+    expect(current).toEqual({ ...DEFAULT_EDITOR_PREFERENCES, theme: "dark", tabSize: 4, lineNumbers: false });
+  });
+
+  it("does not mutate the record it was given", () => {
+    const before = { ...edited };
+    applyEditorPatch(edited, { theme: "dark", tabSize: 2 });
+    expect(edited).toEqual(before);
+  });
+
+  it("drops a key it does not own rather than smuggling it into the record", () => {
+    const next = applyEditorPatch(edited, { wordWrap: true } as unknown as Partial<EditorPreferences>);
+    expect(next).toEqual(edited);
+    expect(Object.keys(next).sort()).toEqual([
+      "fontSize",
+      "highlightActiveLine",
+      "lineNumbers",
+      "syntaxHighlighting",
+      "tabSize",
+      "theme",
+    ]);
+  });
+
+  it("ignores an explicit undefined, so a missing field is not a reset", () => {
+    expect(applyEditorPatch(edited, { fontSize: undefined })).toEqual(edited);
+  });
+
+  it("resets to a fresh defaults object, so the change is visible to a caller comparing identity", () => {
+    const reset = resetEditorPreferencesValue();
+    expect(reset).toEqual(DEFAULT_EDITOR_PREFERENCES);
+    // A new object every time: an effect keyed on the state must see the reset as a change.
+    expect(reset).not.toBe(DEFAULT_EDITOR_PREFERENCES);
+    expect(resetEditorPreferencesValue()).not.toBe(reset);
+    // ...and a reset from a fully edited record really does go back to the defaults.
+    expect(applyEditorPatch(edited, reset)).toEqual(DEFAULT_EDITOR_PREFERENCES);
+  });
+
+  it("persists a reset, so it survives a reload", () => {
+    // The full round trip the App effect performs: patch, save, load.
+    const storage = memoryStorage();
+    const patched = applyEditorPatch(DEFAULT_EDITOR_PREFERENCES, { fontSize: 20, theme: "dark" });
+    saveEditorPreferences(storage, patched);
+    expect(loadEditorPreferences(storage)).toEqual(patched);
+
+    saveEditorPreferences(storage, resetEditorPreferencesValue());
+    expect(loadEditorPreferences(storage)).toEqual(DEFAULT_EDITOR_PREFERENCES);
   });
 });

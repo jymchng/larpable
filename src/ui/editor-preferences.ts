@@ -171,6 +171,32 @@ export function serializeEditorPreferences(preferences: EditorPreferences): stri
 }
 
 /**
+ * The new preferences after a control changes one field.
+ *
+ * A patch, not a whole record, so a control can only ever change what it draws: the Settings
+ * page never has to know the current values to change one of them, and a control cannot
+ * accidentally reset a field it does not render. Unknown keys are dropped rather than merged,
+ * so a stale caller cannot smuggle a field into the stored record.
+ */
+export function applyEditorPatch(
+  current: EditorPreferences,
+  patch: Partial<EditorPreferences>,
+): EditorPreferences {
+  const next: EditorPreferences = { ...current };
+  for (const key of Object.keys(DEFAULT_EDITOR_PREFERENCES) as (keyof EditorPreferences)[]) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+    const value = patch[key];
+    if (value !== undefined) Object.assign(next, { [key]: value });
+  }
+  return next;
+}
+
+/** The preferences a reset asks for — a new object, so callers see a changed identity. */
+export function resetEditorPreferencesValue(): EditorPreferences {
+  return { ...DEFAULT_EDITOR_PREFERENCES };
+}
+
+/**
  * Load editor preferences from a storage, or the defaults when there is none (a test, a
  * storage-disabled browser). Never throws: a preference that cannot be read is a preference
  * reset, not a broken editor.

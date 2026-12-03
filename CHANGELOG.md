@@ -233,6 +233,28 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — Editor settings, and two lines removed
+
+- **Settings → Editor** (`src/ui/settings-page.tsx`, `src/ui/editor-preferences.ts`): the
+  workspace code editor's appearance is the user's. Eight font sizes, three themes
+  (*Follow app*, *Light*, *Dark*), three tab widths, and switches for syntax highlighting,
+  line numbers and the active-line band, with a live sample. Preferences live in their own
+  key, `larpable.editor-preferences.v1`, validated field by field on read and never
+  throwing — the same two rules `preferences.ts` keeps. *Follow app* reads
+  `<html class="dark">` through a subscription, so the editor repaints when the app theme
+  changes and not one render later; a pinned theme is an extension, so the app theme cannot
+  sway it. The iOS rule still outranks the preference: below `lg` and on a coarse pointer
+  the editor stays 16 px, because iOS zooms into editable text under that size. The tab
+  width sets `indentUnit` as well as `EditorState.tabSize`, so Tab indents by the chosen
+  width rather than only rendering it.
+- **The landing header has no bottom rule** (`globals.css`): on Home the header is only the
+  wordmark and the sidebar toggle, and the divider drew an edge the page does not have. Every
+  other surface keeps it, and header height is unchanged.
+- **The agent's status row has no bottom rule**, and while a run is live its words move: a
+  background-position sweep plus three travelling dots, so a still line is never mistaken for
+  a stalled UI. Both stop when the run finishes, only compositor-cheap properties animate, and
+  a reduced-motion user gets still, fully-inked text.
+
 ### Added — UI transformation (`prds/02-ui-transformation-prd.md`)
 
 The application now has three surfaces — a landing page, a project workspace and a

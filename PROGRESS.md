@@ -448,3 +448,29 @@ The only part still not exercised end to end is the Explorer's editor inside a b
 `WorkspaceExplorer` is gated on the guest Linux environment ("No project open"), which does not
 run in this sandbox. Its behaviour is covered instead by mounting the real Explorer with the real
 CodeMirror in jsdom, including the two mutation-checked regressions above.
+
+### Fifth review round: the wiring transitions, and the changelog
+
+The App-wiring reviewer's report was a re-send of an earlier one, but two of its items were real
+and had not been done:
+
+- **The merge and reset transitions were untested.** The Settings tests use a stub `onChange`, so
+  the logic App actually runs — one field per click, never dropping its neighbours, and a reset
+  that produces a new object so the save effect fires — had no test at all. Rather than mount
+  `App` (which needs the guest VM), the two transitions moved into `editor-preferences.ts` as
+  `applyEditorPatch` and `resetEditorPreferencesValue`, and App calls them. Seven new tests cover
+  a single-field patch leaving the rest intact, several patches in a row, no mutation of the
+  input, an unknown key being dropped rather than merged, an explicit `undefined` not counting as
+  a reset, the reset's identity change, and the full patch → save → load → reset → load round trip
+  that the App effect performs.
+- **The changelog was stale.** Its section list predates the Editor section. The line the reviewer
+  named is inside the released `[0.2.0]` entry, so rewriting it would be editing history; the
+  entry went into `[Unreleased]` instead, which is where this work belongs.
+
+Also confirmed by that reviewer, and worth recording because it was a real risk: App does **not**
+clobber stored preferences on mount (the state is seeded by a lazy initialiser that reads storage
+before first paint, so the effect writes back the value it just read — the same pattern as the app
+`preferences` state), and no enumeration of `SettingsSection` was left non-exhaustive.
+
+Verification: `editor-preferences` 63, `settings-page` 26, `chrome-polish` 6, `chat-panel` 12,
+`explorer-editor-preferences` 21, `explorer-editor` 23 — **151 passing**.

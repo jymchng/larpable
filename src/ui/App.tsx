@@ -24,7 +24,9 @@ import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
 import {
   DEFAULT_EDITOR_PREFERENCES,
+  applyEditorPatch,
   loadEditorPreferences,
+  resetEditorPreferencesValue,
   saveEditorPreferences,
   type EditorPreferences,
 } from "@/ui/editor-preferences";
@@ -351,11 +353,11 @@ export function App() {
   }, [editorPreferences]);
 
   const updateEditorPreferences = useCallback((patch: Partial<EditorPreferences>) => {
-    setEditorPreferences((current) => ({ ...current, ...patch }));
+    setEditorPreferences((current) => applyEditorPatch(current, patch));
   }, []);
 
   const resetEditorPreferences = useCallback(() => {
-    setEditorPreferences({ ...DEFAULT_EDITOR_PREFERENCES });
+    setEditorPreferences(resetEditorPreferencesValue());
   }, []);
 
   // Presets (§6.3): one action that writes the four layout preferences a preset names.
