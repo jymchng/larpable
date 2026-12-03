@@ -419,3 +419,32 @@ Verification: `explorer-editor-preferences` 21 (including both mutation-checked 
 **Both bugs were shipped in an earlier commit of this branch and both had passing tests.** The
 lessons recorded: a test that greps generated CSS text cannot tell a working rule from an inert
 one, and a render-time DOM read is not a subscription.
+
+### Closing verification: all four requirements measured in a real browser
+
+The animation reviewer never reported, so rather than leave that area on component tests alone I
+measured all four parts against the running dev server in Chromium. Every number below is read
+out of the live page, not inferred:
+
+1. **Landing header rule** — `border-bottom-width` is **0px** on landing and **1px** on projects,
+   connectors and settings, and header height is **48px on every surface**, at both 1440×960 and
+   390×844. So the rule is removed on Home only and nothing shifts: the header is `border-box`, so
+   the 1px becomes content, not layout. The header has no background, shadow or backdrop blur, so
+   on landing nothing else was silently doing that job — which is what makes the removal honest
+   rather than trading a line for an invisible gap.
+2. **Status row rule** — the row computes `border-bottom-width: 0px` and keeps `padding: 2px 0`,
+   height 21px; the *same* row with `border-b` added back computes 1px, which confirms the
+   reading is real and not just an unstyled element.
+3. **Status animation** — sampled mid-flight in the live page: `background-position` moves
+   `135% → 131.9% → 106.6%` and the dot opacity pulses `0.25 → 0.95`, so both halves of the
+   animation are actually running on the words, not just declared.
+4. **Reduced motion** — with `prefers-reduced-motion: reduce` the same elements compute
+   `animation-name: none`, `opacity: 1`, `transform: none`, the gradient background is `none` and
+   the text fill returns to `currentColor` (the live muted-foreground `oklch(0.68 0.02 255)`)
+   instead of staying transparent. A reduced-motion user gets still, fully-inked words — the
+   failure mode where the words vanish or freeze dim is not present.
+
+The only part still not exercised end to end is the Explorer's editor inside a browser, because
+`WorkspaceExplorer` is gated on the guest Linux environment ("No project open"), which does not
+run in this sandbox. Its behaviour is covered instead by mounting the real Explorer with the real
+CodeMirror in jsdom, including the two mutation-checked regressions above.
