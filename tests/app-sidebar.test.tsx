@@ -320,6 +320,23 @@ describe("AppSidebar", () => {
     }
   });
 
+  it("keeps the rail's own box unscrollable, so a bubble cannot drag it", () => {
+    // The rail's footer (theme, help, collapse) sits *outside* the inner scroller, so its
+    // tooltip bubbles widen the nav itself: measured in Chromium at 1440, nav clientWidth 215
+    // against scrollWidth 294 expanded (47 / 212 collapsed). That is only harmless because the
+    // nav is `overflow: visible`, which cannot scroll at all — `nav.scrollLeft = 500` clamps to
+    // 0 and a horizontal wheel over the footer moves nothing. This pins the "no overflow on the
+    // nav" half of the contract: adding `overflow: auto|scroll` (or `clip` becoming a scroll
+    // container) here would let the same bug the Menu sheet had reappear on the desktop.
+    for (const collapsed of [true, false]) {
+      const html = renderToStaticMarkup(<AppSidebar {...sidebarProps({ collapsed })} />);
+      const nav = html.match(/<(?:nav|div)[^>]*data-testid="app-sidebar"[^>]*>/)?.[0] ?? "";
+      expect(nav).not.toBe("");
+      // No overflow declaration of its own, so it stays `visible` and cannot be scrolled.
+      expect(nav).not.toMatch(/overflow-(?:x|y)?-?(?:auto|scroll|hidden)/);
+    }
+  });
+
   it("offers help only when it has a real URL", () => {
     const without = renderToStaticMarkup(<AppSidebar {...sidebarProps()} />);
     expect(without).toMatch(/data-testid="sidebar-help"[^>]*disabled=""/);

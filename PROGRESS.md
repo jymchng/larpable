@@ -659,3 +659,25 @@ nothing. Test mutation-checked.
 **Final sweep:** 20 cases (4 surfaces x 5 widths from 360 to 1440, menu sheet opened where it
 exists) each driven with horizontal wheel gestures at four points — **0 scrolling**, window and
 document included. 111 tests pass across the six related suites.
+
+### Correcting the audit's "latent item"
+
+The audit's point 3 was that the desktop rail "only fails to scroll because
+`app-sidebar.tsx:238` clips x", and that removing that clip would reproduce the Menu bug. Measured,
+that is not what the code does:
+
+- The rail's `nav[data-testid=app-sidebar]` is `overflow: visible`, so it **cannot scroll at all** —
+  `nav.scrollLeft = 500` clamps to 0, and a real horizontal wheel over the footer moves nothing
+  (checked expanded and collapsed). An `overflow: visible` box is not a scroll container, so no
+  declaration on line 238 could be "guarding" it.
+- The footer's tooltips are **not inside** the inner scroller (`inner.contains(helpTip) === false`),
+  so line 238's `overflow-x: hidden` never covered them either.
+
+The nav *does* overflow (215/294 expanded, 47/212 collapsed) — that part of the audit is right — but
+the reason it is harmless is its own `overflow: visible`, not a neighbouring clip. The real risk is
+therefore the opposite of the one described: adding `overflow-y-auto` to the nav would turn its
+footer bubbles into exactly the Menu bug.
+
+That is now pinned: "keeps the rail's own box unscrollable, so a bubble cannot drag it" asserts the
+nav carries no overflow declaration of its own. Mutation-checked by adding `overflow-y-auto` to the
+nav, which fails it. 19 tests pass in `tests/app-sidebar.test.tsx`.
