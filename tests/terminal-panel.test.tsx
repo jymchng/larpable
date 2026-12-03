@@ -113,9 +113,11 @@ function fakeSession(): {
  */
 async function mountPanel(
   storedSize?: number,
+  session?: () => unknown,
+  onOpenCwd?: (cwd: string) => void,
 ): Promise<{ openShell: ReturnType<typeof vi.fn> }> {
   created.length = 0;
-  const openShell = vi.fn(async () => fakeSession() as never);
+  const openShell = vi.fn(async () => (session?.() ?? fakeSession()) as never);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -127,7 +129,9 @@ async function mountPanel(
     // the mount.
     window.localStorage.clear();
     if (storedSize !== undefined) setTerminalFontSize(storedSize);
-    root!.render(<TerminalPanel ready cwd="/workspace" openShell={openShell} />);
+    root!.render(
+      <TerminalPanel ready cwd="/workspace" openShell={openShell} onOpenCwd={onOpenCwd} />,
+    );
   });
   // The shell's effect awaits two dynamic imports, then the pty. A fixed sleep is a guess: on a
   // cold module graph the first mount in a file had not opened its shell by the time a 250 ms
@@ -322,5 +326,98 @@ describe("TerminalPanel: renaming a tab", () => {
     press("Enter");
     expect(tab("shell-1")?.textContent).toBe("Shell 1");
     expect(tab("shell-2")?.textContent).toBe("second");
+  });
+});
+
+describe("working directory (PRD 08 §5.3)", () => {
+  /** A session whose output the test can push into, chunk by chunk. */
+  function streamedSession(): {
+    session: Record<string, unknown>;
+    push: (text: string) => Promise<void>;
+  } {
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const output = new ReadableStream<Uint8Array>({
+      start(inner) {
+        controller = inner;
+      },
+    });
+    const encoder = new TextEncoder();
+    const push = async (text: string) => {
+      await act(async () => {
+        controller?.enqueue(encoder.encode(text));
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+    };
+    return {
+      session: { ...fakeSession(), output },
+      push,
+    };
+  }
+
+  const shownCwd = () => container!.querySelector('[data-testid="terminal-cwd"]')?.textContent;
+
+  it("shows the directory the session opened in before the shell reports one", async () => {
+    // A fact, not a guess: `/workspace` is where `openShell` was told to start.
+    await mountPanel();
+    expect(shownCwd()).toBe("/workspace");
+  });
+
+  it("switches to the directory the shell reports, and follows a later cd", async () => {
+    const { session, push } = streamedSession();
+    await mountPanel(undefined, () => session);
+    await push("\u001b]7;file://localhost/workspace/src\u0007$ ");
+    expect(shownCwd()).toBe("/workspace/src");
+    // A second report moves the display: the shell said it, so the pane shows it.
+    await push("\u001b]7;file://localhost/workspace/tests\u0007$ ");
+    expect(shownCwd()).toBe("/workspace/tests");
+  });
+
+  it("reads a report split across two reads rather than waiting for the next cd", async () => {
+    // The failure this prevents: the escape arrives in two chunks, the pane ignores the first
+    // half, and the directory appears to lag one `cd` behind for ever.
+    const { session, push } = streamedSession();
+    await mountPanel(undefined, () => session);
+    await push("output\r\n\u001b]7;file://localhost/work");
+    expect(shownCwd()).toBe("/workspace");
+    await push("space/lib\u0007$ ");
+    expect(shownCwd()).toBe("/workspace/lib");
+  });
+
+  it("does not move when the output never reports a directory", async () => {
+    // §5.3: no fake directory. Untracked output leaves the opening directory in place.
+    const { session, push } = streamedSession();
+    await mountPanel(undefined, () => session);
+    await push("$ cd /etc && pwd\r\n/etc\r\n$ ");
+    expect(shownCwd()).toBe("/workspace");
+  });
+});
+
+describe("open the directory in the Explorer (PRD 08 §5.3)", () => {
+  it("hands over the directory the shell reported, not the one it opened in", async () => {
+    // The pair §5.3 asks for: display the current directory *and* open it. A button that sent the
+    // Explorer to the starting directory would satisfy neither.
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const output = new ReadableStream<Uint8Array>({
+      start(inner) {
+        controller = inner;
+      },
+    });
+    const opened: string[] = [];
+    await mountPanel(undefined, () => ({ ...fakeSession(), output }), (cwd) => opened.push(cwd));
+    await act(async () => {
+      controller?.enqueue(new TextEncoder().encode("\u001b]7;file://localhost/workspace/src\u0007$ "));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    act(() => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-cwd"]')!.click();
+    });
+    expect(opened).toEqual(["/workspace/src"]);
+  });
+
+  it("is plain text, not a button, when the caller offers nowhere to open", async () => {
+    // The panel is also rendered alone (acceptance pages, tests); a button that does nothing is
+    // worse than a label.
+    await mountPanel();
+    expect(container!.querySelector('[data-testid="terminal-cwd"]')!.tagName).toBe("SPAN");
   });
 });

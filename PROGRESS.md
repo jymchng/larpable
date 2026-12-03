@@ -1,5 +1,28 @@
 # Progress
 
+## Done: PRD 08 §5.3 — the terminal's working directory (2026-12-03)
+
+The audit's "cwd is a constant (`App.tsx:837`)" was a display bug with a trap in the obvious fix: §5.3 says the
+app "must not maintain a fake working directory disconnected from the actual shell", and parsing `cd` out of what
+the user types is precisely that fake. So the shell reports its own directory.
+
+- `src/env/shell.ts`: `OSC7_PROMPT_COMMAND` sets `PROMPT_COMMAND` to print `ESC ]7;file://<host><PWD> BEL` before
+  each prompt, on **every** attempt — bash, the `/bin/sh` fallback, and an explicitly named program (that last one
+  was a real gap the new test caught: a user who configured a shell lost the feature entirely).
+- `src/ports/terminal-cwd.ts`: pure, total parser. `file://` and bare paths, BEL and ST, percent-decode that
+  keeps the raw text on a lone `%`, and a carry for an escape split across reads.
+- `src/ui/terminal-panel.tsx`: scans on the way to xterm, keeps the last report per tab in the existing
+  `statuses` map, shows `activeStatus.cwd ?? cwd`, and makes the directory a button when `onOpenCwd` is given.
+  `App.tsx` wires that to the Explorer via the same `revealDirectory` intent the Processes panel uses.
+
+Verified: 15 tests in `tests/terminal-cwd.test.ts` (two run a **real bash** and parse its bytes), 6 new pane
+tests, 108 across the five affected suites. Mutation-checked: no carry, pane ignoring reports, and bash without
+`PROMPT_COMMAND` each fail a test; all restored green. Measured live: real Chromium + the real Unkernel guest —
+typing `cd /tmp` moved the header from `/workspace` to `/tmp` in under a second, no page errors.
+
+Next: 08 P2 is now down to search-in-output and tab restart; the process manager still lacks terminal-started
+processes (a pty has no exit status to record).
+
 ## Done: header transparency + one boot toast (2026-12-03)
 
 - **Header transparent everywhere.** Already true in the DOM — neither the shell header

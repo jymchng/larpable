@@ -883,6 +883,14 @@ export function App() {
           unavailableReason={environment.error}
           // PRD 07 §11.2: a printed `http://localhost:3000/` opens in this app's browser.
           onOpenLocalUrl={({ port, path }) => openPort(port, path)}
+          // PRD 08 §5.3 "open current directory in Explorer": the path handed over is the one the
+          // shell last reported, not what the pane was opened with, so the Explorer and the shell
+          // cannot disagree about where the user is.
+          onOpenCwd={(cwd) => {
+            updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+            setSurface("workspace");
+            workspaceIntents.dispatch({ type: "revealDirectory", path: cwd });
+          }}
         />
       }
       preview={

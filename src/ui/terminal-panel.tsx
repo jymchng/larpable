@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 
 import type { ShellOptions, TerminalSession } from "@/env/execution";
+import { scanTerminalCwd } from "@/ports/terminal-cwd";
 import { IconButton } from "@/ui/components/icon-button";
 import {
   NO_MODIFIERS,
@@ -100,6 +101,12 @@ export interface TerminalPanelProps {
    * point at the user's machine, not the guest.
    */
   onOpenLocalUrl?: (target: { url: string; port: number; path: string }) => void;
+  /**
+   * Opens a directory in the workspace Explorer (PRD 08 §5.3, "open current directory in
+   * Explorer"). Given the *tracked* directory — the shell's own report — so the button cannot
+   * send the user somewhere the shell is not.
+   */
+  onOpenCwd?: (cwd: string) => void;
 }
 
 const TRANSCRIPT_LIMIT = 12_000;
@@ -192,11 +199,12 @@ export function TerminalPanel({
   unavailableReason,
   onConnectionChange,
   onOpenLocalUrl,
+  onOpenCwd,
 }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<ShellTab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<
-    Record<string, { connection: Connection; error: string | null }>
+    Record<string, { connection: Connection; error: string | null; cwd: string | null }>
   >({});
   const [modifiers, setModifiers] = useState<ModifierState>(NO_MODIFIERS);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -278,7 +286,20 @@ export function TerminalPanel({
     setStatuses((current) => {
       const previous = current[id];
       if (previous?.connection === connection && previous.error === error) return current;
-      return { ...current, [id]: { connection, error } };
+      // The directory survives a status change: a shell that reconnects has not moved.
+      return { ...current, [id]: { connection, error, cwd: previous?.cwd ?? null } };
+    });
+  }, []);
+
+  /** A shell reported where it is (PRD 08 §5.3). Only the shell's own word updates this. */
+  const reportCwd = useCallback((id: string, cwd: string) => {
+    setStatuses((current) => {
+      const previous = current[id];
+      if (previous?.cwd === cwd) return current;
+      return {
+        ...current,
+        [id]: { connection: previous?.connection ?? "connecting", error: previous?.error ?? null, cwd },
+      };
     });
   }, []);
 
@@ -389,6 +410,11 @@ export function TerminalPanel({
   const attached = activeStatus?.connection === "connected";
   const activeConnection = active === null ? null : (activeStatus?.connection ?? "connecting");
   const activeError = activeStatus?.error ?? null;
+  /**
+   * The directory the header shows: the shell's own report once it has one, and the directory the
+   * session opened in before that. Never derived from what was typed — §5.3 forbids a fake.
+   */
+  const shownCwd = activeStatus?.cwd ?? cwd;
 
   // The size is applied to every live shell, not only the visible one: a hidden tab is a running
   // program, and leaving it at the old cell grid would make it re-fit — and re-wrap its output —
@@ -546,7 +572,21 @@ export function TerminalPanel({
 
       <div className="flex flex-wrap items-center gap-1 border-b border-slate-800 px-1.5 py-0.5">
         <SquareTerminal aria-hidden="true" className="size-3.5 text-slate-400" />
-        <span className="font-mono text-[11px] text-slate-200">{cwd}</span>
+        {onOpenCwd === undefined ? (
+          <span data-testid="terminal-cwd" title={shownCwd} className="max-w-[16rem] truncate font-mono text-[11px] text-slate-200">{shownCwd}</span>
+        ) : (
+          // The directory is also the way into the Explorer: §5.3 asks for exactly this pair,
+          // and making the text the button keeps the strip one row tall.
+          <button
+            data-testid="terminal-cwd"
+            type="button"
+            title={`Open ${shownCwd} in the Explorer`}
+            onClick={() => onOpenCwd(shownCwd)}
+            className="max-w-[16rem] truncate rounded px-0.5 font-mono text-[11px] text-slate-200 outline-none hover:bg-slate-800 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70"
+          >
+            {shownCwd}
+          </button>
+        )}
         {/* The connection dot used to sit here, pushed right by `ml-auto` (user request: "remove
             the green dot from the terminal panel and move its information into the debug
             popover"). Its fact is a `Terminal` row in the popover now, beside the other six —
@@ -720,6 +760,7 @@ export function TerminalPanel({
             fontSize={fontSize}
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
+            onCwd={reportCwd}
             register={register}
           />
         ))}
@@ -762,6 +803,8 @@ interface ShellTabProps {
   fontSize: number;
   onConsumeModifiers(next: ModifierState): void;
   onStatus(id: string, connection: Connection, error: string | null): void;
+  /** The shell reported its working directory (PRD 08 §5.3). */
+  onCwd(id: string, cwd: string): void;
   register(id: string, handle: TabHandle | null): void;
 }
 
@@ -785,6 +828,7 @@ function ShellTab({
   fontSize,
   onConsumeModifiers,
   onStatus,
+  onCwd,
   register,
 }: ShellTabProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -935,12 +979,21 @@ function ShellTab({
 
         const reader = session.output.getReader();
         const decoder = new TextDecoder();
+        /** An escape split across two reads, carried into the next one. */
+        let cwdCarry = "";
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           if (!value || value.byteLength === 0) continue;
           const text = decoder.decode(value, { stream: true });
           if (text.length === 0) continue;
+          // The shell reports its directory in an OSC 7 escape (see `ports/terminal-cwd.ts`).
+          // Scanned on the raw chunk, before the terminal consumes it, and with the previous
+          // chunk's unfinished escape carried in, because an escape can be split across reads.
+          const scan = scanTerminalCwd(cwdCarry + text);
+          cwdCarry = scan.carry ?? "";
+          const reported = scan.matches[scan.matches.length - 1];
+          if (reported !== undefined) onCwd(tab.id, reported.path);
           terminal.write(text);
           transcriptBuffer.push(text);
         }
@@ -983,7 +1036,7 @@ function ShellTab({
       handleRef.current = null;
       register(tab.id, null);
     };
-  }, [ready, openShell, cwd, tab.id, register, modifiersRef, openLocalUrlRef, onConsumeModifiers]);
+  }, [ready, openShell, cwd, tab.id, register, modifiersRef, openLocalUrlRef, onConsumeModifiers, onCwd]);
 
   return (
     <div

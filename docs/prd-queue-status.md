@@ -21,7 +21,7 @@ This file records what the *repository* shows, not what PROGRESS.md claims.
 | 07 P6 | IDE integration: composer browser context, source maps, downloads | NOT STARTED | no `browser` kind in `src/composer/mentions.ts`; no `content-disposition` handling (`public/preview-sw.js`, `src/gateway/*`); `src/preview/sandbox.ts` excludes `allow-downloads` | `@browser` context, error→source navigation, downloads/uploads through the gateway |
 | 07 P7 | Hardening: preview origin, multi-workspace, observability | PARTIAL | `docs/preview-origin-plan.md` = explicitly deferred by the user; app boots one `ExecutionEnvironment` (`src/ui/use-environment.ts`); gateway isolation only unit-tested (`tests/gateway/port-route.test.ts`) | Separate preview origin (deferred), real multi-workspace concurrency, gateway diagnostics (§17) |
 | 08 P1 | Execution contracts | DONE | `src/env/execution.ts` (`openShell`, `TerminalSession`, `ShellOptions`), `src/env/unkernel-environment.ts`, `src/env/shell.ts`, `tests/terminal-shell*.test.ts` | — |
-| 08 P2 | Terminal | PARTIAL (font size and tab rename now done) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | Still missing: search-in-output (no `@xterm/addon-search`), tab **restart**, live cwd tracking (`App.tsx` passes a constant `DEFAULT_WORKSPACE_PATH`), open-cwd-in-Explorer |
+| 08 P2 | Terminal | PARTIAL (font size, tab rename, **live cwd + open-cwd now done**) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | Still missing: search-in-output (no `@xterm/addon-search`), tab **restart** |
 | 08 §6 | Process Manager UI | PARTIAL (was NOT IMPLEMENTED — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | Terminal-started processes are still not tracked (the registry is the agent's), no `pid`, and no reconcile on a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
 | 08 P4 | Development servers | DONE (via 07) | `src/ports/http-probe.ts` readiness probe, `ports-panel.tsx` Open in Browser / New Tab / Copy / Stop | "Restart server" action absent |
 | 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
@@ -51,3 +51,29 @@ repo installs one.
 - **PRD 09 end-to-end**: needs a real `git` binary inside the guest; no git or worktree support exists anywhere in the repo yet, so the prerequisite itself is unverified.
 - **Multi-workspace isolation** (07 §8/§15, 09's "one shared Unkernel workspace"): the app boots exactly one `ExecutionEnvironment` (`src/ui/use-environment.ts`), so cross-workspace routing is unit-tested only.
 - **Separate preview origin** is user-deferred (`docs/preview-origin-plan.md`): not missing work, do not implement without the user asking.
+
+### PRD 08 §5.3 — working directory (done after the table above)
+
+The audit said "cwd constant (`App.tsx:837`)". That was true of the *display*, and §5.3 explains why the obvious
+fix is wrong: "The application must not maintain a fake working directory disconnected from the actual shell."
+Parsing the user's `cd` out of terminal input would be exactly that fake.
+
+What was built instead is the channel terminals actually use for this:
+
+- `src/env/shell.ts` exports `OSC7_PROMPT_COMMAND` and puts it in `PROMPT_COMMAND` for **every** shell attempt —
+  bash, the `/bin/sh` fallback, and an explicitly named program. It prints `ESC ] 7 ; file://<host><PWD> BEL`
+  before each prompt, so the shell reports its own `$PWD`.
+- `src/ports/terminal-cwd.ts` parses those reports. Pure and total: `file://` and bare paths, BEL and ST
+  terminators, percent-decoding that keeps the raw text when a path has a lone `%`, and a **carry** for an escape
+  split across two reads (without it the directory lags one `cd` behind for ever).
+- `src/ui/terminal-panel.tsx` scans each chunk on the way to xterm, keeps the last report per tab in the existing
+  `statuses` map, and shows `activeStatus.cwd ?? cwd`. Before the first report it shows the directory the session
+  *opened* in — a fact, not a guess. The directory is a button when the caller passes `onOpenCwd`, which `App.tsx`
+  wires to the Explorer through the same `revealDirectory` intent the Processes panel uses.
+
+Verified: 15 parser/shell tests in `tests/terminal-cwd.test.ts`, 6 pane tests in `tests/terminal-panel.test.tsx`
+(108 across the five affected suites). Two of them run a **real bash** and parse its bytes, so the two halves cannot
+agree with each other while both are wrong about the format. Mutation-checked: disabling the carry, ignoring reports
+in the pane, and dropping `PROMPT_COMMAND` from the bash attempt each fail a test. And measured in a real browser
+against the real guest: typing `cd /tmp` moved the header from `/workspace` to `/tmp` in under a second, no page
+errors.

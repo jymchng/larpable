@@ -233,6 +233,20 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the terminal follows the shell's working directory (PRD 08 §5.3)
+
+- **Live directory, from the shell itself.** The pane used to show the directory it *opened* in and nothing
+  more. It now shows where the shell actually is, reported by the shell through the standard OSC 7 escape
+  (`ESC ] 7 ; file://host/path BEL`): `src/env/shell.ts` sets `PROMPT_COMMAND` on every shell it starts, and
+  `src/ports/terminal-cwd.ts` parses the reports. §5.3 forbids the shortcut — "must not maintain a fake working
+  directory disconnected from the actual shell" — so nothing parses the user's `cd`; before the first report the
+  pane shows the starting directory, which is a fact, and keeps it if a shell never reports at all.
+- **Open the current directory in the Explorer.** The directory in the header is a button, wired to the same
+  `revealDirectory` intent the Processes panel uses, so it opens where the shell is rather than where the pane
+  started.
+- Reports are percent-decoded without throwing (a directory named `100%` still shows), and an escape split
+  across two reads is carried into the next one — otherwise the display lags one `cd` behind for ever.
+
 ### Added — the terminal's text size, and renameable tabs (PRD 08 §5.1–5.2)
 
 - **Text size**: five sizes (11, 12, 12.5, 14, 16 px), chosen in **Settings → Editor** or stepped
