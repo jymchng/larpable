@@ -28,13 +28,17 @@ export interface ComposerAttachment {
   path?: string;
   mimeType?: string;
   size?: number;
-  /** How it got here, for the context inspector. */
-  source?: "explorer" | "picker" | "drop" | "mention" | "local";
+  /**
+   * How it got here, for the context inspector. `upload` is a device file the Composer saved
+   * into the workspace's `uploads/` directory (`src/composer/uploads.ts`).
+   */
+  source?: "explorer" | "picker" | "drop" | "mention" | "local" | "upload";
 }
 
 /**
- * Bytes of local (OS) files live in memory only, keyed by attachment id, and are never written
- * into the project unless the user imports them explicitly.
+ * Bytes of local (OS) files live in memory only, keyed by attachment id. They are the fallback
+ * for when a device file could not be saved into the workspace's `uploads/` directory (no
+ * machine, or the write failed); the user can still import them later.
  */
 export type LocalFileStore = ReadonlyMap<string, Uint8Array>;
 

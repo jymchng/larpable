@@ -209,7 +209,13 @@ describe("the queue", () => {
     typeInto(byTestId<HTMLTextAreaElement>("composer-queue-edit"), "second, edited");
     click(byTestId("composer-queue-save"));
     expect(onEdit).toHaveBeenCalledWith("b", { text: "second, edited", attachments: [], mode: "plan" });
-    click(byTestId("composer-queue-clear"));
+    const clear = byTestId("composer-queue-clear");
+    expect(clear.textContent).toBe("");
+    expect(clear.getAttribute("aria-label")).toBe("Clear queue");
+    expect(clear.title).toContain("Clear queue");
+    expect(clear.querySelector("svg")).not.toBeNull();
+    expect(byTestId("composer-queue").textContent).not.toContain("Sent one at a time");
+    click(clear);
     expect(onClear).toHaveBeenCalledOnce();
   });
 
@@ -252,7 +258,10 @@ describe("attachments", () => {
     click(chips[1]!.querySelector('[data-testid="composer-attachment-open"]')!);
     expect(seen).toContainEqual({ type: "openFile", path: "src/App.tsx" });
     expect(seen).toContainEqual({ type: "revealDirectory", path: "src/components" });
-    expect(byTestId("composer-context-summary").textContent).toBe("Context · 1 file · 1 folder");
+    // The chips show what is attached; the inspector's control is an icon with the counts in its name.
+    expect(byTestId("composer-context-summary").textContent).toBe("");
+    expect(byTestId("composer-context-summary").getAttribute("aria-label")).toBe("Inspect the attached context (1 file · 1 folder)");
+    expect(byTestId("composer").textContent).not.toContain("Context ·");
     click(chips[0]!.querySelector('[data-testid="composer-attachment-remove"]')!);
     expect(latest.attachments.map((item) => item.path)).toEqual(["src/components"]);
     act(() => intents.dispatch({ type: "focusComposer" }));
@@ -425,7 +434,7 @@ describe("@ mentions", () => {
     await settle();
     press(input(), "Enter");
     expect(latest.text).toBe("@src/components/ ");
-    expect(byTestId("composer-context-summary").textContent).toBe("Context · 1 folder");
+    expect(byTestId("composer-context-summary").getAttribute("aria-label")).toBe("Inspect the attached context (1 folder)");
   });
 
   it("shows an unavailable state without a workspace and never treats emails as mentions", async () => {
@@ -543,11 +552,17 @@ describe("history and modes", () => {
 
   it("selects a mode with its description", () => {
     mount(<Harness />);
+    // Icon only: the mode is in the accessible name and tooltip, never painted as a word.
+    expect(byTestId("composer-mode").textContent).toBe("");
+    expect(byTestId("composer-mode").getAttribute("aria-label")).toBe("Mode: Agent");
+    expect(byTestId("composer-mode").title).toContain("Mode: Agent");
     click(byTestId("composer-mode"));
     expect(byTestId("composer-mode-option-ask").textContent).toContain("Cannot change files");
     click(byTestId("composer-mode-option-ask"));
     expect(latest.mode).toBe("ask");
     expect(byTestId("composer-mode").getAttribute("aria-label")).toBe("Mode: Ask");
+    expect(byTestId("composer-mode").title).toContain("Mode: Ask");
+    expect(byTestId("composer-mode").textContent).toBe("");
   });
 
   it("hides parts a text-only host cannot carry", () => {
@@ -576,7 +591,7 @@ describe("the context inspector", () => {
         }}
       />,
     );
-    expect(byTestId("composer-context-summary").textContent).toBe("Context · 3 files · 1 folder");
+    expect(byTestId("composer-context-summary").getAttribute("aria-label")).toBe("Inspect the attached context (3 files · 1 folder)");
     click(byTestId("composer-context-summary"));
     await settle(30);
     const statuses = () => Object.fromEntries(all("composer-context-item").map((item) => [item.dataset.path, item.dataset.status]));
@@ -590,19 +605,22 @@ describe("the context inspector", () => {
     await settle(30);
   });
 
-  it("imports a local file into the workspace on request", async () => {
+  it("imports a local file (attached while the machine was down) into uploads/ on request", async () => {
     const service = createMemoryWorkspace({});
+    service.setAvailable(false);
     mount(<Harness service={service} />);
     const file = new File(["# notes"], "notes.md", { type: "text/markdown" });
     act(() => void byTestId("composer-dropzone").dispatchEvent(dragEvent("drop", { types: ["Files"], files: [file] })));
     await settle(20);
+    expect(latest.attachments[0]).toMatchObject({ kind: "local-file", name: "notes.md" });
+    service.setAvailable(true);
     click(byTestId("composer-context-summary"));
     await settle(20);
     expect(all("composer-context-item")[0]!.dataset.status).toBe("included");
     click(byTestId("composer-context-import"));
     await settle(20);
-    expect(service.files.has("notes.md")).toBe(true);
-    expect(latest.attachments[0]).toMatchObject({ kind: "workspace-file", path: "notes.md" });
+    expect(service.files.has("uploads/notes.md")).toBe(true);
+    expect(latest.attachments[0]).toMatchObject({ kind: "workspace-file", path: "uploads/notes.md", source: "upload" });
   });
 
   it("shows the draft notice and lets the user dismiss it", () => {
