@@ -263,4 +263,23 @@ describe("the custom size through the pane", () => {
       (one('[data-testid="preview-viewport-custom-width"]') as HTMLInputElement).value,
     ).toBe("1180");
   });
+
+  it("drops a half-typed draft when the surface is closed, back to the size that is applied", () => {
+    mount(pane());
+
+    click(one('[data-testid="preview-viewport-custom"]'));
+    type(one('[data-testid="preview-viewport-custom-width"]') as HTMLInputElement, "1180");
+    type(one('[data-testid="preview-viewport-custom-height"]') as HTMLInputElement, "740");
+    submit(one('[data-testid="preview-viewport-custom-form"]'));
+
+    // A draft that was never applied must not become the next draft: closing is the undo, and
+    // the fields must not reopen on a number the frame was never drawn at.
+    type(one('[data-testid="preview-viewport-custom-width"]') as HTMLInputElement, "9999");
+    click(one('[data-testid="preview-viewport-custom"]'));
+    click(one('[data-testid="preview-viewport-custom"]'));
+
+    expect(
+      (one('[data-testid="preview-viewport-custom-width"]') as HTMLInputElement).value,
+    ).toBe("1180");
+  });
 });

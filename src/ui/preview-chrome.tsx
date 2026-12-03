@@ -666,13 +666,19 @@ function CustomViewportButton({
   const [width, setWidth] = useState(String(custom.width));
   const [height, setHeight] = useState(String(custom.height));
 
-  // Opening, not every render: re-seeding the fields while the user is typing into them would
-  // undo each keystroke the moment the applied size changed.
-  useEffect(() => {
-    if (!open) return;
-    setWidth(String(custom.width));
-    setHeight(String(custom.height));
-  }, [open, custom.width, custom.height]);
+  // Seeded on the way in, and only then. An effect on `custom` would re-seed the fields the
+  // moment the applied size changed, which is every keystroke away from undoing itself; seeding
+  // on open keeps a half-typed draft alive until the surface is closed, and what the next open
+  // starts from is the size the user last *applied*, not the draft they abandoned.
+  const toggle = (): void => {
+    setOpen((value) => {
+      if (!value) {
+        setWidth(String(custom.width));
+        setHeight(String(custom.height));
+      }
+      return !value;
+    });
+  };
 
   const selected = viewport.name === "custom";
   const problem = customSizeProblem(width, height);
@@ -699,7 +705,7 @@ function CustomViewportButton({
           aria-expanded={open}
           aria-controls="preview-viewport-custom-popover"
           data-selected={selected ? "true" : "false"}
-          onClick={() => setOpen((value) => !value)}
+          onClick={toggle}
           className={cn(
             "rounded-none rounded-r-md border-l",
             selected ? "bg-primary/10 text-foreground" : "text-muted-foreground",
