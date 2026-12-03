@@ -47,6 +47,21 @@ PRD 08 is a large spec; this lands its §6, the part that was entirely absent fr
   pre-existing failure (`DEBUG_POPOVER_ID` imported but undefined) — confirmed by stashing, not
   caused by this change, and left alone.
 
+## Done: guest-level verification confirmed (2026-12-03)
+
+Two real-guest suites were run here, not inferred:
+
+- `LARPABLE_GUEST_TESTS=1 … tests/guest/environment.guest.test.ts` — **passed, 16.5 s**: the
+  Unkernel Debian guest boots, runs shell commands, round-trips files, reports exit codes, shuts
+  down.
+- `LARPABLE_GUEST_TESTS=1 … tests/guest/preview.guest.test.ts` — **passed, 205 s**: a build is
+  served over HTTP *through the kernel*, with the headers the preview decided.
+
+So guest-level work is verifiable in this environment; "it needs the VM" is not a reason to
+leave something untested. Corrected in `docs/prd-queue-status.md`, where an earlier note implied
+otherwise. PRD 09's blocker is narrower and real: it needs a `git` binary inside the guest, which
+nothing in the repo installs.
+
 PRD queue (in order): 05 connectors → 06 composer & explorer → 07 browser & port forwarding →
 08 terminal & process manager → 09 concurrent agents. All five are saved in `prds/`.
 
