@@ -15,6 +15,7 @@
  */
 
 import type { ChatEntry, ChatState, ChatToolEntry } from "@/ui/chat";
+import { describeBrowserActivity, summarizeBrowserActivity } from "@/ui/browser-activity";
 
 /** The timeline's categories. Each maps to one icon in the pane. */
 export type ActivityKind =
@@ -25,6 +26,7 @@ export type ActivityKind =
   | "build"
   | "netlify"
   | "preview"
+  | "browser"
   | "connector"
   | "other";
 
@@ -62,6 +64,14 @@ export interface AgentActivity {
   items: ActivityItem[];
   /** The currently-active line, or null — the pane's polite live region. */
   activePhrase: string | null;
+  /**
+   * The §18.2 browser block, when the run touched the page (empty string otherwise).
+   *
+   * Carried here rather than derived by each caller so the activity timeline is one view of the
+   * transcript: a caller that renders `items` and one that renders `browser` cannot disagree about
+   * what happened, because both come from the same single pass.
+   */
+  browser: string;
 }
 
 /** How many groups the timeline keeps. A long build has many; the newest matter. */
@@ -94,6 +104,15 @@ function kindOf(entry: ChatToolEntry): ActivityKind {
     case "preview_status":
     case "project_status":
       return "preview";
+    // PRD 07 §18.2: browser work is its own category, so a run that navigates, inspects and reads
+    // the console reads as one phase of browsing rather than as a pile of "other" calls.
+    case "browser_snapshot":
+    case "browser_click":
+    case "browser_type":
+    case "browser_navigate":
+    case "browser_console":
+    case "browser_network":
+      return "browser";
     default:
       return "other";
   }
@@ -117,6 +136,8 @@ function donePhrase(kind: ActivityKind, count: number, fallback: string): string
       return "Wrote netlify.toml";
     case "preview":
       return "Published the preview";
+    case "browser":
+      return count === 1 ? "Looked at the page" : `Looked at the page ${n} times`;
     case "connector":
     case "other":
       return count === 1 ? fallback : `${fallback} ×${n}`;
@@ -140,6 +161,8 @@ function activePhraseOf(kind: ActivityKind, fallback: string): string {
       return "Writing netlify.toml";
     case "preview":
       return "Publishing the preview";
+    case "browser":
+      return "Looking at the page";
     case "connector":
     case "other":
       return fallback;
@@ -241,6 +264,10 @@ export function deriveAgentActivity(state: ChatState, resolveTool?: ActivityTool
     headline,
     items: trimmed,
     activePhrase: state.running && active !== undefined ? active.phrase : null,
+    // §18.2's block, over the whole transcript rather than `trimmed`: the block compresses its own
+    // repeats, so it does not need the timeline's eight-group cap and truncating it would drop the
+    // navigation that explains everything after it.
+    browser: describeBrowserActivity(summarizeBrowserActivity(state.entries)),
   };
 }
 

@@ -101,3 +101,34 @@ describe("agent activity timeline", () => {
     expect(hasToolActivity([tool({ id: "t1", name: "read_file" })])).toBe(true);
   });
 });
+
+describe("the §18.2 browser block", () => {
+  it("is empty for a run that never touched the page", () => {
+    const activity = deriveAgentActivity(state([tool({ id: "t1", name: "read_file" })]));
+    expect(activity.browser).toBe("");
+  });
+
+  it("summarises browser work drawn from the same pass as the timeline", () => {
+    const activity = deriveAgentActivity(
+      state([
+        tool({ id: "t1", name: "browser_navigate", summary: "localhost:3000" }),
+        tool({ id: "t2", name: "browser_snapshot", summary: "" }),
+        tool({ id: "t3", name: "browser_console", summary: "", status: "failed" }),
+      ]),
+    );
+    // The timeline groups them too, so a consumer of either sees one story, not two.
+    expect(activity.items.some((item) => item.kind === "browser")).toBe(true);
+    expect(activity.browser).toContain("Navigated to localhost:3000");
+    expect(activity.browser).toContain("Read the console");
+    expect(activity.browser).toContain("1 failed");
+  });
+
+  it("survives the timeline's eight-group cap", () => {
+    // The block compresses its own repeats, so capping it at eight would drop the navigation that
+    // explains everything after it.
+    const entries = Array.from({ length: 12 }, (_, index) => tool({ id: `t${String(index)}`, name: "browser_snapshot", summary: "" }));
+    const activity = deriveAgentActivity(state(entries));
+    expect(activity.browser).toContain("Inspected the page");
+    expect(activity.browser).toContain("12 actions");
+  });
+});

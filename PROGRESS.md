@@ -1,5 +1,42 @@
 # Progress
 
+## Done: goals 1 and 2 were already met; §18.2 grouping shipped (2026-12-03)
+
+**Goals 1 and 2 needed verification, not implementation.** Both were already in `main` and both are
+pinned by tests, so the honest answer was to measure rather than rewrite:
+
+- **Transparent header.** `tests/chrome-polish.test.tsx` already has a `describe("the header's
+  background")` asserting no `bg-*` utility, no `backdrop-blur` and no inline style on the header of
+  every statically renderable surface, plus a source guard for Settings (whose panel portals). I
+  re-measured it live in Chromium (`scripts/probe-header-bg.mjs`): the shell header computes to
+  `rgba(0, 0, 0, 0)` with no background image and no backdrop filter, every visible header on the
+  landing surface is equally bare, and the landing header's bottom border is already `0px` per
+  `globals.css:633`. 20 tests pass.
+- **Boot toast.** `BOOTING_MESSAGE = "Preparing systems…"` (`src/ui/notifications.ts:55`) replaced the
+  stage narration in `c70f81a`; `machineNotification` ignores `bootStage` on purpose and the test
+  asserts the literal string, including for `boot: Booting debian: compiled`.
+
+Nothing was changed for either, because changing working, tested behaviour to look like work would be
+worse than reporting it. The evaluator's "no evidence" was a statement about the transcript, not about
+the repository.
+
+**§18.2 grouping did need building.** Browser tools fell through to `other` in the activity timeline.
+Added a `browser` kind, prefix matching so a future `browser_*` tool cannot vanish, and
+`src/ui/browser-activity.ts` producing the PRD's `Browser / <actions>` shape with compression,
+durations and failure marks, exposed as `AgentActivity.browser` so it comes from the same single pass
+as the timeline.
+
+**Two requirements deliberately not met, with tests pinning the refusal.** The PRD's example prints
+result counts ("Detected 2 console errors") and links activity to tabs. Neither fact exists at this
+layer — `ChatToolEntry.result` is prose and there is no tab id — so printing them would be invention,
+which §17.2 forbids. Both absences are asserted, because the tempting later "fix" is to parse numbers
+out of the prose.
+
+**Verified.** 35 tests across `browser-activity` and `agent-activity`; six mutations each caught
+(compressing a failure into a success, treating a missing duration as 0 ms, dropping the failure
+suffix, merging different actions, counting non-tool entries, and inventing a tab association). Typecheck
+clean via the pre-commit hook.
+
 ## Done: the search count's provenance, checked three ways (2026-12-03)
 
 Re-checked on request, against current `main`. "The count comes from the transcript, not the addon" is

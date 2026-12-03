@@ -4,6 +4,25 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — browser activity grouping in the timeline (PRD 07 §18.2)
+
+### Added
+- **`browser` is its own activity kind** (`src/ui/agent-activity.ts`). The six browser tools used to
+  fall through to `other`, so a run that navigated, inspected and read the console read as a pile of
+  unnamed calls. Now: "Looking at the page" while it runs, "Looked at the page ×4" when done.
+- **The §18.2 block** (`src/ui/browser-activity.ts`), exposed as `AgentActivity.browser`: a `Browser`
+  heading with indented actions, consecutive identical actions compressed (`Inspected the page ×2`),
+  per-action and total durations, and failures marked on the line that failed. Matching is by
+  `browser_` prefix, so a browser tool added later cannot silently vanish from the timeline.
+
+### Honest limits, stated rather than faked
+- §18.2's example shows *result* counts ("Found 3 form fields", "Detected 2 console errors"). A
+  `ChatToolEntry` carries `result` as prose for the model and no structured count, so the block names
+  the action and leaves the number to the tool that measured it. Two tests pin the absence — the
+  tempting "improvement" is to regex numbers out of prose.
+- §18.2 wants activity linked to browser tabs. A tool call carries no tab id (the port always acts on
+  the tab the app shows), so the block prints no tab. Pinned the same way.
+
 ## [Unreleased] — the search count's provenance, verified three ways
 
 No code change. Re-checked the claim behind §5.1's match counter — that it counts the tab's real
