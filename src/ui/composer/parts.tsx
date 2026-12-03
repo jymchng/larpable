@@ -245,20 +245,19 @@ export function QueueList({
           Queue · {String(pending.length)} waiting
         </p>
         {onClear !== undefined && pending.length > 0 ? (
-          <button
-            type="button"
-            data-testid="composer-queue-clear"
+          <IconButton
+            testId="composer-queue-clear"
+            label="Clear queue"
+            hint="Clear queue (remove every waiting message)"
+            // Grey at rest, red on hover like the app's other trash controls; 36 px of ink (44 px hit
+            // area) on any coarse pointer, a tablet above `lg` included.
+            className="hover:bg-destructive/10 hover:text-destructive pointer-coarse:size-9"
             onClick={onClear}
-            className={cn(
-              TOUCH_TARGET_BLOCK,
-              "text-muted-foreground hover:text-foreground rounded px-1 text-[11.5px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:text-xs",
-            )}
           >
-            Clear queue
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
         ) : null}
       </div>
-      <p className="text-muted-foreground text-[11px] max-lg:text-xs">Sent one at a time, in this order, after the current run finishes.</p>
       <ol className="mt-1 space-y-1">
         {queue.map((item, index) => {
           const editable = item.status === "queued";
@@ -385,17 +384,17 @@ export function ModeSelector({ mode, onChange }: { mode: ComposerMode; onChange:
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={id}
+        // Icon only (user request): the mode's name lives in the accessible name and tooltip.
         aria-label={`Mode: ${current.label}`}
-        title={current.description}
+        title={`Mode: ${current.label}. ${current.description}`}
         onClick={() => setOpen((value) => !value)}
         className={cn(
           TOUCH_TARGET_BLOCK,
-          "inline-flex h-8 items-center gap-1 rounded-full border px-2 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9",
+          "inline-flex h-8 items-center gap-0.5 rounded-full border px-1.5 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9",
           mode === "agent" ? "text-muted-foreground hover:bg-muted/60" : "border-primary/40 bg-primary/10 text-foreground",
         )}
       >
         <Icon aria-hidden="true" className="size-3.5" />
-        {current.label}
         <ChevronDown aria-hidden="true" className="size-3" />
       </button>
       <Popover

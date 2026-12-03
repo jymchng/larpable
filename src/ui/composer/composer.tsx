@@ -15,11 +15,25 @@
  * or reject, and the draft stays with a sentence saying why (§5.3 "never silently discard").
  */
 
-import { ArrowUp, CircleStop, Eraser, Info, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowUp, CircleStop, Eraser, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent,
+} from "react";
 
 import { createCommandRegistry, isAvailable, parseCommand, commandQuery, waitsForArguments, type RegisteredCommand } from "@/composer/commands";
 import { pushHistory, loadHistory, createHistoryCursor } from "@/composer/history";
+import { canSaveUploads, saveUpload } from "@/composer/uploads";
 import {
   createMentionSearch,
   insertMention,
@@ -244,6 +258,8 @@ export function Composer({
   const [dismissedMention, setDismissedMention] = useState<number | null>(null);
   const [dismissedCommand, setDismissedCommand] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Device files being saved into `uploads/`; sending waits so the message carries their paths. */
+  const [uploading, setUploading] = useState(0);
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -445,17 +461,44 @@ export function Composer({
         refused.push(`${file.name} (${messageOf(caught)})`);
       }
     }
-    if (accepted.length > 0) {
-      const next = new Map(localFilesRef.current);
-      for (const { attachment, bytes } of accepted) next.set(attachment.id, bytes);
-      setLocalFiles(next);
-      updateDraft((current) => addAttachments(current, accepted.map((item) => item.attachment)));
+    // With a machine, a device file is saved into the workspace's `uploads/` so the agent can
+    // open it with its tools; the message then carries that path. Without one (or when the write
+    // fails) it stays in memory as a local attachment, exactly as before.
+    const saved: ComposerAttachment[] = [];
+    const unsaved: string[] = [];
+    let kept = accepted;
+    if (accepted.length > 0 && canSaveUploads(service)) {
+      kept = [];
+      setUploading((count) => count + 1);
+      const taken = new Set<string>();
+      try {
+        for (const item of accepted) {
+          try {
+            const path = await saveUpload(service, item.attachment.name, item.bytes, { taken });
+            saved.push(workspaceAttachment(path, "file", "upload", item.bytes.byteLength));
+          } catch (caught) {
+            unsaved.push(`${item.attachment.name} (${messageOf(caught)})`);
+            kept.push(item);
+          }
+        }
+      } finally {
+        setUploading((count) => count - 1);
+      }
     }
-    setNote(
-      refused.length === 0
-        ? null
-        : `Not attached: ${refused.join(", ")}. Local files must be under ${String(LOCAL_FILE_MAX_BYTES / (1024 * 1024))} MB and readable.`,
-    );
+    if (kept.length > 0) {
+      const next = new Map(localFilesRef.current);
+      for (const { attachment, bytes } of kept) next.set(attachment.id, bytes);
+      setLocalFiles(next);
+    }
+    if (saved.length > 0) addWorkspace(saved);
+    if (kept.length > 0) updateDraft((current) => addAttachments(current, kept.map((item) => item.attachment)));
+    const notes = [
+      ...(refused.length === 0
+        ? []
+        : [`Not attached: ${refused.join(", ")}. Local files must be under ${String(LOCAL_FILE_MAX_BYTES / (1024 * 1024))} MB and readable.`]),
+      ...(unsaved.length === 0 ? [] : [`Not saved to uploads/: ${unsaved.join(", ")}. Attached from memory instead.`]),
+    ];
+    setNote(notes.length === 0 ? null : notes.join(" "));
   };
 
   const remove = (attachment: ComposerAttachment): void => {
@@ -474,11 +517,10 @@ export function Composer({
       : async (attachment: ComposerAttachment): Promise<void> => {
           const bytes = localFilesRef.current.get(attachment.id);
           if (bytes === undefined) throw new Error("The file is no longer in memory. Attach it again.");
-          const written = await service.upload("", [{ path: attachment.name, bytes }]);
-          const path = written[0] ?? attachment.name;
+          const path = await saveUpload(service, attachment.name, bytes);
           updateDraft((current) => ({
             ...current,
-            attachments: current.attachments.map((item) => (item.id === attachment.id ? workspaceAttachment(path, "file", "local", bytes.byteLength) : item)),
+            attachments: current.attachments.map((item) => (item.id === attachment.id ? workspaceAttachment(path, "file", "upload", bytes.byteLength) : item)),
           }));
           setLocalFiles(new Map([...localFilesRef.current].filter(([id]) => id !== attachment.id)));
         };
@@ -660,12 +702,58 @@ export function Composer({
     void addLocal(files);
   };
 
+  /** Files pasted into the box (a screenshot, a copied file) attach like a drop. */
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
+    if (!withAttachments) return;
+    const data = event.clipboardData;
+    const files = Array.from(data?.files ?? []);
+    // Rich text copied from an editor can carry an image rendition too: text wins.
+    if (files.length === 0 || (data?.getData("text/plain") ?? "").length > 0) return;
+    event.preventDefault();
+    void addLocal(files);
+  };
+
+  /*
+   * Send / Queue on a phone: a tap used to move focus to the button first, so the textarea
+   * blurred, the soft keyboard closed, the layout jumped, and the button slid out from under the
+   * finger before `click` fired: the first tap only closed the keyboard. Now the press never
+   * takes focus (pointer/mouse down is prevented while the box has focus), and a touch submits on
+   * `touchend` itself (cancelled, so no emulated mouse events or click follow) before any
+   * viewport resize can move the target. Focus stays in the field, so the keyboard stays up for
+   * the next message, as in chat apps.
+   */
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const keepFocus = (event: ReactPointerEvent<HTMLButtonElement> | ReactMouseEvent<HTMLButtonElement>): void => {
+    if (textarea.current !== null && document.activeElement === textarea.current) event.preventDefault();
+  };
+  const sendPress = {
+    onPointerDown: keepFocus,
+    onMouseDown: keepFocus,
+    onTouchStart: (event: ReactTouchEvent<HTMLButtonElement>): void => {
+      const touch = event.touches[0];
+      touchStart.current = event.touches.length === 1 && touch !== undefined ? { x: touch.clientX, y: touch.clientY } : null;
+    },
+    onTouchCancel: (): void => {
+      touchStart.current = null;
+    },
+    onTouchEnd: (event: ReactTouchEvent<HTMLButtonElement>): void => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      const touch = event.changedTouches[0];
+      if (start === null || touch === undefined || event.currentTarget.disabled) return;
+      // A drag that started on the button (a scroll) is not a tap.
+      if (Math.abs(touch.clientX - start.x) > 12 || Math.abs(touch.clientY - start.y) > 12) return;
+      event.preventDefault();
+      submitDraft();
+    },
+  };
+
   /* ----------------------------------------------------------- render */
   const counts = contextCounts(draft);
   const summary = describeCounts(counts);
   const hasDraft = draft.text.length > 0 || draft.attachments.length > 0;
   const queueing = running && canQueue;
-  const canSend = !disabled && !busy && draft.text.trim().length > 0 && (!running || canQueue);
+  const canSend = !disabled && !busy && uploading === 0 && draft.text.trim().length > 0 && (!running || canQueue);
   const label_ = sendLabel ?? (hero ? "Create" : "Send the prompt");
   const sendName = queueing ? "Queue follow-up" : running || busy ? (hero || sendLabel !== undefined ? "Working…" : "Sending…") : label_;
   const sendTitle = disabled && disabledReason !== null ? disabledReason : queueing ? `Queue this to send after the current run (${shortcut})` : `${label_} (${shortcut})`;
@@ -793,6 +881,7 @@ export function Composer({
             }}
             onBlur={() => setCaret(null)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
             autoFocus={autoFocus}
             rows={hero ? 3 : 1}
             aria-autocomplete={withMentions || withCommands ? "list" : undefined}
@@ -857,20 +946,18 @@ export function Composer({
               {withModes ? <ModeSelector mode={draft.mode} onChange={(mode) => updateDraft((current) => ({ ...current, mode }))} /> : null}
               {summary.length > 0 ? (
                 <div ref={inspectorAnchor} className="relative shrink-0">
-                  <button
-                    type="button"
-                    data-testid="composer-context-summary"
+                  {/* The chips already show what is attached (user request: no "Context · 1 file"
+                      text). This icon keeps the inspector (per-item status, limits, import)
+                      reachable, with the counts in its accessible name and tooltip. */}
+                  <IconButton
+                    testId="composer-context-summary"
+                    label={`Inspect the attached context (${summary})`}
                     aria-haspopup="dialog"
                     aria-expanded={inspectorOpen}
-                    title="Inspect the attached context"
                     onClick={() => setInspectorOpen((open) => !open)}
-                    className={cn(
-                      TOUCH_TARGET_BLOCK,
-                      "text-muted-foreground hover:bg-muted/60 hover:text-foreground inline-flex h-8 items-center gap-1 rounded-full px-2 text-[12px] font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-lg:h-9",
-                    )}
                   >
-                    Context · {summary}
-                  </button>
+                    <Layers aria-hidden="true" />
+                  </IconButton>
                   <ContextInspector
                     open={inspectorOpen}
                     onClose={() => setInspectorOpen(false)}
@@ -883,6 +970,11 @@ export function Composer({
                     {...(importLocal === undefined ? {} : { onImport: importLocal })}
                   />
                 </div>
+              ) : null}
+              {uploading > 0 ? (
+                <span data-testid="composer-uploading" role="status" className="text-muted-foreground inline-flex shrink-0 items-center gap-1 text-[11.5px]">
+                  <LoadingLine>Saving to uploads/…</LoadingLine>
+                </span>
               ) : null}
               {shownHint !== null ? <span className="text-muted-foreground hidden truncate text-[11px] sm:block">{shownHint}</span> : null}
             </div>
@@ -901,6 +993,7 @@ export function Composer({
                 <button
                   type="submit"
                   data-testid={ids.send}
+                  {...sendPress}
                   disabled={!canSend}
                   aria-label={sendName}
                   title={sendTitle}
@@ -916,7 +1009,7 @@ export function Composer({
                   {queueing ? "Queue" : running || busy ? "Working…" : label_}
                 </button>
               ) : (
-                <Button type="submit" size="icon" data-testid={ids.send} aria-label={sendName} title={sendTitle} disabled={!canSend} className="size-9 lg:size-8">
+                <Button type="submit" size="icon" data-testid={ids.send} {...sendPress} aria-label={sendName} title={sendTitle} disabled={!canSend} className="size-9 lg:size-8">
                   {queueing ? (
                     <ListPlus aria-hidden="true" className="size-4" />
                   ) : running || busy ? (

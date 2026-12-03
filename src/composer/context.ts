@@ -8,8 +8,10 @@
  *   sent as a reference the agent can open with its own filesystem tools — and the reason is
  *   stated, both in the envelope and in `items[].detail`. Nothing is truncated silently.
  * - Directories become a bounded manifest that skips ignored and generated directories.
- * - Local (OS) files exist only in memory: text is included (bounded); binary files are not
- *   sent, and the user is told to import them into the workspace.
+ * - Device uploads are normally saved into `uploads/` first (`src/composer/uploads.ts`) and are
+ *   then ordinary workspace files (`source="upload"`): the agent gets their path either way.
+ * - Local (OS) files that could not be saved exist only in memory: text is included (bounded);
+ *   binary files are not sent, and the user is told to import them into the workspace.
  */
 
 import {
@@ -116,7 +118,7 @@ function tagFor(item: ResolvedContextItem, body: string, extra: Record<string, s
   const attrs: Record<string, string> = {
     ...(local ? { name: attachment.name } : { path: attachment.path ?? attachment.name }),
     status: item.status,
-    ...(attachment.source === "mention" ? { source: "mention" } : {}),
+    ...(attachment.source === "mention" || attachment.source === "upload" ? { source: attachment.source } : {}),
     ...extra,
   };
   const rendered = Object.entries(attrs)
@@ -368,7 +370,7 @@ export async function resolveSubmission(
           ? {
               attachment: resolved,
               status: "binary",
-              detail: `${label} is not a text file. Only its path was sent; its contents were not.`,
+              detail: `${label} is not a text file. Only its path was sent; the agent can open it with its tools.`,
             }
           : code === "TOO_LARGE"
             ? {
