@@ -19,7 +19,17 @@ import type { ExecutionResult, ExecutionOptions, OutputChunk } from "@/env/execu
 /** How much of each stream is kept per process. The tail is what matters. */
 const CAPTURE_LIMIT = 64 * 1024;
 
-export type ProcessState = "running" | "exited" | "cancelled" | "failed";
+/**
+ * `disconnected` exists because "running" would be a lie (PRD 08 §10).
+ *
+ * When the guest runtime goes away, every process this app started goes with it — the registry has
+ * no handle to a shell in a runtime that no longer exists, and the adapter exposes no way to ask
+ * one. §10 is explicit that process persistence must not be promised across a runtime restart. So
+ * a running row becomes `disconnected`: not "exited" (we were never told how it ended, and it may
+ * have completed successfully), not "failed" (nothing here failed), and not "running" (nobody is
+ * running it any more).
+ */
+export type ProcessState = "running" | "exited" | "cancelled" | "failed" | "disconnected";
 
 /** PRD 08 §6.2: who started the command. */
 export type ProcessSource = "terminal" | "agent" | "application";
@@ -218,6 +228,38 @@ export class ProcessRegistry {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
+  }
+
+  /**
+   * Give up on processes that cannot still be running (PRD 08 §10: "on reconnection, reconcile
+   * displayed process state with the actual backend", and do not promise persistence across a
+   * runtime restart).
+   *
+   * Called when the guest runtime stops or errors. There is no backend to ask which processes
+   * survived — `ExecutionAdapter` exposes no such query, and a process is scoped to a runtime that
+   * is gone — so the honest move is to stop *claiming* they run. Anything already settled is left
+   * exactly as it was: this must not rewrite history that was actually observed.
+   *
+   * Returns how many records changed, so a caller can decide whether the panel needs to re-render.
+   */
+  reconcileDisconnected(reason: "stopped" | "lost" = "lost"): number {
+    let changed = 0;
+    for (const info of this.#entries.values()) {
+      if (info.state !== "running") continue;
+      info.state = "disconnected";
+      // A duration is computed from a clock that no longer applies, so it is left as it was
+      // observed; the error explains the state rather than inventing an exit.
+      info.error =
+        reason === "stopped"
+          ? "The runtime stopped while this was running, so its outcome is unknown."
+          : "The connection to the runtime was lost while this was running, so its outcome is unknown.";
+      changed += 1;
+    }
+    // The controllers are for processes the runtime was running; aborting them now would be a
+    // no-op at best and a lie at worst, so they are dropped rather than fired.
+    this.#controllers.clear();
+    this.#stops.clear();
+    return changed;
   }
 
   /** Kill a running command. Returns false when there was nothing to kill. */

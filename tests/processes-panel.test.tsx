@@ -97,6 +97,21 @@ describe("processStatusLabel", () => {
     expect(processStatusLabel("cancelled", null)).toBe("Stopped");
     expect(processStatusLabel("failed", null)).toBe("Failed");
   });
+
+  it("does not call a disconnected process running, stopped or exited", () => {
+    // §10: after the runtime goes away we were never told how it ended, so every one of those
+    // words would be a claim nobody can support.
+    const label = processStatusLabel("disconnected", null);
+    expect(label).toBe("Lost");
+    for (const wrong of ["Running", "Stopped", "Failed"]) expect(label).not.toBe(wrong);
+    expect(label.startsWith("Exited")).toBe(false);
+  });
+
+  it("gives every state a distinct word, so two rows cannot be confused", () => {
+    const states = ["running", "exited", "cancelled", "failed", "disconnected"] as const;
+    const labels = states.map((state) => processStatusLabel(state, 0));
+    expect(new Set(labels).size).toBe(states.length);
+  });
 });
 
 describe("processSourceLabel", () => {

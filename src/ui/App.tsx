@@ -75,6 +75,7 @@ import { useWorkspaceFiles } from "@/ui/use-workspace-files";
 import { createWorkspaceService, useReconciliation, WorkspaceServiceContext } from "@/workspace";
 import { createWorkspaceIntents, WorkspaceIntentsContext } from "@/workspace/intents";
 import { absoluteWorkspacePaths, pathsForShell } from "@/ui/terminal-insert";
+import { useRuntimeDownReason } from "@/ui/runtime-transition";
 import { useComposerDraft } from "@/composer/draft-store";
 import type { ComposerHostCapabilities, ComposerSubmission } from "@/composer/types";
 import type { ComposerBinding } from "@/ui/prompt-composer";
@@ -598,6 +599,13 @@ export function App() {
   // ---------------------------------------------------------------------------
   const machineReady = environment.snapshot.status === "ready";
   const environmentSummaryText = describeEnvironment(environment.snapshot);
+
+  // PRD 08 §10: reconcile displayed process state when the runtime goes away. The decision of
+  // *when* that is lives in `runtime-transition.ts`, so it can be tested without a browser.
+  const runtimeDownReason = useRuntimeDownReason(environment.snapshot.status);
+  useEffect(() => {
+    if (runtimeDownReason !== null) chat.processes.reconcileDisconnected(runtimeDownReason);
+  }, [runtimeDownReason, chat.processes]);
 
   // The landing's first-run notice (audit PRD §4.1): Linux readiness and provider
   // readiness are separate prerequisites with separate destinations, so the sentence is

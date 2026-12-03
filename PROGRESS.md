@@ -1,5 +1,42 @@
 # Progress
 
+## Done: 08 §10 — reconcile processes when the runtime goes away (2026-12-03)
+
+**The defect.** Start a long build, shut the guest down, and the process manager kept the row green
+with a working Stop button — for a shell in a runtime that no longer existed. §10 is explicit that
+persistence must not be promised across a runtime restart, and nothing was reconciling.
+
+**The honest limit, again.** §10 says "reconcile with the actual backend", but there is no backend
+query for it: `ExecutionAdapter` lists files and runs commands, and a process is scoped to a runtime
+that is gone. So reconciliation can only be honest about what it does *not* know. Running rows become
+`disconnected` ("Lost") — not "Exited", because nobody observed how it ended and it may well have
+succeeded; not "Failed", because nothing failed here. `exitCode` stays null, and rows that already
+settled are left untouched, since rewriting observed history would be a second, quieter lie.
+
+**Where the `when` lives.** My first version put the transition inline in `App.tsx`, which I could
+not verify: the component needs a guest VM to render, and I spent three live-attempts fighting
+toolbars (the process manager is behind the Tools menu on desktop, the mobile Tools stage on a phone,
+and the Diagnostics shutdown button behind a Settings section) before concluding the harness was the
+problem, not the code. Extracted instead to `src/ui/runtime-transition.ts` and tested through a real
+React root.
+
+**A bug that extraction found.** A mutation that stopped updating the "was ready" flag **survived**
+my first suite. That is the ordinary path — page loads `idle`, guest boots to `ready`, the build runs,
+the machine dies — so the outage would have been silent in exactly the case users hit. I added a test
+for that boot sequence and the mutation is now caught. The surviving mutation was the most valuable
+thing the exercise produced.
+
+**Verified.** 11 hook tests (incl. the boot path), 9 registry tests, 31 panel tests; 125 across the
+process/terminal/agent suites. Mutations caught: never fires, never clears, forgets the transition,
+treats every outage as a stop, leaves running rows alone, rewrites settled rows, invents an exit
+code, fires the stop callbacks, and — after the fix — never updates `wasReady`.
+
+**Mishap worth recording.** `rm -f scripts/probe*.mjs` to clean up my own throwaway harnesses deleted
+four tracked probe scripts belonging to another agent (`probe-curl.mjs`, `probe-curl-install.mjs`,
+`probe-guest-http.mjs`, `probe-userland.mjs`). Caught by `git status` before committing and restored
+with `git checkout -- scripts/`. Glob-deleting in a shared checkout is how you destroy someone else's
+work; delete by exact name.
+
 ## Security fix: the preview page could inject into the agent (2026-12-03)
 
 A stale scoping report re-delivered its "browser tools are not shipped" findings; they were

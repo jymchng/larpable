@@ -92,6 +92,9 @@ export function processStatusLabel(state: ProcessState, exitCode: number | null)
       return "Stopped";
     case "failed":
       return "Failed";
+    case "disconnected":
+      // Not "Exited": we were never told how it ended, and the process may have finished fine.
+      return "Lost";
   }
 }
 
@@ -145,6 +148,9 @@ export function stateClasses(state: ProcessState): string {
       return "text-amber-600 dark:text-amber-400";
     case "failed":
       return "text-destructive";
+    case "disconnected":
+      // Muted, not alarming: the process did not fail, we simply cannot say what became of it.
+      return "text-muted-foreground";
   }
 }
 

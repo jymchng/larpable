@@ -233,6 +233,18 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Fixed — a dead runtime kept reporting its processes as running (PRD 08 §10)
+
+- When the guest runtime went away, every process this app had started stayed marked "Running",
+  with a Stop button for a shell in a runtime that no longer existed. §10 asks to reconcile
+  displayed state on reconnection and forbids promising persistence across a restart; since the
+  adapter exposes no way to ask which processes survived, the honest reconciliation is to stop
+  claiming they run. Running rows become **Lost** — not "Exited" (nobody observed how it ended, and
+  it may well have succeeded), not "Failed" (nothing here failed). Observed history is left exactly
+  as it was, and nothing is fabricated: `exitCode` stays null.
+- The trigger is the *transition* out of `ready` (`src/ui/runtime-transition.ts`), not "is not
+  ready", so a page that is still booting does not relabel the previous session's finished work.
+
 ### Security — a preview page could put words in the agent's mouth (PRD 07 §9.1)
 
 - `browser_snapshot` returns the page's title and outline, and the preview is user-built HTML: that
