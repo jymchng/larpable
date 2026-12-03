@@ -24,6 +24,14 @@ export type ProcessState = "running" | "exited" | "cancelled" | "failed";
 export interface ProcessInfo {
   id: string;
   command: string;
+  /**
+   * The directory the command ran in, when the caller named one.
+   *
+   * `start` has always *accepted* a `cwd` and passed it to the runner; it just did not keep it,
+   * so nothing could offer "open the working directory in Explorer" (PRD 08 §8). `null` means the
+   * runner's own default, which this record does not know.
+   */
+  cwd: string | null;
   state: ProcessState;
   /** Exit status once finished, `null` while running or after a signal. */
   exitCode: number | null;
@@ -80,6 +88,7 @@ export class ProcessRegistry {
     const info: ProcessInfo = {
       id,
       command,
+      cwd: options.cwd ?? null,
       state: "running",
       exitCode: null,
       stdout: "",

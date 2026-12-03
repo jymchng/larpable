@@ -27,7 +27,7 @@
  *   `PROCESS_DETAILS_UNAVAILABLE`.
  */
 
-import { CircleStop, Info } from "lucide-react";
+import { CircleStop, Copy, FolderOpen, Info } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ProcessInfo, ProcessState } from "@/agent/tools/processes";
@@ -146,9 +146,24 @@ export interface ProcessesListProps {
   onStop?: (id: string) => Promise<unknown> | void;
   /** Why there is no list at all (no machine), instead of "no processes". */
   unavailableReason?: string | null;
+  /**
+   * Copy a process's command (§6.3 "copy command"). Without it the action is not offered.
+   */
+  onCopyCommand?: (command: string) => void;
+  /**
+   * Open the directory the command ran in (§6.3 "open working directory", §8). Offered only for
+   * a record whose `cwd` the backend actually knows — see `ProcessInfo.cwd`.
+   */
+  onOpenCwd?: (cwd: string) => void;
 }
 
-export function ProcessesList({ processes, onStop, unavailableReason }: ProcessesListProps): ReactNode {
+export function ProcessesList({
+  processes,
+  onStop,
+  unavailableReason,
+  onCopyCommand,
+  onOpenCwd,
+}: ProcessesListProps): ReactNode {
   const [inspecting, setInspecting] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [stopping, setStopping] = useState<string | null>(null);
@@ -252,6 +267,29 @@ export function ProcessesList({ processes, onStop, unavailableReason }: Processe
                 >
                   <Info />
                 </Button>
+                {onCopyCommand !== undefined ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Copy the command for ${commandLabel(process.command, 40)}`}
+                    onClick={() => onCopyCommand(process.command)}
+                  >
+                    <Copy />
+                  </Button>
+                ) : null}
+                {onOpenCwd !== undefined && process.cwd !== null ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Open the working directory for ${commandLabel(process.command, 40)}`}
+                    title={process.cwd}
+                    onClick={() => onOpenCwd(process.cwd as string)}
+                  >
+                    <FolderOpen />
+                  </Button>
+                ) : null}
                 {running && onStop !== undefined ? (
                   <Button
                     type="button"
@@ -272,6 +310,9 @@ export function ProcessesList({ processes, onStop, unavailableReason }: Processe
             </div>
             {expanded ? (
               <div data-testid="process-detail" id={detailId} className="mt-1.5 border-t pt-1.5">
+                {process.cwd !== null ? (
+                  <p className="text-muted-foreground font-mono text-[10.5px] break-all">{process.cwd}</p>
+                ) : null}
                 <p className="text-muted-foreground text-[11px]">{PROCESS_DETAILS_UNAVAILABLE}</p>
                 {process.truncated ? (
                   <p className="text-amber-600 dark:text-amber-400 mt-1 text-[11px]">

@@ -26,6 +26,7 @@ function record(extra: Partial<ProcessInfo> = {}): ProcessInfo {
     exitCode: null,
     stdout: "",
     stderr: "",
+    cwd: "/home/user/project",
     startedAt: 0,
     durationMs: 1200,
     truncated: false,
@@ -197,6 +198,46 @@ describe("ProcessesList", () => {
       button()?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(onStop).toHaveBeenCalledWith("p1");
+  });
+
+  it("copies the command when asked, and only when the caller can", () => {
+    const onCopyCommand = vi.fn();
+    const el = render(<ProcessesList processes={[record({ command: "bun run build" })]} onCopyCommand={onCopyCommand} />);
+    act(() => {
+      el.querySelector('button[aria-label^="Copy the command"]')?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    // The whole command, not the abbreviated label the row shows.
+    expect(onCopyCommand).toHaveBeenCalledWith("bun run build");
+
+    const without = render(<ProcessesList processes={[record()]} />);
+    expect(without.querySelector('button[aria-label^="Copy the command"]')).toBeNull();
+  });
+
+  it("opens the working directory only when the backend recorded one", () => {
+    const onOpenCwd = vi.fn();
+    const known = render(<ProcessesList processes={[record({ cwd: "/srv/app" })]} onOpenCwd={onOpenCwd} />);
+    act(() => {
+      known.querySelector('button[aria-label^="Open the working directory"]')?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    expect(onOpenCwd).toHaveBeenCalledWith("/srv/app");
+
+    // A record whose cwd is unknown offers no button rather than a button that cannot work.
+    const unknown = render(<ProcessesList processes={[record({ cwd: null })]} onOpenCwd={onOpenCwd} />);
+    expect(unknown.querySelector('button[aria-label^="Open the working directory"]')).toBeNull();
+  });
+
+  it("shows the working directory in the detail when it is known", () => {
+    const el = render(<ProcessesList processes={[record({ cwd: "/srv/app" })]} />);
+    act(() => {
+      el.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    expect(el.querySelector('[data-testid="process-detail"]')?.textContent).toContain("/srv/app");
   });
 
   it("shows the output tail, the truncation warning and the error in the detail", () => {

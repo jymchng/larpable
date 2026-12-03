@@ -824,7 +824,30 @@ export function App() {
           <ProcessesList
             processes={chat.processes.list()}
             onStop={(id) => {
+              // §6.3: the kill reaches the guest through the same abort the tool uses. The row's
+              // label comes from the record, so it says "Stopped" only once `state` says so.
               chat.processes.terminate(id);
+            }}
+            onCopyCommand={(command) => {
+              void (async () => {
+                try {
+                  await navigator.clipboard.writeText(command);
+                  toast.raise({ id: "process-copy", message: "Copied the command.", tone: "success" });
+                } catch {
+                  toast.raise({
+                    id: "process-copy",
+                    message: "Could not copy the command: the browser refused clipboard access.",
+                    tone: "danger",
+                  });
+                }
+              })();
+            }}
+            // §8 "open a process's working directory in Explorer": the same intent the Composer's
+            // /files uses, so a phone switches to its Files stage and a laptop opens the inspector.
+            onOpenCwd={(cwd) => {
+              updatePreferences({ inspectorOpen: true, inspectorTab: "files" });
+              setSurface("workspace");
+              workspaceIntents.dispatch({ type: "revealDirectory", path: cwd });
             }}
           />
         </div>

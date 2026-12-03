@@ -249,7 +249,11 @@ toast per event; a mobile Tools stage. No execution architecture changed.
   `get_process_output` could not see a process it had been told about one render earlier. One
   registry now lives in a ref for the conversation's lifetime, and is exposed on the control so
   the panel lists the same one the tools run against.
-- Verified: 15 new tests (`tests/processes-panel.test.tsx`), 35 passing across the touched
+- **Copy command** (§6.3) and **Open the working directory** (§6.3, §8): the latter is offered
+  only for a record whose `cwd` the backend actually knows. `ProcessInfo` never recorded one —
+  `start` accepted a `cwd` and passed it to the runner but dropped it — so it now keeps it, and
+  an unknown directory shows no button rather than a button that cannot work.
+- Verified: 18 new tests (`tests/processes-panel.test.tsx`), 39 passing across the touched
   suites, `bun run typecheck` clean, and a real Chromium walk (390×844: nav → Tools → Processes
   → list, no page errors).
 

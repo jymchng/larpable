@@ -31,7 +31,11 @@ PRD 08 is a large spec; this lands its §6, the part that was entirely absent fr
   the `processes` tools view with a back bar, and `App.tsx` passing the chat's registry.
 - Fixed a real bug found by wiring it: `useAgentChat` created a fresh `ProcessRegistry` inside
   two `useMemo`s, so a re-render lost every started process. One registry in a ref now.
-- Verified: 15 new tests; 35 passing across the touched suites; typecheck clean; Chromium walk
+- §6.3's other actions: **Copy command**, and **Open the working directory** (also §8). The
+  latter needed a data fix — `ProcessInfo` never kept the `cwd` that `start` was already given,
+  so it was unrepresentable; it is now recorded, and an unknown directory offers no button.
+- Verified: 18 new tests; typecheck clean; the cwd guard mutation-checked (removing it fails the
+  test); Chromium walk
   at 390×844 reaching the list with no page errors. `tests/dashboard-regions.test.tsx` has one
   pre-existing failure (`DEBUG_POPOVER_ID` imported but undefined) — confirmed by stashing, not
   caused by this change, and left alone.
