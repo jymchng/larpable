@@ -1,0 +1,157 @@
+{
+  "at": "2026-12-03T00:28:47.700Z",
+  "baseUrl": "http://127.0.0.1:5196",
+  "viewports": [
+    {
+      "name": "desktop",
+      "width": 1280,
+      "height": 800,
+      "mobile": false
+    },
+    {
+      "name": "phone",
+      "width": 390,
+      "height": 844,
+      "mobile": true
+    }
+  ],
+  "results": [
+    {
+      "viewport": "desktop",
+      "step": "1 boot",
+      "outcome": "PASS",
+      "detail": "already ready in 33 s",
+      "ms": 41783
+    },
+    {
+      "viewport": "desktop",
+      "step": "2 warm runtime (bun --version)",
+      "outcome": "PASS",
+      "detail": "bun 1.4.5 (#1 51 s, #2 233 s)",
+      "ms": 283615
+    },
+    {
+      "viewport": "desktop",
+      "step": "3 start the WebSocket/SSE server (:3001) and Bun's HMR dev server (:3002)",
+      "outcome": "PASS",
+      "detail": "both answer; Bun dev server injected its client: true",
+      "ms": 33985
+    },
+    {
+      "viewport": "desktop",
+      "step": "4 WebSocket ws://localhost:3001/ws: hello, text echo, binary echo, client close",
+      "outcome": "PASS",
+      "detail": "open → message:hello → message:echo:ping → binary:1,2,250 → close 1000 clean; shim installed: true; instanceof: true; url ws://localhost:3001/ws",
+      "ms": 4684
+    },
+    {
+      "viewport": "desktop",
+      "step": "5 WebSocket relative /ws: server-initiated close 4001 reaches the page",
+      "outcome": "PASS",
+      "detail": "message:hello → close 4001 \"server says bye\" clean=true; url ws://127.0.0.1:5196/ws",
+      "ms": 128
+    },
+    {
+      "viewport": "desktop",
+      "step": "6 SSE: EventSource('/sse') delivers 3 events incrementally",
+      "outcome": "PASS",
+      "detail": "tick 1 @398 ms, tick 2 @1786 ms, tick 3 @2276 ms",
+      "ms": 2284
+    },
+    {
+      "viewport": "desktop",
+      "step": "7 localhost:3002 renders and Bun's HMR socket connects",
+      "outcome": "PASS",
+      "detail": "heading \"version one\" (rgb(255, 0, 0)); console: [Bun] Hot-module-reloading socket connected, waiting for changes...",
+      "ms": 4198
+    },
+    {
+      "viewport": "desktop",
+      "step": "8 HMR: editing message.ts updates the page without a full reload",
+      "outcome": "PASS",
+      "detail": "\"version two\" 5 s after submitting the edit; window.__marker survived; frame navigations: 0",
+      "ms": 5702
+    },
+    {
+      "viewport": "desktop",
+      "step": "9 HMR: editing style.css swaps the stylesheet without a reload",
+      "outcome": "PASS",
+      "detail": "color rgb(0, 128, 0); window.__marker survived",
+      "ms": 5598
+    },
+    {
+      "viewport": "phone",
+      "step": "1 boot",
+      "outcome": "PASS",
+      "detail": "already ready in 33 s",
+      "ms": 47926
+    },
+    {
+      "viewport": "phone",
+      "step": "2 warm runtime (bun --version)",
+      "outcome": "PASS",
+      "detail": "bun 1.4.5 (#1 267 s)",
+      "ms": 266589
+    },
+    {
+      "viewport": "phone",
+      "step": "3 start the WebSocket/SSE server (:3001) and Bun's HMR dev server (:3002)",
+      "outcome": "PASS",
+      "detail": "both answer; Bun dev server injected its client: true",
+      "ms": 37409
+    },
+    {
+      "viewport": "phone",
+      "step": "4 WebSocket ws://localhost:3001/ws: hello, text echo, binary echo, client close",
+      "outcome": "PASS",
+      "detail": "open → message:hello → message:echo:ping → binary:1,2,250 → close 1000 clean; shim installed: true; instanceof: true; url ws://localhost:3001/ws",
+      "ms": 3103
+    },
+    {
+      "viewport": "phone",
+      "step": "5 WebSocket relative /ws: server-initiated close 4001 reaches the page",
+      "outcome": "PASS",
+      "detail": "message:hello → close 4001 \"server says bye\" clean=true; url ws://127.0.0.1:5196/ws",
+      "ms": 301
+    },
+    {
+      "viewport": "phone",
+      "step": "6 SSE: EventSource('/sse') delivers 3 events incrementally",
+      "outcome": "PASS",
+      "detail": "tick 1 @288 ms, tick 2 @1088 ms, tick 3 @1896 ms",
+      "ms": 1906
+    },
+    {
+      "viewport": "phone",
+      "step": "7 localhost:3002 renders and Bun's HMR socket connects",
+      "outcome": "PASS",
+      "detail": "heading \"version one\" (rgb(255, 0, 0)); console: [Bun] Hot-module-reloading socket connected, waiting for changes...",
+      "ms": 2587
+    },
+    {
+      "viewport": "phone",
+      "step": "8 HMR: editing message.ts updates the page without a full reload",
+      "outcome": "PASS",
+      "detail": "\"version two\" 5 s after submitting the edit; window.__marker survived; frame navigations: 0",
+      "ms": 4599
+    },
+    {
+      "viewport": "phone",
+      "step": "9 HMR: editing style.css swaps the stylesheet without a reload",
+      "outcome": "PASS",
+      "detail": "color rgb(0, 128, 0); window.__marker survived",
+      "ms": 3798
+    }
+  ],
+  "consoleErrors": {
+    "desktop": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "[host] data disk: created from the template (547 blocks) in IndexedDB kwdisk:kwdata-v1",
+      "[net] wisp connected: wss://wisp.mercurywork.shop/ (handshake 581 ms, buffer 128 packets)"
+    ],
+    "phone": [
+      "[host] data disk: created from the template (547 blocks) in IndexedDB kwdisk:kwdata-v1",
+      "[net] wisp connected: wss://wisp.mercurywork.shop/ (handshake 613 ms, buffer 128 packets)"
+    ]
+  }
+}
