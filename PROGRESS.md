@@ -1,5 +1,38 @@
 # Progress
 
+## Done: gateway diagnostics, §17 (2026-12-03)
+
+§17 asks for nine facts and then states the point of them: *"Make it possible to diagnose why a
+development server is reachable in the terminal but not in the browser."* The facts were scattered
+across the gateway — a route knows the port, the pool knows the upstream, the bridge knows the socket
+— and threading a logger through all of them would put diagnostic decisions in a dozen files, each of
+which would have to remember §17's closing rule (no secrets in logs). So the facts are collected into
+one record and rendered in one pure module, where redaction cannot be forgotten because it is not
+optional.
+
+**The verdict is the useful part.** The cases a stuck user cannot distinguish are the ones that look
+identical in a browser: a 5xx means the proxy *did* reach the app and the app is at fault; `refused`
+means nothing is listening in the machine; `unreachable` means the machine is not running. Each gets
+its own sentence, and each says which side to look at.
+
+**Two refusals worth naming.** A missing fact renders `—`, never `0 ms` or `unknown status`: §17 exists
+to tell "no upstream recorded" from "upstream is down", so a plausible default would defeat it. And
+`not-attempted` with no error code produces **no verdict** — the request was refused before the proxy
+tried, so any sentence would be invention.
+
+**A re-measured gap, reused.** `sanitizeText` leaves bare `token=`, `secret=` and `sig=` untouched
+(its keyed pattern is an allowlist written for connector errors), which I found while building capture
+last session. The same second pass is applied here rather than re-discovering it, and the test says
+so.
+
+**Verified.** 19 tests; six mutations each caught (skipping redaction, skipping the second pass,
+keeping the query, treating a missing duration as 0 ms, blaming the proxy for a 5xx, and guessing a
+verdict for `not-attempted`). Typecheck clean via the pre-commit hook.
+
+**Not wired into a panel.** This is the model and its rendering, which is what §17 specifies; the debug
+popover is not modified, because changing a UI I cannot verify live (it needs the guest) in the same
+commit as the logic would make the logic harder to review. The module is what a caller renders.
+
 ## Done: goals 1 and 2 were already met; §18.2 grouping shipped (2026-12-03)
 
 **Goals 1 and 2 needed verification, not implementation.** Both were already in `main` and both are

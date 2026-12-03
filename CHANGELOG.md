@@ -4,6 +4,25 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — gateway diagnostics (PRD 07 §17)
+
+### Added
+- **`src/gateway/diagnostics.ts`** — a pure module covering every fact §17 lists (workspace, port,
+  route, upstream state, duration, WebSocket state, proxy errors, authorization failures) and, more
+  usefully, §17's stated purpose: *"Make it possible to diagnose why a development server is reachable
+  in the terminal but not in the browser."* `verdictFor` answers that in one sentence, and distinguishes
+  the cases a user cannot: a 5xx means the proxy reached the app and the app is the problem; `refused`
+  means nothing listens; `unreachable` means the machine is down.
+
+### Security and honesty
+- **Redaction before display, not optional.** A proxy error can carry a URL with a token, an upstream
+  header or a guest-authored string. Everything passes the connector sanitizer plus a second, broader
+  pass for the shapes it measurably misses (bare `token=`, `secret=`, `sig=`), and the route loses its
+  query entirely — the same decisions, for the same measured reasons, as `src/preview/capture.ts`.
+- **An unknown fact renders as `—`, never as a plausible default.** A missing duration must not print
+  as `0 ms`, and `not-attempted` with no error code produces no verdict at all, because §17's whole
+  point is telling "no upstream recorded" apart from "upstream is down".
+
 ## [Unreleased] — browser activity grouping in the timeline (PRD 07 §18.2)
 
 ### Added
