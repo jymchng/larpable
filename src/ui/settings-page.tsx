@@ -346,6 +346,92 @@ export function SettingsPage({
   );
 }
 
+/** One option in a `SegmentedRow`. */
+interface SegmentedOption<T extends string | number> {
+  /** Stable React key. */
+  key: string;
+  /** The value this option selects. */
+  value: T;
+  /** The visible text. */
+  text: string;
+  /** A hover title, for options whose meaning is not obvious from the text. */
+  title?: string;
+  /** A longer explanation, attached as the button's description rather than only a title. */
+  hint?: string;
+  /** For numeric options: announced as "… pixels" so a screen reader hears the unit. */
+  pixelLabel?: number;
+}
+
+/**
+ * One labelled row of pressed-state buttons — the font-size, theme and tab-size controls.
+ *
+ * The three rows are the same control with different data: a group label, a `role="group"` with
+ * an accessible name, and a button per option whose `aria-pressed` says whether it is current.
+ * They were written out three times before this, which is three places for the pressed styling,
+ * the focus ring or the `aria-pressed` wiring to drift apart; the General section's rows are the
+ * same shape and can move here too.
+ */
+function SegmentedRow<T extends string | number>({
+  label,
+  ariaLabel,
+  testId,
+  options,
+  selected,
+  onSelect,
+  narrow = false,
+}: {
+  label: string;
+  ariaLabel: string;
+  testId: string;
+  options: readonly SegmentedOption<T>[];
+  selected: T;
+  onSelect: (value: T) => void;
+  /** Square buttons sized for one or two digits, rather than padded for a word. */
+  narrow?: boolean;
+}): ReactNode {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">{label}</span>
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label={ariaLabel}>
+        {options.map((option) => {
+          const active = selected === option.value;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              data-testid={testId}
+              data-value={String(option.value)}
+              data-size={narrow ? String(option.value) : undefined}
+              aria-pressed={active}
+              aria-label={option.pixelLabel === undefined ? undefined : `${String(option.pixelLabel)} pixels`}
+              // A hint is a description, not decoration: a `title` alone is unreachable on touch
+              // and only appears on hover with a pointer, so it is attached as one as well.
+              aria-describedby={option.hint === undefined ? undefined : `${testId}-hint-${option.key}`}
+              title={option.title ?? option.hint}
+              onClick={() => onSelect(option.value)}
+              className={cn(
+                TOUCH_TARGET_BLOCK,
+                "min-h-8 rounded-md border text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                narrow ? "min-w-8 px-2 tabular-nums" : "px-3",
+                active
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "text-muted-foreground border-border hover:bg-muted/60",
+              )}
+            >
+              {option.text}
+              {option.hint === undefined ? null : (
+                <span id={`${testId}-hint-${option.key}`} className="sr-only">
+                  {option.hint}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The Editor section's body: the workspace editor's appearance, with a live sample.
  *
@@ -372,89 +458,32 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
   const { preferences, onChange, onReset } = editor;
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Font size</span>
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor font size">
-          {EDITOR_FONT_SIZES.map((size) => (
-            <button
-              key={size}
-              type="button"
-              data-testid="settings-editor-font-size"
-              data-size={size}
-              aria-pressed={preferences.fontSize === size}
-              aria-label={`${String(size)} pixels`}
-              onClick={() => onChange({ fontSize: size })}
-              className={cn(
-                TOUCH_TARGET_BLOCK,
-                "min-h-8 min-w-8 rounded-md border px-2 text-[12px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                preferences.fontSize === size
-                  ? "border-primary bg-primary/10 text-foreground"
-                  : "text-muted-foreground border-border hover:bg-muted/60",
-              )}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Theme</span>
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor theme">
-          {EDITOR_THEME_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              data-testid="settings-editor-theme"
-              data-value={option.value}
-              aria-pressed={preferences.theme === option.value}
-              // The hint used to live only in `title`, which a touch user never sees and a
-              // keyboard user only gets by hovering. It is the description, so it is attached
-              // as one (and still shown on hover for a pointer user).
-              aria-describedby={`settings-editor-theme-hint-${option.value}`}
-              title={option.hint}
-              onClick={() => onChange({ theme: option.value })}
-              className={cn(
-                TOUCH_TARGET_BLOCK,
-                "min-h-8 rounded-md border px-3 text-[12px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                preferences.theme === option.value
-                  ? "border-primary bg-primary/10 text-foreground"
-                  : "text-muted-foreground border-border hover:bg-muted/60",
-              )}
-            >
-              {option.label}
-              <span id={`settings-editor-theme-hint-${option.value}`} className="sr-only">
-                {option.hint}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">Tab size</span>
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Editor tab size">
-          {EDITOR_TAB_SIZES.map((size) => (
-            <button
-              key={size}
-              type="button"
-              data-testid="settings-editor-tab-size"
-              data-size={size}
-              aria-pressed={preferences.tabSize === size}
-              onClick={() => onChange({ tabSize: size })}
-              className={cn(
-                TOUCH_TARGET_BLOCK,
-                "min-h-8 min-w-8 rounded-md border px-2 text-[12px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                preferences.tabSize === size
-                  ? "border-primary bg-primary/10 text-foreground"
-                  : "text-muted-foreground border-border hover:bg-muted/60",
-              )}
-            >
-              {size}
-            </button>
-          ))}
-        </div>
-      </div>
+      <SegmentedRow
+        label="Font size"
+        ariaLabel="Editor font size"
+        testId="settings-editor-font-size"
+        options={EDITOR_FONT_SIZES.map((size) => ({ key: String(size), value: size, text: String(size), pixelLabel: size }))}
+        selected={preferences.fontSize}
+        onSelect={(fontSize) => onChange({ fontSize })}
+        narrow
+      />
+      <SegmentedRow
+        label="Theme"
+        ariaLabel="Editor theme"
+        testId="settings-editor-theme"
+        options={EDITOR_THEME_OPTIONS.map((option) => ({ key: option.value, value: option.value, text: option.label, hint: option.hint }))}
+        selected={preferences.theme}
+        onSelect={(theme) => onChange({ theme })}
+      />
+      <SegmentedRow
+        label="Tab size"
+        ariaLabel="Editor tab size"
+        testId="settings-editor-tab-size"
+        options={EDITOR_TAB_SIZES.map((size) => ({ key: String(size), value: size, text: String(size) }))}
+        selected={preferences.tabSize}
+        onSelect={(tabSize) => onChange({ tabSize })}
+        narrow
+      />
 
       <div className="space-y-1.5 pt-0.5">
         {EDITOR_SWITCHES.map((option) => {
