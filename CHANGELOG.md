@@ -233,6 +233,26 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the process manager (PRD 08 §6)
+
+- **Tools → Processes** (`src/ui/processes-panel.tsx`): every command the agent ran, still
+  running or finished, with its kind (Server / Build / Install / Test / Command), its state and
+  exit code, how long it took, the command line, and — on demand — the output tail, the
+  truncation warning and any spawn error.
+- **Stop asks first** (§6.3, "destructive actions require confirmation where appropriate"): the
+  first press asks, the second terminates. The label the row shows comes from the record's own
+  `state`, never from the click, so the panel does not claim a process died before the backend
+  agrees. It never invents a PID, port or memory figure — §6.2 allows those "only when the
+  backend can reliably provide them", and the detail says so instead.
+- **A latent bug fixed on the way**: `useAgentChat` built a *new* `ProcessRegistry` inside both
+  of its `useMemo`s, so every re-render forgot every command the previous render had started —
+  `get_process_output` could not see a process it had been told about one render earlier. One
+  registry now lives in a ref for the conversation's lifetime, and is exposed on the control so
+  the panel lists the same one the tools run against.
+- Verified: 15 new tests (`tests/processes-panel.test.tsx`), 35 passing across the touched
+  suites, `bun run typecheck` clean, and a real Chromium walk (390×844: nav → Tools → Processes
+  → list, no page errors).
+
 ### Changed — one boot toast instead of a running commentary
 
 - **The boot's toasts are now a single, short sentence.** `src/ui/notifications.ts` used to

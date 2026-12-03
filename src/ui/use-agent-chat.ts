@@ -83,6 +83,13 @@ export interface AgentChatControl {
   resumeQueue: () => void;
   stop: () => void;
   reset: () => void;
+  /**
+   * The agent's record of commands (PRD 08 §6), so the process manager can list them.
+   *
+   * The same registry the tools run against, not a copy: a process the agent started is in
+   * `list()` the moment it starts, and Stop goes through `terminate` on this instance.
+   */
+  processes: ProcessRegistry;
   /** Why the prompt is unusable right now, or null. Rendered next to the box. */
   /**
    * The *configuration* gap: a missing key, a model that is not set. Printed in the composer,
@@ -108,18 +115,28 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   workspaceRef.current = options.workspace ?? null;
   const connectorsRef = useRef<{ platform: ConnectorPlatform | null; sessionId: string }>({ platform: null, sessionId: "default" });
   connectorsRef.current = { platform: options.connectors ?? null, sessionId: options.sessionId ?? "default" };
+  // One registry for the whole conversation. It used to be built inline in both `useMemo`s
+  // below, which meant every re-render produced a *new* registry and therefore forgot every
+  // command the previous render had started — so `get_process_output` could not see a process
+  // it had been told about one render earlier. A ref keeps it stable across renders while
+  // still giving the process manager (PRD 08 §6) something to list.
+  const processesRef = useRef<ProcessRegistry | null>(null);
+  processesRef.current ??= new ProcessRegistry();
+  const processes = processesRef.current;
+
   const availableTools = useMemo(() => {
     if (environment === null) return [];
-    return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes: new ProcessRegistry() })
+    return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes })
       .map((tool) => ({ name: tool.definition.name, description: tool.definition.description }));
-  }, [environment, root, build, netlify, preview]);
+  }, [environment, root, build, netlify, preview, processes]);
   const allowedNames = new Set(availableTools.map((tool) => tool.name));
   const selectedNames = selectedTools === undefined ? allowedNames : new Set(selectedTools.filter((name) => allowedNames.has(name)));
   const effectiveTools = useMemo(() => {
     if (environment === null) return [];
-    const candidates = toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes: new ProcessRegistry() });
+    const candidates = toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, processes });
     return candidates.filter((tool) => selectedNames.has(tool.definition.name));
-  }, [environment, root, build, netlify, preview, selectedTools]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `selectedNames` derives from `availableTools` and `selectedTools`, both listed.
+  }, [environment, root, build, netlify, preview, selectedTools, processes]);
 
   const [state, setState] = useState<ChatState>(initialChat());
   const sessionRef = useRef<AgentSession | null>(null);
@@ -279,6 +296,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     blocked: blockedReason !== null,
     blockedReason,
     availableTools,
+    processes,
   };
 }
 

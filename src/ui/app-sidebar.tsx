@@ -92,7 +92,7 @@ export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
 export type WorkspaceTarget = PaneStage | "changes" | "build";
 
 /** What the Tools stage is showing: its launcher, or the tool the launcher opened. */
-export type WorkspaceToolsView = "menu" | "inspector" | "build";
+export type WorkspaceToolsView = "menu" | "inspector" | "build" | "processes";
 
 /** The workspace's navigation state, as the dashboard reports it. */
 export interface WorkspaceNavState {

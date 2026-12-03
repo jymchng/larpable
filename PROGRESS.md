@@ -17,6 +17,25 @@
   (`Preparing systems…`) then one success ("Linux is ready."). The stage is still threaded
   through for the debug popover; only the toast ignores it.
 
+## Done: PRD 08 §6 — Process Manager (2026-12-03)
+
+PRD 08 is a large spec; this lands its §6, the part that was entirely absent from the UI.
+
+- `src/ui/processes-panel.tsx`: `ProcessesList` plus the words it needs (`classifyCommand`,
+  `processKindLabel`, `processStatusLabel`, `formatDuration`, `commandLabel`, `stateClasses`).
+  Rows show kind, state + exit code, duration and command; the detail shows the output tail,
+  truncation, error, and §6.2's honest note that PIDs/ports/resource usage are not reported.
+- Stop is two-step (§6.3), and the state shown is always the record's, so a process is never
+  declared dead before the backend agrees.
+- Wired: Tools menu row (`onProcesses` + a running count), the dashboard's `processes` prop,
+  the `processes` tools view with a back bar, and `App.tsx` passing the chat's registry.
+- Fixed a real bug found by wiring it: `useAgentChat` created a fresh `ProcessRegistry` inside
+  two `useMemo`s, so a re-render lost every started process. One registry in a ref now.
+- Verified: 15 new tests; 35 passing across the touched suites; typecheck clean; Chromium walk
+  at 390×844 reaching the list with no page errors. `tests/dashboard-regions.test.tsx` has one
+  pre-existing failure (`DEBUG_POPOVER_ID` imported but undefined) — confirmed by stashing, not
+  caused by this change, and left alone.
+
 PRD queue (in order): 05 connectors → 06 composer & explorer → 07 browser & port forwarding →
 08 terminal & process manager → 09 concurrent agents. All five are saved in `prds/`.
 

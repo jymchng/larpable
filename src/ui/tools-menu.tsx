@@ -26,7 +26,7 @@
  * Build output. Machine diagnostics live in Settings.
  */
 
-import { ChevronLeft, Hammer, ListChecks, Network, SquareTerminal } from "lucide-react";
+import { Boxes, ChevronLeft, Hammer, ListChecks, Network, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
@@ -46,6 +46,14 @@ export interface ToolsMenuProps {
   onBuild: () => void;
   /** Ports (PRD 07 §4.5): opens the Preview stage's Ports panel. Absent hides the row. */
   onPorts?: () => void;
+  /**
+   * Processes (PRD 08 §6): opens the process manager. Absent hides the row.
+   *
+   * `runningCount` is the trailing fact, and only while it is worth saying: a run that has started
+   * nothing (or finished everything) shows the row without a count rather than "0 running".
+   */
+  onProcesses?: () => void;
+  runningCount?: number;
   className?: string;
 }
 
@@ -56,6 +64,8 @@ export function ToolsMenu({
   onChanges,
   onBuild,
   onPorts,
+  onProcesses,
+  runningCount,
   className,
 }: ToolsMenuProps): ReactNode {
   return (
@@ -106,6 +116,22 @@ export function ToolsMenu({
           label="Ports"
           detail="Servers listening in the workspace — open one in the browser"
           onClick={onPorts}
+        />
+      ) : null}
+      {onProcesses !== undefined ? (
+        <ToolRow
+          testId="tools-processes"
+          icon={Boxes}
+          label="Processes"
+          detail="Commands running in the guest, and what they printed"
+          trailing={
+            runningCount !== undefined && runningCount > 0 ? (
+              <span data-testid="tools-processes-count" className="font-mono text-[11px] text-muted-foreground">
+                {String(runningCount)}
+              </span>
+            ) : null
+          }
+          onClick={onProcesses}
         />
       ) : null}
     </div>

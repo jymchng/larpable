@@ -63,6 +63,14 @@ export interface DashboardProps {
   /** Whether the bottom panel is open on the desktop layout. */
   bottomPanelVisible?: boolean;
   /**
+   * The process manager (PRD 08 §6): the agent's commands, listed and stoppable.
+   *
+   * Injected like the terminal and the preview, and for the same reason — the dashboard shows it
+   * without owning a guest. It is the Tools stage's `processes` view on a phone, and its own row
+   * in the launcher; a laptop reaches it through `ToolsMenu` too.
+   */
+  processes?: ReactNode;
+  /**
    * The pane a phone opens on. A prop (and a `?pane=` link) so the layout is a pure function of
    * its inputs: the navigation's state lives here, but every branch of it can be rendered in a
    * static-markup test.
@@ -143,6 +151,7 @@ export function Dashboard({
   inspectorButton,
   bottomPanel,
   bottomPanelVisible = false,
+  processes,
   initialStage = DEFAULT_STAGE,
   terminalRequest = 0,
   onOpenHome,
@@ -229,6 +238,11 @@ export function Dashboard({
 
   const openBuild = () => {
     setToolsView("build");
+    setStage("tools");
+  };
+
+  const openProcesses = () => {
+    setToolsView("processes");
     setStage("tools");
   };
 
@@ -522,10 +536,12 @@ export function Dashboard({
               bottomPanelVisible ? "lg:flex" : "lg:hidden",
             )}
           >
-            {stage === "tools" && toolsView === "build" ? (
+            {/* The build view and the process manager share this pane: both answer "what is
+                happening in the guest", and on a phone both are one tap from the launcher. */}
+            {stage === "tools" && (toolsView === "build" || toolsView === "processes") ? (
               <ToolsBackBar onBack={() => setToolsView("menu")} />
             ) : null}
-            {bottomPanel}
+            {toolsView === "processes" && processes !== undefined ? processes : bottomPanel}
           </div>
         ) : null}
 
@@ -547,6 +563,7 @@ export function Dashboard({
             onTerminal={() => gotoStage("terminal")}
             onChanges={openChanges}
             onBuild={openBuild}
+            onProcesses={openProcesses}
             {...(intents === null ? {} : { onPorts: () => intents.dispatch({ type: "openPorts" }) })}
           />
         </section>

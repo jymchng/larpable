@@ -20,6 +20,7 @@ import { ToastHost } from "@/ui/components/toast";
 import { IconButton } from "@/ui/components/icon-button";
 import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
+import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
 import {
@@ -815,6 +816,19 @@ export function App() {
       inspectorVisible={preferences.inspectorOpen}
       bottomPanel={bottomPanel}
       bottomPanelVisible={preferences.bottomPanelOpen}
+      // The process manager reads the agent's own registry, so the list is live: a command that
+      // is running now is a row now. Stopping goes through the registry's `terminate`, which is
+      // the same abort the tool uses.
+      processes={
+        <div data-testid="processes-panel" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1">
+          <ProcessesList
+            processes={chat.processes.list()}
+            onStop={(id) => {
+              chat.processes.terminate(id);
+            }}
+          />
+        </div>
+      }
       chat={
         <ChatPanel
           state={chat.state}
