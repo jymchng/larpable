@@ -209,7 +209,10 @@ export function ChatPanel({
         // No rule under the row (user request: "when the agent is Thinking…, under it there is
         // a line, remove that line"): the words are the whole row, and a divider there read as
         // the transcript's top edge rather than as a status.
-        <div className="flex items-center gap-1.5 px-2 py-0.5">
+        // With the rule gone, spacing has to do the separating: the row keeps a little more room
+        // beneath it, so the status reads as distinct from the transcript rather than as its
+        // first line. Padding, not a margin on the transcript, so the announcer above is unmoved.
+        <div className="flex items-center gap-1.5 px-2 pt-0.5 pb-1">
           <p
             data-testid="chat-status"
             // While a run is live the words move: a still line ("Thinking…") is indistinguishable

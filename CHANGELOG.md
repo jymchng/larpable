@@ -255,6 +255,25 @@ toast per event; a mobile Tools stage. No execution architecture changed.
   a stalled UI. Both stop when the run finishes, only compositor-cheap properties animate, and
   a reduced-motion user gets still, fully-inked text.
 
+### Fixed — what the reviews of that work found
+
+- **The status animation is stopped under reduced motion, not only hidden** (`globals.css`):
+  `background: none` removed the gradient the sweep animates, but the keyframe loop kept
+  running for the whole turn, repainting a gradient that was no longer there.
+- **A live status longer than the row now ends in an ellipsis** instead of being clipped
+  mid-glyph: `text-overflow` does not apply to a flex container, so the sweep span carries
+  `min-width: 0` and does the truncating itself.
+- **The words survive Windows High Contrast** (`@media (forced-colors: active)`): forced
+  colours remove `background-image`, which would have left `background-clip: text` painting
+  nothing while `-webkit-text-fill-color: transparent` still applied — invisible text.
+- **The Editor sample is drawn in the theme it previews**, resolving *Follow app* against
+  the app theme, so pressing *Dark* no longer previews a light panel.
+- **Each Editor switch names its hint** as well as its label (`aria-label` replaces the
+  label's own content, so the hint was previously announced nowhere); the row keeps the
+  `focus-within` ring that makes keyboard focus visible, as the tool switches already did.
+- **The status row keeps a little more room beneath it** now that the rule is gone, so
+  spacing rather than a divider separates it from the transcript.
+
 ### Added — UI transformation (`prds/02-ui-transformation-prd.md`)
 
 The application now has three surfaces — a landing page, a project workspace and a

@@ -1,16 +1,16 @@
 # Mobile acceptance — measured in Chromium
 
-Verdict: **FAIL** — 0 checks passed, 0 failed, 1 error(s).
+Verdict: **FAIL** — 14 checks passed, 0 failed, 1 error(s).
 
 Provenance (audit PRD §6 P1): every report is stamped so a result can never be cited for a
 tree it did not run against — an unstamped or older-stamped copy is historical, not current.
 
 | Field | Value |
 | --- | --- |
-| Generated at | 2026-12-02T06:44:29.186Z |
+| Generated at | 2026-12-03T12:39:05.503Z |
 | App version | v0.5.0 |
-| Source revision | c785ec2 |
-| Browser | Chromium unknown |
+| Source revision | 3d1e6fe |
+| Browser | Chromium 159.0.8154.6 |
 | Orientations | portrait 390x844, landscape 844x390 |
 | Scenario | fresh-load layout + target audits at both orientations, then one live boot (demo provider) with pane switching re-audited after resize |
 
@@ -27,8 +27,51 @@ live pass boots the guest once, has the keyless demo provider write files throug
 resize, exercises the same switch at 844 x 390.
 
 ```
+dev server: started by this script on 127.0.0.1
 
-ERROR  dev server did not answer on http://127.0.0.1:5173 within 60s
+browser: Chromium 159.0.8154.6
+
+## portrait 390x844 (header rule)
+PASS  portrait: landing has no rule under the header — border-bottom=0px
+PASS  portrait: projects keeps its rule — border-bottom=1px
+PASS  portrait: connectors keeps its rule — border-bottom=1px
+PASS  portrait: settings keeps its rule — border-bottom=1px
+PASS  portrait: the header is the same height on every surface — heights=48, 48, 48, 48
+PASS  portrait: nothing shifts below the header — pane tops=48, 48, 48, 48
+PASS  portrait: landing's header has no other separator either — bg=rgba(0, 0, 0, 0) backdrop=none shadow=none
+
+## landscape 844x390 (header rule)
+PASS  landscape: landing has no rule under the header — border-bottom=0px
+PASS  landscape: projects keeps its rule — border-bottom=1px
+PASS  landscape: connectors keeps its rule — border-bottom=1px
+PASS  landscape: settings keeps its rule — border-bottom=1px
+PASS  landscape: the header is the same height on every surface — heights=48, 48, 48, 48
+PASS  landscape: nothing shifts below the header — pane tops=48, 48, 48, 48
+PASS  landscape: landing's header has no other separator either — bg=rgba(0, 0, 0, 0) backdrop=none shadow=none
+
+
+ERROR  click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('[data-testid=app-sidebar-sheet] [data-testid=sidebar-nav-workspace]')[22m
+[2m    - locator resolved to <button disabled type="button" data-testid="sidebar-nav-workspace" class="flex w-full min-w-0 items-center gap-2 rounded-md px-2 font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 text-[14px] justify-start text-muted-foreground enabled:hover:bg-sidebar-accent/60 enabled:hover:text-sidebar-accent-foreground">…</button>[22m
+[2m  - attempting click action[22m
+[2m    2 × waiting for element to be visible, enabled and stable[22m
+[2m      - element is not enabled[22m
+[2m    - retrying click action[22m
+[2m    - waiting 20ms[22m
+[2m    2 × waiting for element to be visible, enabled and stable[22m
+[2m      - element is not enabled[22m
+[2m    - retrying click action[22m
+[2m      - waiting 100ms[22m
+[2m    27 × waiting for element to be visible, enabled and stable[22m
+[2m       - element is not enabled[22m
+[2m     - retrying click action[22m
+[2m       - waiting 500ms[22m
+[2m    - waiting for element to be visible, enabled and stable[22m
+[2m    - element is visible, enabled and stable[22m
+[2m    - scrolling into view if needed[22m
+[2m    - done scrolling[22m
+
 ```
 
 Screenshots: none — the run stopped before the live pass reached them, so no image on disk describes this transcript.

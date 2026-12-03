@@ -655,6 +655,13 @@
 }
 
 .chat-status-live__sweep {
+  /* The row is a flex container, and `text-overflow: ellipsis` on the `<p>` does nothing to a flex
+     container: without these the item's text is hard-clipped mid-glyph instead of ending in an
+     ellipsis, which is what a long live status ("Working — 2 tool calls running.") would do. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background-image: linear-gradient(
     100deg,
     var(--muted-foreground) 0%,
@@ -679,7 +686,7 @@
 .chat-status-live__dots {
   display: inline-flex;
   gap: 1px;
-  margin-left: 1px;
+  margin-inline-start: 1px;
 }
 
 .chat-status-live__dots > i {
@@ -702,6 +709,10 @@
   .chat-status-live__sweep {
     background: none;
     -webkit-text-fill-color: currentColor;
+    /* `background: none` leaves nothing to animate, but the animation would keep running: an
+       infinite keyframe loop on a gradient that no longer exists, repainting every frame for the
+       whole of a turn. Stop it, the same way the dots are stopped. */
+    animation: none;
   }
   .chat-status-live__dots > i {
     /* The animation is what carries the dim state: stopping it must restore full ink, not
@@ -709,5 +720,15 @@
     animation: none;
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Windows High Contrast forces `background-image` off, which would leave `background-clip: text`
+   with no paint and `-webkit-text-fill-color: transparent` still applied — the words would vanish
+   rather than merely stop moving. Restore them as ordinary forced-colour text. */
+@media (forced-colors: active) {
+  .chat-status-live__sweep {
+    background: none;
+    -webkit-text-fill-color: CanvasText;
   }
 }

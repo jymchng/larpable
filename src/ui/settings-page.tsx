@@ -202,7 +202,7 @@ export function SettingsPage({
           highlighted={section === "editor"}
           disclosure={disclosure}
         >
-          <EditorSettingsFields editor={editor} />
+          <EditorSettingsFields editor={editor} appTheme={theme} />
         </SettingsSection>
 
         <SettingsSection
@@ -439,13 +439,26 @@ function SegmentedRow<T extends string | number>({
  * readable at a glance and by a screen reader (`aria-pressed`) without a value label beside it.
  * The sample line is drawn in the chosen size and *the editor's own monospace face*, because
  * "12 px" means nothing on its own — the point of the preference is how code reads, and the
- * only honest preview of that is some code.
+ * only honest preview of that is some code. It is drawn in the chosen theme too, for the same
+ * reason: a preview that stayed light under "Dark" would be describing a different editor.
  *
  * `editor` being absent is a real state, not a defensive branch: `SettingsPage` renders in
  * tests and in hosts with no workspace, and a control that writes nowhere would be a lie. The
  * section then says so in one sentence instead of drawing dead buttons.
  */
-function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }): ReactNode {
+function EditorSettingsFields({
+  editor,
+  appTheme,
+}: {
+  editor: EditorFields | undefined;
+  appTheme: ThemeKind;
+}): ReactNode {
+  // "Follow app" resolves against the app theme, so the sample is dark exactly when the editor
+  // it describes would be. Computed before the guard below because a host with no editor draws no
+  // sample at all.
+  const chosenTheme = editor?.preferences.theme ?? "auto";
+  const sampleIsDark = chosenTheme === "auto" ? appTheme === "dark" : chosenTheme === "dark";
+
   if (editor === undefined) {
     return (
       <p data-testid="settings-editor-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs">
@@ -509,7 +522,7 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
                 type="checkbox"
                 role="switch"
                 checked={on}
-                aria-label={option.label}
+                aria-label={`${option.label}: ${option.hint}`}
                 className="sr-only"
                 onChange={(event) => onChange({ [option.key]: event.target.checked })}
               />
@@ -546,9 +559,15 @@ function EditorSettingsFields({ editor }: { editor: EditorFields | undefined }):
       <pre
         data-testid="settings-editor-font-sample"
         role="img"
-        aria-label="Sample code at the chosen size"
+        aria-label="Sample code at the chosen size and theme"
         style={{ fontSize: `${String(preferences.fontSize)}px`, tabSize: preferences.tabSize }}
-        className="bg-muted/30 text-foreground overflow-x-auto rounded-lg border border-border px-2.5 py-2 font-mono leading-relaxed max-lg:text-base pointer-coarse:text-base"
+        className={cn(
+          "overflow-x-auto rounded-lg border px-2.5 py-2 font-mono leading-relaxed max-lg:text-base pointer-coarse:text-base",
+          // The sample has to agree with the control above it: choosing Dark while the app is
+          // light, and then previewing the result on a light panel, argues with itself. These are
+          // the same two colours the real editor's `lightEditorTheme` and `oneDark` paint.
+          sampleIsDark ? "border-border bg-[#282c34] text-[#abb2bf]" : "border-border bg-muted/30 text-foreground",
+        )}
       >{`const greeting = "hello";\nconsole.log(greeting);`}</pre>
     </div>
   );

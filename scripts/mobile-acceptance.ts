@@ -299,6 +299,100 @@ const AUDIT = (): LayoutAudit => {
   };
 };
 
+
+/**
+ * The two chrome rules the UI work added, measured rather than read out of the stylesheet.
+ *
+ * The landing page has no bottom rule under its header (the header is only the wordmark and the
+ * sidebar toggle there); every other surface keeps it. And the rule must cost nothing: the shell
+ * header is `border-box`, so removing a 1 px border must not change its height or move the pane
+ * below it. Unit tests can only grep the CSS text — a selector that no longer matches still reads
+ * as present — so the verdict here is the browser's own arithmetic.
+ */
+const CHROME = `(() => {
+  const header = document.querySelector("header[data-shell-chrome]");
+  if (header === null) return { missing: true };
+  const style = getComputedStyle(header);
+  const rect = header.getBoundingClientRect();
+  // The pane for *this* surface, not the first one in DOM order: every surface's pane is mounted
+  // at once (that is what keeps a streaming reply alive across navigation), so a bare
+  // [data-surface-pane] would measure the landing pane on every page.
+  const surface = document.querySelector("[data-surface]")?.getAttribute("data-surface") ?? "";
+  const pane = document.querySelector('[data-surface-pane="' + surface + '"]');
+  return {
+    missing: false,
+    surface,
+    borderBottomWidth: style.borderBottomWidth,
+    height: Math.round(rect.height),
+    paneTop: pane === null ? null : Math.round(pane.getBoundingClientRect().top),
+    // If any of these were set, the border would not be the only thing separating the bar.
+    background: style.backgroundColor,
+    backdrop: style.backdropFilter,
+    shadow: style.boxShadow,
+  };
+})()`;
+
+interface ChromeReading {
+  missing: boolean;
+  surface: string | null;
+  borderBottomWidth: string;
+  height: number;
+  paneTop: number | null;
+  background: string;
+  backdrop: string;
+  shadow: string;
+}
+
+async function readChrome(page: Page, surface: string): Promise<ChromeReading> {
+  await page.goto(`${baseUrl}/?surface=${surface}`, { waitUntil: "domcontentloaded", timeout: SERVER_TIMEOUT_MS });
+  await page.waitForSelector("header[data-shell-chrome]", { timeout: 60_000 });
+  await page.waitForTimeout(300);
+  return (await page.evaluate(CHROME)) as ChromeReading;
+}
+
+async function checkChrome(page: Page): Promise<void> {
+  for (const orientation of ORIENTATIONS) {
+    await page.setViewportSize({ width: orientation.width, height: orientation.height });
+    lines.push(`## ${orientation.name} ${String(orientation.width)}x${String(orientation.height)} (header rule)`);
+
+    const landing = await readChrome(page, "landing");
+    const others: ChromeReading[] = [];
+    for (const surface of ["projects", "connectors", "settings"]) others.push(await readChrome(page, surface));
+
+    expect(`${orientation.name}: landing has no rule under the header`, landing.borderBottomWidth === "0px", `border-bottom=${landing.borderBottomWidth}`);
+    for (const [index, reading] of others.entries()) {
+      const surface = ["projects", "connectors", "settings"][index]!;
+      expect(`${orientation.name}: ${surface} keeps its rule`, reading.borderBottomWidth === "1px", `border-bottom=${reading.borderBottomWidth}`);
+    }
+
+    // Removing a border must not move anything: the bar is border-box, so the pixel goes to the
+    // content box and the height and the pane's top edge stay put.
+    const heights = [landing, ...others].map((reading) => reading.height);
+    expect(
+      `${orientation.name}: the header is the same height on every surface`,
+      new Set(heights).size === 1,
+      `heights=${heights.join(", ")}`,
+    );
+    const paneTops = [landing, ...others].map((reading) => reading.paneTop).filter((top): top is number => top !== null);
+    if (paneTops.length > 1) {
+      expect(
+        `${orientation.name}: nothing shifts below the header`,
+        new Set(paneTops).size === 1,
+        `pane tops=${paneTops.join(", ")}`,
+      );
+    }
+
+    // On landing the border really is the only separator, so its removal is a deliberate edge
+    // rather than a trade for an invisible one.
+    expect(
+      `${orientation.name}: landing's header has no other separator either`,
+      landing.background === "rgba(0, 0, 0, 0)" && landing.backdrop === "none" && landing.shadow === "none",
+      `bg=${landing.background} backdrop=${landing.backdrop} shadow=${landing.shadow}`,
+    );
+    lines.push("");
+  }
+}
+
 async function audit(page: Page): Promise<LayoutAudit> {
   return (await page.evaluate(AUDIT)) as LayoutAudit;
 }
@@ -439,6 +533,17 @@ try {
   browser = await chromium.launch({ executablePath: findChromium(), headless: true });
   browserVersion = browser.version();
   lines.push(`browser: Chromium ${browserVersion}`, "");
+
+  // ---------------------------------------------------------------- chrome rules
+  // A separate pass, no VM needed: the header's rule and its absence, measured per surface.
+  {
+    const page = await browser.newPage();
+    try {
+      await checkChrome(page);
+    } finally {
+      await page.close();
+    }
+  }
 
   // ---------------------------------------------------------------- layout passes
   // Fresh loads at both sizes, before any VM work: a broken layout is reported in seconds.

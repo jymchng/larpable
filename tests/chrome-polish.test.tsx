@@ -118,5 +118,8 @@ describe("the live status line", () => {
     expect(block).toMatch(/-webkit-text-fill-color: currentColor/);
     // And the dots must not freeze at the animation's dimmest frame.
     expect(block).toMatch(/\.chat-status-live__dots > i \{[^}]*animation: none;[^}]*opacity: 1;/);
+    // The sweep's animation must stop too: `background: none` removes what the keyframes move, so
+    // leaving it running would repaint an invisible gradient every frame for the whole turn.
+    expect(block).toMatch(/\.chat-status-live__sweep \{[^}]*animation: none;/);
   });
 });

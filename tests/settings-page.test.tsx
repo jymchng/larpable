@@ -437,4 +437,26 @@ describe("SettingsPage: the Editor section", () => {
       expect(container!.querySelector(`#${describedBy}`)?.textContent?.trim().length).toBeGreaterThan(0);
     }
   });
+
+  it("draws the sample in the theme it is previewing", () => {
+    // The sample is the only evidence a user gets that a theme choice did anything, so it must
+    // not show a light panel while "Dark" is pressed, nor a dark one under "Light".
+    const sample = (theme: "auto" | "light" | "dark", appTheme: "light" | "dark"): string =>
+      (mount(
+        <SettingsPage
+          {...pageProps({
+            theme: appTheme,
+            editor: editorProp({ preferences: { ...DEFAULT_EDITOR_PREFERENCES, theme } }),
+          })}
+        />,
+      ),
+      expandEditor(),
+      container!.querySelector('[data-testid="settings-editor-font-sample"]')!.className);
+
+    expect(sample("dark", "light")).toContain("bg-[#282c34]");
+    expect(sample("light", "dark")).not.toContain("bg-[#282c34]");
+    // "Follow app" is the whole point of that option: it resolves against the app's own theme.
+    expect(sample("auto", "dark")).toContain("bg-[#282c34]");
+    expect(sample("auto", "light")).not.toContain("bg-[#282c34]");
+  });
 });

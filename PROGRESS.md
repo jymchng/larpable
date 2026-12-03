@@ -474,3 +474,56 @@ before first paint, so the effect writes back the value it just read — the sam
 
 Verification: `editor-preferences` 63, `settings-page` 26, `chrome-polish` 6, `chat-panel` 12,
 `explorer-editor-preferences` 21, `explorer-editor` 23 — **151 passing**.
+
+### Sixth review round: what the late reviewers found, measured in a browser
+
+Four of the seven reviewers reporting back each found something real, including two bugs that had
+passing tests behind them. This round triaged every finding and fixed the valid ones.
+
+**The accessibility reviewer's items, checked one at a time.** The invisible-focus BLOCKER was
+already fixed in `934033f` (the switch labels carry `focus-within:ring`), as were the `role="img"`
+sample label and the `px` unit on the font-size buttons. Two were genuine and open:
+
+- **A live status longer than the row was hard-clipped, with no ellipsis.** `.chat-status-live`
+  sets `display: flex`, and `text-overflow: ellipsis` on a flex container does nothing; the sweep
+  span had no `min-width: 0` either. Measured before the fix: a 415 px string in a 142 px box, and
+  no ellipsis. The span now carries `min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap`, and the browser reports the same clipping *with* `background-clip: text`
+  still applied and the sweep still animating (`135% → 130.35%`).
+- **The Editor sample previewed a light panel under "Dark".** The `theme` prop the page already had
+  is now passed into the Editor section, and the sample resolves *Follow app* against it, using
+  the same two colours `lightEditorTheme` and `oneDark` do. Mutation-checked: forcing
+  `sampleIsDark = false` fails the new test.
+
+**A bug neither reviewer named, found by measuring reduced motion directly.** With
+`prefers-reduced-motion: reduce`, the dots stop correctly, but the sweep's `animationName` was
+still `chat-status-sweep`: `background: none` removes what the keyframes move, so the animation kept
+looping as a repaint of nothing for the whole turn. `animation: none` was added there, and the CSS
+test now asserts it in the sweep's own block rather than the media query as a whole.
+
+Also added: a `@media (forced-colors: active)` fallback, because forced colours drop
+`background-image` while `-webkit-text-fill-color: transparent` stays — which would have made the
+live words invisible in Windows High Contrast. And the status row keeps `pb-1` now that the rule is
+gone, so spacing rather than a divider separates it from the transcript.
+
+**The landing-header reviewer's one open item: a repeatable measurement.** Its SHOULD-FIX was that
+the DOM-level test (`396dbd2`) still could not prove the *rendered* result, and that my browser
+verification of the border and the no-shift claim was manual and would decay. `bun run
+acceptance:mobile` now has a chrome pass — no VM needed — that loads each surface at 390x844 and
+844x390 and asserts `border-bottom: 0px` on landing, `1px` on projects/connectors/settings, equal
+header heights (48 px on all four) and equal pane tops (48 px on all four, so removing the border
+moves nothing), plus `background: transparent`, `backdrop-filter: none`, `box-shadow: none` on
+landing so the border really was the only separator. Fourteen checks, all passing. Its own first
+version was wrong — it measured `[data-surface-pane]`, the first pane in DOM order, and "failed"
+on projects/connectors/settings with `pane tops=0`; the pane is now selected by the surface being
+measured, and the settings reading (48 px with a `display: flex` pane and its heading at 369 px) was
+confirmed to be a real layout, not a degenerate rect.
+
+**Verification:** `chrome-polish` 7, `chat-panel` 12, `settings-page` 27, `editor-preferences` 63,
+`explorer-editor-preferences` 21, `explorer-editor-reconfigure` 5 — **134 passing** across the six
+suites touched, plus `acceptance:mobile`'s 14 chrome checks in real Chromium.
+
+**Still open, unchanged:** the Explorer's editor inside a real browser (the guest VM does not run
+here), the 3 pre-existing `tests/surface.test.ts` failures, and the live pass of
+`acceptance:mobile`, which needs the VM and fails at its first click on a disabled
+`sidebar-nav-workspace` button — confirmed identical with these changes stashed.
