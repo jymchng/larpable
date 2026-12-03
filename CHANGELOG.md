@@ -253,7 +253,12 @@ toast per event; a mobile Tools stage. No execution architecture changed.
   only for a record whose `cwd` the backend actually knows. `ProcessInfo` never recorded one —
   `start` accepted a `cwd` and passed it to the runner but dropped it — so it now keeps it, and
   an unknown directory shows no button rather than a button that cannot work.
-- Verified: 18 new tests (`tests/processes-panel.test.tsx`), 39 passing across the touched
+- **`ProcessInfo.source`** (§6.2): who started the command, recorded per process rather than
+  assumed when rendering, and shown on every row — "Agent" beside "Server" is the distinction
+  §6.1 asks the list to make at a glance. It is `"agent"` today, honestly: the registry is the
+  agent's. The field is the seam for terminal-started commands, which are the real remaining half
+  of §6.
+- Verified: 20 new tests (`tests/processes-panel.test.tsx`), 39 passing across the touched
   suites, `bun run typecheck` clean, and a real Chromium walk (390×844: nav → Tools → Processes
   → list, no page errors).
 

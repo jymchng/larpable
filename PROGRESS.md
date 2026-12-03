@@ -34,7 +34,14 @@ PRD 08 is a large spec; this lands its §6, the part that was entirely absent fr
 - §6.3's other actions: **Copy command**, and **Open the working directory** (also §8). The
   latter needed a data fix — `ProcessInfo` never kept the `cwd` that `start` was already given,
   so it was unrepresentable; it is now recorded, and an unknown directory offers no button.
-- Verified: 18 new tests; typecheck clean; the cwd guard mutation-checked (removing it fails the
+- `ProcessInfo.source` (§6.2) added and shown per row ("Agent"). Deliberately *not* widened to
+  terminal pty sessions: a shell has no exit status to record, so pretending it does would be
+  inventing data. That is the honest remaining half of §6.
+- Audited the rest of the queue in `docs/prd-queue-status.md` — an evidence-based table for
+  PRDs 07/08/09, with every claim backed by a file path. Headline: 07 phases 1/2/4 and 08
+  phases 1/4 are done; 07 phase 5 (agent browser tools), 07 phase 6 and **all of PRD 09** are
+  not started (verified independently: zero `subagent|orchestrat|worktree` hits in `src/`).
+- Verified: 20 new tests; typecheck clean; the cwd guard and the source row both mutation-checked (removing it fails the
   test); Chromium walk
   at 390×844 reaching the list with no page errors. `tests/dashboard-regions.test.tsx` has one
   pre-existing failure (`DEBUG_POPOVER_ID` imported but undefined) — confirmed by stashing, not

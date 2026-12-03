@@ -1,0 +1,41 @@
+# PRD queue status — evidence-based audit (07 / 08 / 09)
+
+> **Updated 2026-12-03 after the audit.** The §6 row and item 1 below were written before the
+> Process Manager landed; both now record what the repository shows *after* it. The rest of the
+> audit was accurate and is unchanged.
+
+Verified 2026-12-03 by direct code search plus these runs:
+`vitest run tests/gateway tests/preview-service-worker.test.ts tests/browser-tabs.test.ts` → 532 passed;
+`vitest run tests/ports tests/terminal-*` → 107 passed;
+`LARPABLE_GUEST_TESTS=1 vitest run tests/guest/environment.guest.test.ts` → passed (real Unkernel guest boots, 15.3 s).
+
+This file records what the *repository* shows, not what PROGRESS.md claims.
+
+| PRD | area | status | evidence (file paths) | what remains |
+|---|---|---|---|---|
+| 07 P1 | Guest networking, port discovery, lifecycle | DONE | `src/env/guest-connect.ts`, `src/ports/{proc-net-tcp,ss,registry,discovery,http-probe,access,stop}.ts`, `tests/ports/*` (74 tests), `docs/evidence/ports/` | — |
+| 07 P2 | Port gateway: HTTP, WebSocket, SSE, keep-alive, cookies | DONE | `src/gateway/{http,pool,parse,headers,cookies,port-route,websocket,websocket-frames,websocket-handshake,ws-bridge,html-inject,install}.ts`, `tests/gateway/*` + `tests/preview-service-worker.test.ts`, `docs/evidence/hmr/summary.md` (18/18) | — |
+| 07 P3 | Browser UI: tabs, address bar, navigation | PARTIAL | `src/ui/{browser-tabs,preview-browser,preview-address,port-browser,preview-pane,preview-frame}.ts(x)`, `tests/browser-tabs.test.ts`, `tests/preview-address.test.ts` | External URLs refused by design (`preview-address.ts:119-130`); no custom viewport dimensions (`src/ui/viewport.ts` has 3 fixed presets) |
+| 07 P4 | Dev workflow: Ports panel, terminal URL links, notices | DONE | `src/ui/ports-panel.tsx`, `src/ports/terminal-urls.ts`, `src/ui/terminal-links.ts`, `tests/ports-panel.test.tsx` | — |
+| 07 P5 | Agent browser tools (navigate/screenshot/snapshot/click/console/network) | NOT STARTED | `src/agent/tools/preview.ts` contains only `publish_preview`, `preview_status`; no DOM/a11y/console capture anywhere (`grep accessibilityTree\|outerHTML\|screenshot` → none) | Whole tool family, interaction arbitration, activity grouping |
+| 07 P6 | IDE integration: composer browser context, source maps, downloads | NOT STARTED | no `browser` kind in `src/composer/mentions.ts`; no `content-disposition` handling (`public/preview-sw.js`, `src/gateway/*`); `src/preview/sandbox.ts` excludes `allow-downloads` | `@browser` context, error→source navigation, downloads/uploads through the gateway |
+| 07 P7 | Hardening: preview origin, multi-workspace, observability | PARTIAL | `docs/preview-origin-plan.md` = explicitly deferred by the user; app boots one `ExecutionEnvironment` (`src/ui/use-environment.ts`); gateway isolation only unit-tested (`tests/gateway/port-route.test.ts`) | Separate preview origin (deferred), real multi-workspace concurrency, gateway diagnostics (§17) |
+| 08 P1 | Execution contracts | DONE | `src/env/execution.ts` (`openShell`, `TerminalSession`, `ShellOptions`), `src/env/unkernel-environment.ts`, `src/env/shell.ts`, `tests/terminal-shell*.test.ts` | — |
+| 08 P2 | Terminal | PARTIAL | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`; xterm + `@xterm/addon-fit` | No search-in-output (no `@xterm/addon-search` in `package.json`); no font-size control (`terminal-panel.tsx:700` hardcodes 12.5); no tab rename or restart (`terminal-tabs.ts` exports only add/close/active); cwd is a constant (`App.tsx:837` `cwd={DEFAULT_WORKSPACE_PATH}`) |
+| 08 §6 | Process Manager UI | PARTIAL (was NOT IMPLEMENTED — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | Terminal-started processes are still not tracked (the registry is the agent's), no `pid`, and no reconcile on a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
+| 08 P4 | Development servers | DONE (via 07) | `src/ports/http-probe.ts` readiness probe, `ports-panel.tsx` Open in Browser / New Tab / Copy / Stop | "Restart server" action absent |
+| 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
+| 09 | Concurrent agents / subagent orchestration (all 7 phases) | NOT STARTED | `grep -ri "subagent\|orchestrator\|worktree\|delegate"` over `src` + `tests` → one hit, `src/workspace/types.ts:190` (a `.worktrees` ignore-list literal); no orchestrator module (`src/agent/` = `background,claims,loop,page-lifecycle,prompt,session,tools`); no git or worktree code (`grep '"git"'` → a comment); no concurrency settings; only unrelated Worker is `src/connectors/auth/vault-worker.ts` | Everything: task/run model, worker execution, worktrees, delegation tools, integration, UI, hardening. Accidental groundwork only: `agent/session.ts:119` (concurrent `send` throws), `ui/chat-controller.ts` FIFO queue, `agent/background.ts` Web Lock |
+
+## Highest-value next three
+
+1. ~~**PRD 08 §6 — Process Manager UI + unified process model.**~~ **Done** (commits `3bb789f`, `12634fd`, and the `source` field after them): the panel exists, and `ProcessInfo` gained `cwd` and `source`. What is left of this item is the *terminal half*: `ProcessRegistry` still only sees agent commands, because a terminal session is a pty with no exit status to record. That is the next step for this area, not a fresh start.
+2. **PRD 07 Phase 5 — agent browser tools.** The gateway, WebSocket bridge and discovery already provide every capability needed; add a browser tool module under `src/agent/tools/` that drives the preview frame / port browser. Without it the agent cannot see the app it built — the biggest remaining product gap in 07.
+3. **PRD 08 Phase 2 gaps — terminal search, font size, tab rename/restart, live cwd.** Small additive changes (`package.json` search addon, `src/ui/terminal-*.ts`, `App.tsx`) that separate a good terminal from a finished one.
+
+## Cannot be completed or verified in this environment
+
+- **Full Chromium acceptance renders** (`bun run acceptance:ports`, `acceptance:hmr`): both need a headless browser plus a ~5 min guest boot per viewport. Chromium and network exist, but `docs/evidence/ports/summary.md` shows the guest's `bun` download failing on TLS, so these runs are flaky by environment rather than by code.
+- **PRD 09 end-to-end**: needs a real `git` binary inside the guest; no git or worktree support exists anywhere in the repo yet, so the prerequisite itself is unverified.
+- **Multi-workspace isolation** (07 §8/§15, 09's "one shared Unkernel workspace"): the app boots exactly one `ExecutionEnvironment` (`src/ui/use-environment.ts`), so cross-workspace routing is unit-tested only.
+- **Separate preview origin** is user-deferred (`docs/preview-origin-plan.md`): not missing work, do not implement without the user asking.

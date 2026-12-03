@@ -30,7 +30,7 @@
 import { CircleStop, Copy, FolderOpen, Info } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import type { ProcessInfo, ProcessState } from "@/agent/tools/processes";
+import type { ProcessInfo, ProcessSource, ProcessState } from "@/agent/tools/processes";
 import { Button } from "@/ui/components/button";
 import { cn } from "@/lib/utils";
 
@@ -92,6 +92,18 @@ export function processStatusLabel(state: ProcessState, exitCode: number | null)
       return "Stopped";
     case "failed":
       return "Failed";
+  }
+}
+
+/** §6.2's `source`, in the few words a row can carry. */
+export function processSourceLabel(source: ProcessSource): string {
+  switch (source) {
+    case "terminal":
+      return "Terminal";
+    case "agent":
+      return "Agent";
+    case "application":
+      return "Larpable";
   }
 }
 
@@ -236,6 +248,11 @@ export function ProcessesList({
                     className="text-muted-foreground shrink-0 text-[10px] font-medium tracking-wide uppercase"
                   >
                     {processKindLabel(kind)}
+                  </span>
+                  {/* Who started it. Always that short word rather than an icon: "Agent" beside
+                      "Server" is the one distinction §6.1 asks the list to make at a glance. */}
+                  <span data-testid="process-source" className="text-muted-foreground shrink-0 text-[10px]">
+                    {processSourceLabel(process.source)}
                   </span>
                   <span
                     data-testid="process-status"

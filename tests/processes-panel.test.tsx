@@ -12,6 +12,7 @@ import {
   formatDuration,
   isRunning,
   processKindLabel,
+  processSourceLabel,
   processStatusLabel,
   stateClasses,
 } from "../src/ui/processes-panel";
@@ -27,6 +28,7 @@ function record(extra: Partial<ProcessInfo> = {}): ProcessInfo {
     stdout: "",
     stderr: "",
     cwd: "/home/user/project",
+    source: "agent",
     startedAt: 0,
     durationMs: 1200,
     truncated: false,
@@ -94,6 +96,21 @@ describe("processStatusLabel", () => {
     expect(processStatusLabel("exited", null)).toBe("Exited");
     expect(processStatusLabel("cancelled", null)).toBe("Stopped");
     expect(processStatusLabel("failed", null)).toBe("Failed");
+  });
+});
+
+describe("processSourceLabel", () => {
+  it("names who started the command", () => {
+    // §6.1: the list must distinguish agent-initiated commands from the rest, so every source
+    // has a word and no two share one.
+    expect(processSourceLabel("terminal")).toBe("Terminal");
+    expect(processSourceLabel("agent")).toBe("Agent");
+    expect(processSourceLabel("application")).toBe("Larpable");
+  });
+
+  it("is shown on the row", () => {
+    const el = render(<ProcessesList processes={[record({ source: "terminal" })]} />);
+    expect(el.querySelector('[data-testid="process-source"]')?.textContent).toBe("Terminal");
   });
 });
 

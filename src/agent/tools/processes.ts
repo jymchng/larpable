@@ -21,6 +21,9 @@ const CAPTURE_LIMIT = 64 * 1024;
 
 export type ProcessState = "running" | "exited" | "cancelled" | "failed";
 
+/** PRD 08 §6.2: who started the command. */
+export type ProcessSource = "terminal" | "agent" | "application";
+
 export interface ProcessInfo {
   id: string;
   command: string;
@@ -32,6 +35,15 @@ export interface ProcessInfo {
    * runner's own default, which this record does not know.
    */
   cwd: string | null;
+  /**
+   * Who started it (PRD 08 §6.2's `source`).
+   *
+   * `"agent"` today, and honestly so: this registry is the agent's, and nothing else has a hook
+   * into it yet. The field exists as the seam for terminal-started commands, and a value is
+   * recorded per process rather than assumed at render time so that a second writer can appear
+   * without every reader changing.
+   */
+  source: ProcessSource;
   state: ProcessState;
   /** Exit status once finished, `null` while running or after a signal. */
   exitCode: number | null;
@@ -76,6 +88,8 @@ export class ProcessRegistry {
     options: {
       signal?: AbortSignal;
       cwd?: string;
+      /** Who started it. Defaults to `"agent"`: this registry is the agent's. */
+      source?: ProcessSource;
       timeoutMs?: number;
       /** Called for every chunk as it arrives, before it is captured. */
       onOutput?: (stream: "stdout" | "stderr", text: string) => void;
@@ -89,6 +103,7 @@ export class ProcessRegistry {
       id,
       command,
       cwd: options.cwd ?? null,
+      source: options.source ?? "agent",
       state: "running",
       exitCode: null,
       stdout: "",
