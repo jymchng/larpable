@@ -10,7 +10,6 @@ import { DEFAULT_STAGE, type PaneStage } from "@/ui/stage";
 import { WorkspaceBottomNav } from "@/ui/workspace-nav";
 import { WorkspaceDrawer } from "@/ui/workspace-drawer";
 import { ToolsBackBar, ToolsMenu } from "@/ui/tools-menu";
-import { ProjectSelector } from "@/ui/project-selector";
 import type { InspectorTabKind } from "@/ui/preferences";
 import { useAppHeight, useSoftKeyboardOpen, viewportRoom } from "@/ui/use-app-height";
 import { useWorkspaceIntents } from "@/workspace/intents";
@@ -156,12 +155,7 @@ export function Dashboard({
   bottomPanelVisible = false,
   initialStage = DEFAULT_STAGE,
   terminalRequest = 0,
-  projects = [],
-  activeProjectId = null,
   activeProjectName = null,
-  projectsBusy = false,
-  projectsUnavailable = false,
-  onOpenProject,
   onNewProject,
   onOpenProjects,
   onOpenHome,
@@ -283,7 +277,7 @@ export function Dashboard({
       data-testid="app-shell"
       data-room={room}
       data-keyboard={keyboardOpen ? "true" : "false"}
-      className="bg-background text-foreground flex min-h-0 flex-col overflow-x-clip"
+      className="bg-background text-foreground relative flex min-h-0 flex-col overflow-x-clip"
     >
       {/*
         On a phone this is the one header bar: the shell's own header and surface switcher
@@ -295,11 +289,11 @@ export function Dashboard({
       <header
         data-testid="workspace-header"
         data-top-chrome=""
+        // No bar: the sidebar toggle and the wordmark float over the panes' top-left corner and
+        // the inspector toggle over the top-right. The header itself lets presses through
+        // (`pointer-events-none`); only its controls take them.
         className={cn(
-          "relative flex shrink-0 items-center gap-1 border-b px-1.5 sm:px-2",
-          room === "roomy"
-            ? "pt-[max(0.35rem,var(--safe-top))] pb-1"
-            : "pt-[max(0.35rem,var(--safe-top))] pb-1 max-lg:pt-[max(0.125rem,var(--safe-top))] max-lg:pb-0.5",
+          "pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1 px-1 pt-[max(0.35rem,var(--safe-top))] [&>*]:pointer-events-auto",
           keyboardOpen && room === "tiny" && "max-lg:hidden",
         )}
       >
@@ -351,32 +345,22 @@ export function Dashboard({
           </div>
         ) : null}
 
-        {/* The wordmark is chrome a narrow phone cannot afford beside the project chip; Home is
-            in the drawer there. */}
-        <div className="flex items-center gap-1.5 max-sm:hidden">
-          <span className="text-xs font-semibold tracking-[0.14em] uppercase">Larpable</span>
-        </div>
-
-        {/* Which project the workspace is working on — and the way to change it without
-            leaving. The chip truncates, so a long project name cannot push the status off
-            a 320 px bar. */}
-        <ProjectSelector
-          projects={projects}
-          activeProjectId={activeProjectId}
-          activeProjectName={activeProjectName}
-          busy={projectsBusy}
-          unavailable={projectsUnavailable}
-          onOpenProject={onOpenProject ?? (() => undefined)}
-          onNewProject={onNewProject ?? (() => undefined)}
-          onOpenProjects={onOpenProjects ?? (() => undefined)}
-        />
-
-        {/* The tagline is a laptop-luxury sentence: the workspace header's mobile bar has
-            a project name and a status to fit, and the panes below say what the product
-            does far better than a sentence about it. */}
-        <p className="text-muted-foreground hidden text-xs lg:block lg:text-[13px]">
-          Websites, built inside a Linux machine in your browser.
-        </p>
+        {/* The Larpable wordmark is the way back to the landing page (it replaced the project
+            dropdown; projects are switched from the sidebar's Projects). A real link, so it
+            also opens in a new tab; a plain click navigates in place through `onOpenHome`. */}
+        <a
+          href="/"
+          data-testid="workspace-home-link"
+          aria-label="Larpable home"
+          onClick={(event) => {
+            if (onOpenHome === undefined || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+            event.preventDefault();
+            onOpenHome();
+          }}
+          className="inline-flex min-h-9 items-center rounded-md px-1.5 text-xs font-semibold tracking-[0.14em] uppercase hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11"
+        >
+          Larpable
+        </a>
 
         {/* The right edge: the inspector toggle (a desktop column, so desktop only). The
             command palette and Settings moved into the sidebar — the drawer below `lg`,
@@ -392,7 +376,8 @@ export function Dashboard({
         data-tools-view={toolsView}
         data-inspector-open={inspectorVisible ? "true" : "false"}
         data-testid="main-panes"
-        className="flex min-h-0 flex-1 flex-col lg:flex-row"
+        // Below `lg` the floating header controls sit over this top padding, not over content.
+        className="flex min-h-0 flex-1 flex-col pt-[calc(2.75rem+var(--safe-top))] lg:flex-row lg:pt-0"
       >
         <section
           id="agent-pane"
@@ -415,7 +400,7 @@ export function Dashboard({
             where the panes are columns and need naming. A phone's bottom bar already names
             the surface it is showing.
           */}
-          <div className="hidden items-center justify-between gap-1.5 border-b px-1.5 py-0.5 sm:px-2 sm:py-0.5 lg:flex">
+          <div className="hidden min-h-11 items-center justify-between gap-1.5 border-b py-0.5 pr-1.5 pl-[9.5rem] sm:pr-2 lg:flex">
             <h2
               id="agent-heading"
               className="text-muted-foreground hidden text-[11px] font-semibold tracking-[0.1em] uppercase lg:block"
@@ -479,7 +464,7 @@ export function Dashboard({
         >
           <h2
             id="preview-heading"
-            className="text-muted-foreground hidden border-b px-1.5 py-0.5 text-[11px] font-semibold tracking-[0.1em] uppercase sm:px-2 lg:block"
+            className="text-muted-foreground hidden min-h-11 shrink-0 items-center border-b py-0.5 pr-12 pl-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase sm:pl-2 lg:flex"
           >
             Preview
           </h2>

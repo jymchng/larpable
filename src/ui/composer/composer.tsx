@@ -720,10 +720,14 @@ export function Composer({
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onDrop={onDrop}
+          // The landing page's hero keeps its card. In the workspace chat the field has no box
+          // of its own (user request): the input and its toolbar sit directly on the pane.
           className={cn(
-            "bg-card focus-within:border-primary/60 focus-within:ring-ring/30 relative rounded-xl border shadow-xs transition-colors focus-within:ring-[3px]",
-            hero ? "p-2" : "p-1",
-            dragActive && "border-primary ring-primary/40 border-dashed ring-[3px]",
+            "relative rounded-xl transition-colors",
+            hero
+              ? "bg-card focus-within:border-primary/60 focus-within:ring-ring/30 border p-2 shadow-xs focus-within:ring-[3px]"
+              : "p-0",
+            dragActive && "border-primary ring-primary/40 border border-dashed ring-[3px]",
           )}
         >
           {listOpen ? (

@@ -287,12 +287,11 @@ try {
         drawerClosed && afterDrawer.stage === "agent",
       );
 
-      // 9. The project selector (a sheet below 768, a popover above).
-      await page.locator("[data-testid=project-selector]").click();
-      await page.waitForTimeout(350);
-      await shot(page, `${tag}-workspace-project-selector`);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
+      // 9. The header's Larpable link (it replaced the project selector) leads home.
+      expect(
+        `${tag}: the header's Larpable link points at the landing page`,
+        (await page.locator("[data-testid=workspace-home-link]").getAttribute("href")) === "/",
+      );
     } else {
       // Desktop: the inspector open, and the split layout.
       const toggle = page.locator("[data-testid=inspector-toggle]");

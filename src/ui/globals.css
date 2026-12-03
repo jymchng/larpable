@@ -608,3 +608,11 @@
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/*
+ * No header bar on the workspace at any size: the shell's top bar steps aside there too (its
+ * only content is the wordmark, which floats over the workspace instead — `dashboard.tsx`).
+ */
+[data-surface="workspace"] header[data-shell-chrome] {
+  display: none;
+}

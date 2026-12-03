@@ -143,7 +143,7 @@ export function ChatPanel({
       commands: "chat-slash-suggestions",
     },
     label: "Ask the agent to build or change something",
-    className: "border-t px-1.5 py-1",
+    className: "px-1.5 py-1",
     sessionId,
     ...(blocked ? { placeholder: "The agent is not available yet." } : {}),
   };

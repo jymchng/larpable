@@ -88,7 +88,7 @@ describe("SystemStatusPage", () => {
 
   it("names the machine's sections, with the operations and the image line", () => {
     const html = renderToStaticMarkup(page());
-    expect(html).toContain('data-testid="status-section-browser"');
+    expect(html).not.toContain('data-testid="status-section-browser"');
     expect(html).toContain('data-testid="status-section-environment"');
     // The Linux image is stated next to the machine it describes.
     expect(html).toContain("Linux image");
@@ -104,10 +104,10 @@ describe("SystemStatusPage", () => {
     }
   });
 
-  it("lists the browser's requirements, and the probe's problems when one is missing", () => {
+  it("has no Browser section, and an unsupported browser still cannot boot from here", () => {
     const html = renderToStaticMarkup(page());
-    expect(html).toContain("Kernel can boot");
-    expect(html).toContain("3/3");
+    expect(html).not.toContain("Kernel can boot");
+    expect(html).not.toContain('data-testid="status-browser-verdict"');
 
     const unsupported = evaluateSupport({
       crossOriginIsolated: false,
@@ -124,9 +124,8 @@ describe("SystemStatusPage", () => {
         },
       }),
     );
-    expect(broken).toContain("This browser cannot boot the kernel.");
-    expect(broken).toContain('data-testid="status-browser-problems"');
-    expect(broken).toContain("WebAssembly JSPI");
+    expect(broken).not.toContain('data-testid="status-browser-problems"');
+    expect(broken).toContain("This browser cannot boot the Linux environment.");
   });
 
   it("renders version without standalone-page navigation", () => {

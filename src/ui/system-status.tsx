@@ -12,8 +12,8 @@
  * - **Environment operations** (boot, self-test, shutdown, retry) live here, in the
  *   `EnvironmentPanel` body they already own. This page is their only home; the debug
  *   popover and the Settings page no longer render them.
- * - **Browser requirements** live here: the verdict, the count, and the probe's own
- *   problem list when something is missing.
+ * - **Browser requirements** have no section of their own (removed at the user's request);
+ *   a browser that cannot boot still says so through the environment panel below.
  * - **The Linux image** line lives here, next to the machine it describes.
  *
  * The workspace keeps only a compact indicator (the header chip) that navigates here;
@@ -90,12 +90,6 @@ export function SystemStatusPage({
   version,
   className,
 }: SystemStatusProps): ReactNode {
-  const passed = [
-    support.probe.jspi,
-    support.probe.crossOriginIsolated,
-    support.probe.sharedArrayBuffer,
-  ].filter(Boolean).length;
-
   return (
     <div
       className={cn("min-h-0 flex-1 overflow-y-auto", className)}
@@ -129,22 +123,6 @@ export function SystemStatusPage({
           defaultOpen
         >
           <StatusFacts input={statusInput} className="text-[12px]" />
-        </StatusSection>
-
-        <StatusSection title="Browser" testId="status-section-browser">
-          <p data-testid="status-browser-verdict" className="text-[12.5px]">
-            {support.ok
-              ? `Kernel can boot: all three requirements are met (${String(passed)}/3).`
-              : "This browser cannot boot the kernel."}
-            {support.simulated ? " (simulated probe)" : ""}
-          </p>
-          {support.problems.length > 0 ? (
-            <ul data-testid="status-browser-problems" className="text-muted-foreground mt-1.5 space-y-1 text-[11.5px]">
-              {support.problems.map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          ) : null}
         </StatusSection>
 
         <StatusSection title="Linux environment" testId="status-section-environment">

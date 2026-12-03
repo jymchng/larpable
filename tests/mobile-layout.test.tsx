@@ -162,7 +162,7 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
 
     // The bottom bar already names the visible surface; the `<h2>` returns at `lg`.
     expect(html).toMatch(/id="agent-heading"[^>]*class="[^"]*hidden[^"]*lg:block/);
-    expect(html).toMatch(/id="preview-heading"[^>]*class="[^"]*hidden[^"]*lg:block/);
+    expect(html).toMatch(/id="preview-heading"[^>]*class="[^"]*hidden[^"]*lg:(block|flex)/);
     // `aria-labelledby` may point at hidden content, so the pane keeps its name.
     expect(html).toContain('aria-labelledby="agent-heading"');
     expect(html).toContain('aria-labelledby="preview-heading"');
@@ -186,11 +186,13 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
     expect(html).toContain('data-testid="terminal-slot"');
   });
 
-  it("carries the mobile chrome: hamburger and project selector, without overflow actions", () => {
+  it("carries the mobile chrome: sidebar toggle and the Larpable home link, without overflow actions", () => {
     const html = dashboard();
 
     expect(html).toContain('data-testid="workspace-menu-toggle"');
-    expect(html).toContain('data-testid="project-selector"');
+    expect(html).toContain('data-testid="workspace-home-link"');
+    expect(html).toMatch(/data-testid="workspace-home-link"[^>]*href="\/"|href="\/"[^>]*data-testid="workspace-home-link"/);
+    expect(html).not.toContain('data-testid="project-selector"');
     expect(html).not.toContain('data-testid="workspace-overflow-toggle"');
     expect(html).not.toContain('data-testid="overflow-open-settings"');
     expect(html).not.toContain('data-testid="overflow-reload-preview"');
