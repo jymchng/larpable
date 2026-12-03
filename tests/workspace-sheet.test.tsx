@@ -187,8 +187,8 @@ describe("the workspace drawer", () => {
       "drawer-open-build",
       "drawer-new-project",
       "drawer-open-projects",
-      "drawer-open-status",
       "drawer-open-settings",
+      "drawer-login",
     ]) {
       expect(document.querySelector(`[data-testid=${JSON.stringify(row)}]`)).not.toBeNull();
     }

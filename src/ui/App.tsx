@@ -712,8 +712,8 @@ export function App() {
   const workspaceChangesCount = deriveChanges(chat.state.entries).length;
   const workspaceBuildLabel =
     build.status.kind === "none" ? null : build.status.kind === "running" ? "building" : build.status.kind;
-  // The command palette's open state. Declared before the workspace, whose phone header and
-  // drawer open it (a phone has no shortcut keys).
+  // The command palette's open state. Declared before the workspace, whose drawer opens it
+  // (a phone has no shortcut keys); the sidebar opens it too.
   const [paletteOpen, setPaletteOpen] = useState(false);
   const workspace = (
     <Dashboard
@@ -736,6 +736,9 @@ export function App() {
       onOpenHome={() => setSurface("landing")}
       onOpenConnectors={() => openConnectors()}
       onOpenPalette={() => setPaletteOpen(true)}
+      // The header's sidebar toggle: the AppSidebar from `lg` up, the drawer below it.
+      onToggleSidebar={() => updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed })}
+      sidebarCollapsed={preferences.sidebarCollapsed}
       theme={preferences.theme}
       onToggleTheme={() =>
         updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
@@ -1028,17 +1031,31 @@ export function App() {
   // ---------------------------------------------------------------------------
   // The shell: sidebar left, one surface right, switcher strip on a phone.
   // ---------------------------------------------------------------------------
-  const sidebar = (
+  // One sidebar, two presentations: the desktop rail, and the phone's sheet (the shell
+  // header's sidebar toggle), whose rows close the sheet before they act.
+  const renderSidebar = (presentation: "rail" | "sheet", close: () => void = () => undefined) => (
     <AppSidebar
+      presentation={presentation}
       collapsed={preferences.sidebarCollapsed}
       onToggleCollapsed={() => updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed })}
       surface={surface}
       onNavigate={(target) => {
+        close();
         if (target === "templates") navigateToTemplates();
         else setSurface(target);
       }}
-      onNewProject={() => setSurface("landing")}
-      onOpenProject={openProjectFromList}
+      onOpenPalette={() => {
+        close();
+        setPaletteOpen(true);
+      }}
+      onNewProject={() => {
+        close();
+        setSurface("landing");
+      }}
+      onOpenProject={(id) => {
+        close();
+        openProjectFromList(id);
+      }}
       projects={sortedProjects}
       activeProjectId={projects.state.active?.id ?? null}
       projectsUnavailable={!machineReady}
@@ -1050,6 +1067,7 @@ export function App() {
       helpUrl="https://github.com/jymchng/larpable#readme"
     />
   );
+  const sidebar = renderSidebar("rail");
 
   return (
     <WorkspaceServiceContext.Provider value={workspaceService}>
@@ -1064,6 +1082,7 @@ export function App() {
         workspace={workspace}
         settings={settingsPage}
         connectors={connectorsPage}
+        phoneSidebar={(close) => renderSidebar("sheet", close)}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a

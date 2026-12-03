@@ -154,7 +154,7 @@ describe("the bottom bar on a phone", () => {
 });
 
 describe("the workspace header on a phone", () => {
-  it("offers the command palette to a thumb, and is measured for the toast offset", () => {
+  it("reaches the command palette through the sidebar drawer, and is measured for the toast offset", () => {
     let opened = 0;
     mount(
       <Dashboard
@@ -167,17 +167,19 @@ describe("the workspace header on a phone", () => {
     );
     const header = document.querySelector("[data-testid=workspace-header]");
     expect(header?.hasAttribute("data-top-chrome")).toBe(true);
-    const palette = document.querySelector<HTMLButtonElement>("[data-testid=palette-toggle]");
-    expect(palette).not.toBeNull();
-    // A phone control: hidden from `lg` up, where the shortcut is.
-    expect(palette?.className).toContain("lg:hidden");
-    act(() => palette!.click());
+    // The header carries no palette button any more: the drawer's row is the thumb's way in.
+    expect(document.querySelector("[data-testid=palette-toggle]")).toBeNull();
+    act(() => document.querySelector<HTMLButtonElement>("[data-testid=workspace-menu-toggle]")!.click());
+    act(() => document.querySelector<HTMLButtonElement>("[data-testid=drawer-open-palette]")!.click());
     expect(opened).toBe(1);
   });
 
-  it("has no palette button when there is no palette to open", () => {
-    const html = renderToStaticMarkup(<Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} />);
+  it("has no palette or settings button in the header, even when both can be opened", () => {
+    const html = renderToStaticMarkup(
+      <Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} onOpenPalette={noop} onOpenSettings={noop} />,
+    );
     expect(html).not.toContain('data-testid="palette-toggle"');
+    expect(html).not.toContain('data-testid="settings-toggle"');
   });
 });
 

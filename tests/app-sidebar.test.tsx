@@ -134,6 +134,41 @@ describe("AppSidebar", () => {
     expect(html).not.toContain("Recent projects");
   });
 
+  it("carries the command palette (with its chord) and an inert Login beside Settings", () => {
+    const events: string[] = [];
+    mount(<AppSidebar {...sidebarProps({ onOpenPalette: () => events.push("palette") })} />);
+    expect(container!.querySelector('[data-testid="sidebar-nav-settings"]')).not.toBeNull();
+    const palette = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-open-palette"]')!;
+    expect(palette.textContent).toContain("Command palette");
+    expect(palette.textContent).toContain("Ctrl+K");
+    act(() => palette.click());
+    expect(events).toEqual(["palette"]);
+    const login = container!.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(login.disabled).toBe(true);
+    expect(login.title).toMatch(/not available/);
+  });
+
+  it("keeps the palette and Login named in the collapsed rail", () => {
+    const html = renderToStaticMarkup(
+      <AppSidebar {...sidebarProps({ collapsed: true, onOpenPalette: () => undefined })} />,
+    );
+    expect(html).toMatch(/data-testid="sidebar-open-palette"[^>]*aria-label="Command palette"/);
+    expect(html).toMatch(/data-testid="sidebar-login"[^>]*aria-label="Login"/);
+    expect(html).toContain('data-testid="sidebar-open-palette-tip"');
+  });
+
+  it("renders expanded and without a collapse control as the phone's sheet", () => {
+    const html = renderToStaticMarkup(
+      <AppSidebar {...sidebarProps({ collapsed: true, presentation: "sheet" })} />,
+    );
+    expect(html).toContain('data-testid="app-sidebar-sheet"');
+    expect(html).toContain('data-collapsed="false"');
+    expect(html).not.toContain('id="app-sidebar"');
+    expect(html).not.toContain('data-testid="sidebar-collapse-toggle"');
+    expect(html).toContain('data-testid="sidebar-nav-settings"');
+    expect(html).toContain('data-testid="sidebar-login"');
+  });
+
   it("offers help only when it has a real URL", () => {
     expect(
       renderToStaticMarkup(<AppSidebar {...sidebarProps()} />),

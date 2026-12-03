@@ -16,6 +16,10 @@
  *   navigation system. On a phone the workspace hides the shell's header and surface
  *   switcher (one header bar, not three), so the app destinations those carried — Home,
  *   Connectors, Settings, the command palette — are listed here, under "App".
+ * - **App controls live here, not in the header.** The workspace header keeps only the
+ *   sidebar toggle, the project chip and the inspector toggle; the command palette, Settings
+ *   and Login are rows here whenever the drawer renders (the same three sit in `AppSidebar`
+ *   on the desktop, where the header's toggle collapses that sidebar instead).
  * - **Rows, not cards.** The drawer is a menu; hairline groups and spacing do the
  *   structuring, and nothing inside it needs a border of its own.
  * - **It closes on use.** Navigating from the drawer closes it — a drawer that stays
@@ -27,13 +31,33 @@
  * implementation for both the drawer and the bottom sheets, so the two can never drift.
  */
 
-import { Command, Hammer, Home, ListChecks, Plug, Plus, FolderKanban, type LucideIcon } from "lucide-react";
+import {
+  Command,
+  FolderKanban,
+  Hammer,
+  Home,
+  ListChecks,
+  LogIn,
+  Plug,
+  Plus,
+  Settings as SettingsIcon,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Sheet } from "@/ui/components/sheet";
 import { STAGE_ICON } from "@/ui/workspace-nav";
 import { STAGE_LABEL, WORKSPACE_NAV_STAGES, type PaneStage } from "@/ui/stage";
 import { cn } from "@/lib/utils";
+
+/** The palette's chord as `use-shortcuts.ts` binds it (Ctrl or Cmd + K). */
+export const PALETTE_SHORTCUT = "Ctrl+K";
+
+/**
+ * Why Login is a disabled control: there are no accounts. Projects, settings and keys all
+ * live in this browser, so the control says so rather than pretending to sign anyone in.
+ */
+export const LOGIN_UNAVAILABLE_HINT = "Accounts are not available yet — your work stays in this browser";
 
 export interface WorkspaceDrawerProps {
   open: boolean;
@@ -167,17 +191,23 @@ export function WorkspaceDrawer({
           <DrawerRow
             icon={Command}
             label="Command palette"
+            hint="Search every command"
+            shortcut={PALETTE_SHORTCUT}
             onClick={compose(onClose, onOpenPalette)}
             testId="drawer-open-palette"
           />
         ) : null}
-        <DrawerRow icon={STAGE_ICON.tools} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
+        <DrawerRow icon={SettingsIcon} label="Settings" onClick={compose(onClose, onOpenSettings)} testId="drawer-open-settings" />
+        {/* Not implemented: no accounts exist, so the row is present but inert, with the reason. */}
+        <DrawerRow icon={LogIn} label="Login" hint={LOGIN_UNAVAILABLE_HINT} disabled onClick={noop} testId="drawer-login" />
       </DrawerGroup>
 
       <p className="text-muted-foreground mt-2 px-2 pb-1 text-right font-mono text-[12px] lg:text-[10px]">v{version}</p>
     </Sheet>
   );
 }
+
+const noop = (): void => undefined;
 
 /** Two verbs in one handler, in the order a navigation row needs them: close, then go. */
 function compose(onClose: () => void, go: () => void): () => void {
@@ -203,14 +233,19 @@ function DrawerRow({
   icon: Icon,
   label,
   hint,
+  shortcut,
   active = false,
+  disabled = false,
   onClick,
   testId,
 }: {
   icon: LucideIcon;
   label: string;
   hint?: string;
+  /** A keyboard chord shown at the row's end. */
+  shortcut?: string;
   active?: boolean;
+  disabled?: boolean;
   onClick: () => void;
   testId: string;
 }): ReactNode {
@@ -222,9 +257,11 @@ function DrawerRow({
         data-selected={active ? "true" : "false"}
         aria-pressed={active}
         title={hint}
+        disabled={disabled}
+        aria-keyshortcuts={shortcut === undefined ? undefined : "Control+K Meta+K"}
         onClick={onClick}
         className={cn(
-          "flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-[14px] lg:text-[13px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 text-[14px] lg:text-[13px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
           active
             ? "bg-accent text-foreground [&_svg]:text-primary"
             : "text-foreground/85 hover:bg-accent/60 hover:text-foreground",
@@ -232,6 +269,9 @@ function DrawerRow({
       >
         <Icon aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 text-left">{label}</span>
+        {shortcut !== undefined ? (
+          <kbd className="text-muted-foreground font-mono text-[11px] lg:text-[10px]">{shortcut}</kbd>
+        ) : null}
       </button>
     </li>
   );
