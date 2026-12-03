@@ -512,8 +512,7 @@
   [data-surface="projects"] [data-surface-pane="projects"],
   [data-surface="workspace"] [data-surface-pane="workspace"],
   [data-surface="connectors"] [data-surface-pane="connectors"],
-  [data-surface="settings"] [data-surface-pane="settings"],
-  [data-surface="status"] [data-surface-pane="status"] {
+  [data-surface="settings"] [data-surface-pane="settings"] {
     display: flex;
   }
 }
@@ -626,9 +625,10 @@
  * The landing page has no rule under its header (user request: "remove the line before the
  * sidebar toggle and Larpable header"). On Home the header is only the wordmark and the
  * sidebar toggle — a divider under two pieces of chrome drew an edge the discovery page does
- * not have, and the hero's own top margin already separates them. Scoped to `landing`: the
- * Projects and Connectors surfaces are ordinary list pages whose content starts right at that
- * edge, and there the rule is what keeps a scrolling list from running into the bar.
+ * not have, and the hero's own top padding (`pt-14 sm:pt-20`) already separates them. Scoped to
+ * `landing`: the Projects and Connectors surfaces are ordinary list pages whose content starts
+ * right at that edge, and there the rule is what keeps a scrolling list from running into the
+ * bar.
  */
 [data-surface="landing"] header[data-shell-chrome] {
   border-bottom-width: 0;

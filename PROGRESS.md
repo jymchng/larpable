@@ -352,3 +352,31 @@ running and wrote to files after this work had been committed — it overwrote
 were restored (`git checkout HEAD --`). The rewritten `editor.tsx` was not adopted: it moved the
 font-size media queries out of the editor theme into wrapper classes, which breaks the phone-rule
 assertion in the committed test, and it was unreviewed. It was told to stop writing files.
+
+### Third review round: the landing header rule
+
+The landing-header reviewer verified the change empirically in Chromium and confirmed it is
+correct: the header computes `border-bottom-width: 0px` on landing and `1px` on projects,
+connectors and settings; the header is `border-box`, so header height stays **48 px on both** and
+the pane's top edge does not move — no page shift. The selector really matches (`data-surface` is
+on the frame, two levels above the header), and it is unlayered, so it beats Tailwind's `@layer
+utilities` `border-b` without `!important`. Nothing else on the page depends on the removed edge.
+
+What it did find, and what changed:
+
+- **`tests/chrome-polish.test.ts` could not fail for the failure mode that matters.** It grepped
+  CSS text, so it would still pass if `data-surface` moved onto the header, if the attribute were
+  renamed, or if the header left `app-shell.tsx` entirely. Rewritten as `.tsx`: it renders the
+  real `AppShell` for each surface and asks `Element.matches()` the same question the cascade
+  asks — true for landing, false for every other renderable surface. Mutation-checked by breaking
+  the selector on purpose, which fails the test as it should. (Settings renders through a portal,
+  which the server renderer rejects, so it stays covered by the source guard.) The animation
+  assertions were tightened the same way: every property named inside the two keyframes must be
+  `background-position`, `opacity` or `transform`.
+- **A comment claimed a "top margin" that does not exist** — the separation is the hero's
+  `pt-14 sm:pt-20` **padding**. Corrected, since a comment is read as the justification.
+- **`globals.css` had a dead `[data-surface="status"]` selector** — `"status"` has not been a
+  `SurfaceKind` since `connectors` replaced it. Removed.
+
+Verification: **139 passed across the seven affected suites**, including `mobile-chrome` (which
+pins the shell's chrome) and both explorer editor suites.
