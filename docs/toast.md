@@ -1,8 +1,9 @@
 # Notifications are toasts
 
-Every message the app produces about *something that just happened* is a toast: a tinted pill at
-the top of the window (user request: "make all the toasts appear at the top not at the bottom"), in a colour that means what it says, gone in five to eight seconds, and
-dismissible with a real button.
+Every message the app produces about *something that just happened* is a toast: a small floating
+card near the top of the window (user request: "make all the toasts appear at the top not at the
+bottom"), marked with a glyph in a colour that means what it says, gone in five to eight seconds,
+and dismissible with a real button.
 
 That is a product rule, not a component (user request: "ALL NOTIFICATIONS SHOULD BE TOASTS IN
 APPROPRIATE COLORS", and then "DO NOT DUPLICATE: YOU ALREADY HAVE A TOAST"). Before it, each

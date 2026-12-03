@@ -28,7 +28,14 @@ let container: HTMLDivElement | null = null;
 function Harness({ expose }: { expose: { current: ToastControl | null } }) {
   const toast = useToast();
   expose.current = toast;
-  return <ToastHost toasts={toast.toasts} onDismiss={toast.dismiss} />;
+  return (
+    <ToastHost
+      toasts={toast.toasts}
+      onDismiss={toast.dismiss}
+      onPause={toast.pause}
+      onResume={toast.resume}
+    />
+  );
 }
 
 function mount(): { current: ToastControl | null } {
@@ -146,6 +153,57 @@ describe("useToast with the real host", () => {
     expect(painted()).toHaveLength(1);
     act(() => {
       vi.advanceTimersByTime(3_000);
+    });
+    expect(painted()).toEqual([]);
+  });
+
+  it("pauses the clock while the toast holds focus, and resumes with what was left", () => {
+    const expose = mount();
+
+    act(() => {
+      expose.current?.raise({ id: "build", message: "Installing dependencies in the guest…" });
+    });
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+
+    const close = document.querySelector<HTMLButtonElement>('[data-testid="toast-dismiss-build"]');
+    act(() => {
+      close?.focus();
+    });
+    // Held: far past its five seconds, and still on screen, with the hairline paused too.
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(painted()).toHaveLength(1);
+    expect(
+      document.querySelector('[data-testid="toast-progress-build"]')?.className,
+    ).toContain("[animation-play-state:paused]");
+
+    act(() => {
+      close?.blur();
+    });
+    // Three seconds were left when it was paused.
+    act(() => {
+      vi.advanceTimersByTime(2_999);
+    });
+    expect(painted()).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(painted()).toEqual([]);
+  });
+
+  it("pause and resume are safe on unknown ids and on a running clock", () => {
+    const expose = mount();
+    act(() => {
+      expose.current?.pause("nope");
+      expose.current?.resume("nope");
+      expose.current?.raise({ id: "build", message: "Installing…" });
+    });
+    act(() => {
+      expose.current?.resume("build");
+      vi.advanceTimersByTime(TOAST_TONE_DURATION_MS.info);
     });
     expect(painted()).toEqual([]);
   });

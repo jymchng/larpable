@@ -48,11 +48,28 @@ export type ToastTone = "info" | "success" | "warning" | "danger";
 /**
  * The ceiling on how many toasts may stack.
  *
- * There is one toast per source (`id`), and five sources, so this is a backstop rather than a
- * policy: if it is ever hit, the *oldest* goes, because the newest message is the one about the
- * thing that just happened.
+ * There is one toast per source (`id`), so this is a backstop rather than a policy: if it is ever
+ * hit, the *oldest* goes, because the newest message is the one about the thing that just
+ * happened. Only `TOAST_VISIBLE` of them are painted at once; the rest collapse into "+N more".
  */
-export const MAX_TOASTS = 4;
+export const MAX_TOASTS = 6;
+
+/** How many toasts the stack paints before the oldest collapse into a "+N more" pill. */
+export const TOAST_VISIBLE = 3;
+
+/**
+ * The ARIA role per tone: news is a `status` (polite), a warning or a failure is an `alert`
+ * (assertive), because those are the claims a person must read before they act again.
+ */
+export function toastRole(tone: ToastTone): "status" | "alert" {
+  return tone === "warning" || tone === "danger" ? "alert" : "status";
+}
+
+/** One optional button on a toast ("Retry", "Undo"). Pressing it also dismisses the toast. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 export interface Toast {
   /** Stable identity. Raising a live id refreshes that toast rather than adding a second. */
@@ -62,6 +79,10 @@ export interface Toast {
   tone: ToastTone;
   /** How long it stays, in milliseconds. */
   durationMs: number;
+  /** An optional bold first line; the message becomes its secondary text. */
+  title?: string;
+  /** An optional action button. */
+  action?: ToastAction;
 }
 
 /** What a caller asks for. Everything but the identity and the sentence has a default. */
@@ -71,6 +92,9 @@ export interface ToastRequest {
   tone?: ToastTone;
   /** Defaults to this tone's entry in `TOAST_TONE_DURATION_MS`. */
   durationMs?: number;
+  /** A short bold heading above the message. Blank titles are dropped. */
+  title?: string;
+  action?: ToastAction;
 }
 
 /**
@@ -88,6 +112,8 @@ export function raiseToast(toasts: readonly Toast[], request: ToastRequest): rea
     message: request.message,
     tone,
     durationMs: request.durationMs ?? TOAST_TONE_DURATION_MS[tone],
+    ...(request.title !== undefined && request.title.trim().length > 0 ? { title: request.title } : {}),
+    ...(request.action === undefined ? {} : { action: request.action }),
   };
 
   const at = toasts.findIndex((candidate) => candidate.id === toast.id);

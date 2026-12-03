@@ -1104,7 +1104,7 @@ export function App() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a
           container with `overflow-x-clip` would be clipped by it. */}
-      <ToastHost toasts={toast.toasts} onDismiss={toast.dismiss} />
+      <ToastHost toasts={toast.toasts} onDismiss={toast.dismiss} onPause={toast.pause} onResume={toast.resume} />
     </ConnectorServiceProvider>
     </WorkspaceIntentsContext.Provider>
     </WorkspaceServiceContext.Provider>

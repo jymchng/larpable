@@ -33,20 +33,24 @@ describe("ToastStack", () => {
     expect(html).not.toContain("data-toast-id");
   });
 
-  it("paints each tone in its own colour, with the tint the rest of the app uses", () => {
+  it("paints each tone on the card surface, with the tone in a tinted disc and the hairline", () => {
     const tones: Record<ToastTone, string> = {
-      info: "bg-info/20",
-      success: "bg-success/20",
+      info: "bg-info/15",
+      success: "bg-success/15",
       warning: "bg-warning/20",
-      danger: "bg-destructive/20",
+      danger: "bg-destructive/15",
     };
 
-    for (const [tone, expected] of Object.entries(tones)) {
+    for (const [tone, disc] of Object.entries(tones)) {
       const html = one(tone as ToastTone);
       expect(html).toContain(`data-tone="${tone}"`);
-      expect(html).toContain(expected);
-      // The message itself is full-strength text of the same tone, never grey.
-      expect(html).toContain(`text-${tone === "danger" ? "destructive" : tone}`);
+      // A card, not a coloured slab: the surface is the popover's, the sentence is foreground.
+      expect(html).toContain("bg-popover/95");
+      expect(html).toContain("shadow-lg");
+      expect(html).toContain("backdrop-blur-xl");
+      expect(html).toContain(disc);
+      // The glyph is the *text* grade of its hue, for contrast on the light theme.
+      expect(html).toContain(`text-${tone === "danger" ? "destructive" : tone}-text`);
     }
   });
 
@@ -54,7 +58,58 @@ describe("ToastStack", () => {
     expect(one("info")).toContain("lucide-info");
     expect(one("success")).toContain("lucide-circle-check");
     expect(one("warning")).toContain("lucide-triangle-alert");
-    expect(one("danger")).toContain("lucide-triangle-alert");
+    expect(one("danger")).toContain("lucide-circle-alert");
+  });
+
+  it("announces news as a status and a warning or failure as an alert", () => {
+    expect(one("info")).toContain('role="status"');
+    expect(one("success")).toContain('role="status"');
+    expect(one("warning")).toContain('role="alert"');
+    expect(one("danger")).toContain('role="alert"');
+  });
+
+  it("clamps the sentence to two lines, keeps the full text, and offers Show more for a long one", () => {
+    const long =
+      "The Linux machine could not start: GET http://127.0.0.1:5202/@fs/root/node_modules/unkernel/dist/unkernel.wasm → 403 Forbidden";
+    const html = one("danger", long);
+    expect(html).toContain("line-clamp-2");
+    expect(html).toContain("[overflow-wrap:anywhere]");
+    expect(html).toContain(`title="${long}"`);
+    expect(html).toContain("Show more");
+    expect(one("info", "Linux is ready.")).not.toContain("Show more");
+  });
+
+  it("paints a title and an action button when asked", () => {
+    const html = host(
+      raiseToast([], {
+        id: "machine",
+        title: "Linux could not start",
+        message: "The kernel image was refused.",
+        tone: "danger",
+        action: { label: "Retry", onClick: () => undefined },
+      }),
+    );
+    expect(html).toContain("Linux could not start");
+    expect(html).toContain('data-testid="toast-action-machine"');
+    expect(html).toContain(">Retry<");
+  });
+
+  it("draws the clock as a hairline sized to the toast's lifetime", () => {
+    const html = one("danger");
+    expect(html).toContain('data-testid="toast-progress-build"');
+    expect(html).toContain("animation-duration:8000ms");
+    expect(html).toContain("motion-reduce:hidden");
+  });
+
+  it("paints at most three and collapses the oldest into +N more", () => {
+    let list: readonly Toast[] = [];
+    for (const id of ["a", "b", "c", "d", "e"]) list = raiseToast(list, { id, message: `Toast ${id}.` });
+    const html = host(list);
+    expect(html).toContain('data-testid="toast-more"');
+    expect(html).toContain("+2 more");
+    expect(html).not.toContain('data-toast-id="a"');
+    expect(html).not.toContain('data-toast-id="b"');
+    for (const id of ["c", "d", "e"]) expect(html).toContain(`data-toast-id="${id}"`);
   });
 
   it("dismisses through a real, named button rather than a bare pictogram", () => {
