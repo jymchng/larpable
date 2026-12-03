@@ -421,3 +421,60 @@ describe("open the directory in the Explorer (PRD 08 §5.3)", () => {
     expect(container!.querySelector('[data-testid="terminal-cwd"]')!.tagName).toBe("SPAN");
   });
 });
+
+describe("restart a terminal (PRD 08 §5.2)", () => {
+  const restartButton = (id: string) =>
+    container!.querySelector<HTMLButtonElement>(`[data-testid="terminal-tab-restart-${id}"]`);
+
+  it("opens a new pty and keeps the tab where it was", async () => {
+    const { openShell } = await mountPanel();
+    expect(openShell).toHaveBeenCalledTimes(1);
+    const labelBefore = container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent;
+
+    await act(async () => {
+      restartButton("shell-1")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+
+    // A second `openShell` is the restart: the effect re-ran on the bumped generation.
+    expect(openShell).toHaveBeenCalledTimes(2);
+    // The same tab is still there, with its name and position — a restart is a new process,
+    // not a new tab.
+    expect(container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent).toBe(labelBefore);
+    expect(container!.querySelector('[data-testid="terminal-tab-shell-2"]')).toBeNull();
+  });
+
+  it("restarts only the tab whose button was pressed", async () => {
+    const { openShell } = await mountPanel();
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-new-shell"]')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(openShell).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      restartButton("shell-2")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    // One more open, not two: pressing shell-2's restart must not restart shell-1 as well.
+    expect(openShell).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the tab's name when it had been renamed", async () => {
+    await mountPanel();
+    act(() => {
+      container!
+        .querySelector('[data-testid="terminal-tab-shell-1"]')!
+        .dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    type("build");
+    press("Enter");
+    expect(container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent).toBe("build");
+
+    await act(async () => {
+      restartButton("shell-1")!.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent).toBe("build");
+  });
+});

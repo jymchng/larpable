@@ -233,6 +233,14 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — restart a terminal (PRD 08 §5.2)
+
+- **Restart** in the tab strip: ends that tab's shell and starts a fresh one *in the same tab*, keeping its
+  position and its name (`src/ui/terminal-tabs.ts` `restartTab`, plus a `RotateCcw` button per tab). Implemented
+  as a monotonic `generation` on the tab that the pty effect depends on, so a restart cannot be confused with the
+  initial mount, and it never touches the other tabs' shells. The restarted tab's connection status and reported
+  directory are cleared rather than carried over — the old connection says nothing about the new process.
+
 ### Added — the terminal follows the shell's working directory (PRD 08 §5.3)
 
 - **Live directory, from the shell itself.** The pane used to show the directory it *opened* in and nothing

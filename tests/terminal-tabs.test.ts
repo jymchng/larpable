@@ -9,7 +9,16 @@
 
 import { describe, expect, it } from "vitest";
 
-import { activeTabOf, addTab, closeTab, MAX_TAB_LABEL_LENGTH, normalizeTabLabel, renameTab, type ShellTab } from "../src/ui/terminal-tabs";
+import {
+  activeTabOf,
+  addTab,
+  closeTab,
+  MAX_TAB_LABEL_LENGTH,
+  normalizeTabLabel,
+  renameTab,
+  restartTab,
+  type ShellTab,
+} from "../src/ui/terminal-tabs";
 
 const one: ShellTab = { id: "shell-1", label: "Shell 1" };
 const two: ShellTab = { id: "shell-2", label: "Shell 2" };
@@ -124,5 +133,47 @@ describe("activeTabOf", () => {  it("falls back to the last tab when the id is s
 
   it("has nothing to show when there are no tabs", () => {
     expect(activeTabOf([], "shell-1")).toBeNull();
+  });
+});
+
+describe("restartTab (PRD 08 §5.2)", () => {
+  it("bumps only that tab's generation", () => {
+    const tabs = [one, two];
+    const result = restartTab(tabs, "shell-2");
+    expect(result.tab?.generation).toBe(1);
+    expect(result.tabs.map((tab) => tab.generation ?? 0)).toEqual([0, 1]);
+  });
+
+  it("keeps the id, so the tab is not replaced in the strip", () => {
+    // The React key, the selection and the session's position all follow the id. A restart that
+    // allocated a new id would look like closing one tab and opening another.
+    const result = restartTab([one], "shell-1");
+    expect(result.tab?.id).toBe("shell-1");
+    expect(result.tabs[0]?.id).toBe("shell-1");
+  });
+
+  it("keeps the label", () => {
+    const named: ShellTab = { id: "shell-1", label: "logs", generation: 0 };
+    expect(restartTab([named], "shell-1").tab?.label).toBe("logs");
+  });
+
+  it("counts from zero for a tab that never carried a generation", () => {
+    expect(restartTab([one], "shell-1").tab?.generation).toBe(1);
+  });
+
+  it("is monotonic, so a restart can never look like the initial mount", () => {
+    let tabs: ShellTab[] = [one];
+    for (let expected = 1; expected <= 3; expected += 1) {
+      const result = restartTab(tabs, "shell-1");
+      tabs = result.tabs;
+      expect(result.tab?.generation).toBe(expected);
+    }
+  });
+
+  it("does not touch the other tabs, and adds none for an unknown id", () => {
+    const tabs = [one, two];
+    expect(restartTab(tabs, "nope").tabs).toEqual(tabs);
+    expect(restartTab(tabs, "nope").tab).toBeNull();
+    expect(restartTab(tabs, "shell-1").tabs[1]).toBe(two);
   });
 });

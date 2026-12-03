@@ -21,7 +21,7 @@ This file records what the *repository* shows, not what PROGRESS.md claims.
 | 07 P6 | IDE integration: composer browser context, source maps, downloads | NOT STARTED | no `browser` kind in `src/composer/mentions.ts`; no `content-disposition` handling (`public/preview-sw.js`, `src/gateway/*`); `src/preview/sandbox.ts` excludes `allow-downloads` | `@browser` context, error→source navigation, downloads/uploads through the gateway |
 | 07 P7 | Hardening: preview origin, multi-workspace, observability | PARTIAL | `docs/preview-origin-plan.md` = explicitly deferred by the user; app boots one `ExecutionEnvironment` (`src/ui/use-environment.ts`); gateway isolation only unit-tested (`tests/gateway/port-route.test.ts`) | Separate preview origin (deferred), real multi-workspace concurrency, gateway diagnostics (§17) |
 | 08 P1 | Execution contracts | DONE | `src/env/execution.ts` (`openShell`, `TerminalSession`, `ShellOptions`), `src/env/unkernel-environment.ts`, `src/env/shell.ts`, `tests/terminal-shell*.test.ts` | — |
-| 08 P2 | Terminal | PARTIAL (font size, tab rename, **live cwd + open-cwd now done**) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | Still missing: search-in-output (no `@xterm/addon-search`), tab **restart** |
+| 08 P2 | Terminal | PARTIAL (font size, tab rename, live cwd + open-cwd, **tab restart** done) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | Still missing: search-in-output (no `@xterm/addon-search`) |
 | 08 §6 | Process Manager UI | PARTIAL (was NOT IMPLEMENTED — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | Terminal-started processes are still not tracked (the registry is the agent's), no `pid`, and no reconcile on a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
 | 08 P4 | Development servers | DONE (via 07) | `src/ports/http-probe.ts` readiness probe, `ports-panel.tsx` Open in Browser / New Tab / Copy / Stop | "Restart server" action absent |
 | 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
@@ -77,3 +77,20 @@ agree with each other while both are wrong about the format. Mutation-checked: d
 in the pane, and dropping `PROMPT_COMMAND` from the bash attempt each fail a test. And measured in a real browser
 against the real guest: typing `cd /tmp` moved the header from `/workspace` to `/tmp` in under a second, no page
 errors.
+
+### PRD 08 §5.2 "restart a terminal" (done)
+
+`ShellTab` gained an optional `generation`. `restartTab` (`src/ui/terminal-tabs.ts`) bumps it and changes nothing
+else — same id, same label, same position — and the pty effect in `terminal-panel.tsx` lists `tab.generation` in its
+dependencies, so a bump closes the old session and opens a new one in the same tab. The tab strip gained a
+`RotateCcw` button per tab (`data-testid="terminal-tab-restart-<id>"`) at the same 24 px inline floor as its
+neighbours. Restarting clears that tab's connection status (the old connection says nothing about the new one) and
+clears the reported directory, since the new shell starts in the opening directory again.
+
+`generation` is *absent*, not `0`, on a fresh tab: absent means "never restarted", which is the same thing, and
+writing the 0 would have made every fixture disagree with a freshly added tab for no gain.
+
+Verified: 6 `restartTab` tests, 3 pane tests (a restart is a second `openShell` call; only the pressed tab restarts;
+a renamed tab keeps its name). Mutation-checked both ways — removing `tab.generation` from the deps fails 2 tests,
+and making `restartTab` not bump fails 3. Live in Chromium against the real guest: after `cd /tmp` read `/tmp`,
+pressing restart returned the header to `/workspace` with one tab still named `Shell 1`, no page errors.

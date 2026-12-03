@@ -1,5 +1,19 @@
 # Progress
 
+## Done: PRD 08 §5.2 — restart a terminal (2026-12-03)
+
+- `ShellTab` gained an optional `generation`; `restartTab` bumps it and changes nothing else (same id, label and
+  position), and the pty effect depends on it — a bump closes the old pty and opens a new one in the same tab.
+- Per-tab `RotateCcw` button at the same 24 px inline floor as the tab and its close button.
+- Restarting clears that tab's connection status and reported directory: the new shell starts in the opening
+  directory, so a surviving `/tmp` would be a lie of exactly the kind §5.3 forbids.
+
+Verified: 6 `restartTab` tests + 3 pane tests; 99 across the four terminal suites; mutation-checked both ways
+(removing `tab.generation` from the deps fails 2, not bumping fails 3). Live in Chromium against the real guest:
+`cd /tmp` → `/tmp`, restart → back to `/workspace`, one tab still `Shell 1`, no page errors.
+
+Next: 08 P2 is down to search-in-output; the process manager still lacks terminal-started processes.
+
 ## Done: PRD 08 §5.3 — the terminal's working directory (2026-12-03)
 
 The audit's "cwd is a constant (`App.tsx:837`)" was a display bug with a trap in the obvious fix: §5.3 says the

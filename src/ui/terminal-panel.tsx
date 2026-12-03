@@ -39,6 +39,7 @@ import {
   ClipboardPaste,
   Copy,
   Plus,
+  RotateCcw,
   Scissors,
   SquareTerminal,
   Trash2,
@@ -62,7 +63,14 @@ import {
   stepTerminalFontSize,
   useTerminalFontSize,
 } from "@/ui/terminal-preferences";
-import { activeTabOf, addTab, closeTab, renameTab, type ShellTab } from "@/ui/terminal-tabs";
+import {
+  activeTabOf,
+  addTab,
+  closeTab,
+  renameTab,
+  restartTab,
+  type ShellTab,
+} from "@/ui/terminal-tabs";
 import {
   clipboardKeyAction,
   copySelection as copyFromTerminal,
@@ -278,6 +286,29 @@ export function TerminalPanel({
       const next = { ...current };
       delete next[id];
       return next;
+    });
+    setNotice(null);
+  }, []);
+
+  /**
+   * Restart a tab's shell (PRD 08 §5.2).
+   *
+   * Bumping the tab's `generation` is the whole implementation: the pty effect depends on it, so
+   * React tears the old session down and opens a new one in the same tab. The status is cleared
+   * because the old connection says nothing about the new one — leaving a green dot over a shell
+   * that has not started yet would be the pane's version of a fake working directory.
+   */
+  const restartShell = useCallback((id: string) => {
+    const result = restartTab(tabsRef.current, id);
+    if (result.tab === null) return;
+    tabsRef.current = result.tabs;
+    setTabs(result.tabs);
+    setStatuses((current) => {
+      const previous = current[id];
+      if (previous === undefined) return current;
+      // The directory is kept: the new shell starts where the pane tells it to, which is the
+      // opening directory, so a stale reported path must not survive as if it were still true.
+      return { ...current, [id]: { connection: "waiting", error: null, cwd: null } };
     });
     setNotice(null);
   }, []);
@@ -536,6 +567,20 @@ export function TerminalPanel({
                   {tab.label}
                 </button>
               )}
+              <button
+                type="button"
+                data-testid={`terminal-tab-restart-${tab.id}`}
+                // Same 24 px inline floor as the tab and its close button: three controls share a
+                // 24 px row, so this one may not be the block size.
+                data-inline="true"
+                aria-label={`Restart ${tab.label}`}
+                title={`Restart ${tab.label} — ends this shell and starts a new one in the same tab`}
+                onClick={() => restartShell(tab.id)}
+                disabled={!ready}
+                className="flex size-6 shrink-0 items-center justify-center rounded text-slate-500 outline-none hover:bg-slate-700 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70 disabled:opacity-40"
+              >
+                <RotateCcw aria-hidden="true" className="size-2.5" />
+              </button>
               <button
                 type="button"
                 data-testid={`terminal-tab-close-${tab.id}`}
@@ -1036,7 +1081,20 @@ function ShellTab({
       handleRef.current = null;
       register(tab.id, null);
     };
-  }, [ready, openShell, cwd, tab.id, register, modifiersRef, openLocalUrlRef, onConsumeModifiers, onCwd]);
+    // `tab.generation` is the restart switch (PRD 08 §5.2): bumping it re-runs this effect, which
+    // closes the old pty and opens a new one in the same tab. `tab.id` alone would never change.
+  }, [
+    ready,
+    openShell,
+    cwd,
+    tab.id,
+    tab.generation,
+    register,
+    modifiersRef,
+    openLocalUrlRef,
+    onConsumeModifiers,
+    onCwd,
+  ]);
 
   return (
     <div
