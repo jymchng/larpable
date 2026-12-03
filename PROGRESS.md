@@ -104,8 +104,11 @@ WebSocket client over `connect` (`websocket.ts`), top-window bridge with per-fra
 limits and shared per-port cookie jars (`ws-bridge.ts`, wired in `install.ts`), streamed HTML
 `<head>` injection of `/preview-ws-shim.js` into guest documents (`html-inject.ts`, port route +
 service worker), shim replacing `window.WebSocket` in preview frames. Verified: `bun run test --
-tests/gateway` 430/430. Not yet run: `bun run acceptance:hmr` (scripts/hmr-acceptance.ts — WS
-echo, relative WS, SSE, Bun HMR JS/CSS at desktop + phone).
+tests/gateway` 430/430. `bun run acceptance:hmr` 18/18 at desktop 1280x800 and phone 390x844
+(evidence docs/evidence/hmr/): WS text/binary echo and client close, relative `/ws` with server
+close 4001 reaching the page, SSE delivered incrementally, Bun's HMR socket connects through the
+shim, editing message.ts and style.css updates the page with no reload. The guest's first `bun`
+download can arrive truncated; the script's retry covers it.
 
 Ports panel actions (§4.5) done: Open in New Tab (no WebSockets there: the shim needs the app
 as its top window), Inspect process, Stop process (confirmed; SIGTERM via `executeArgv`, pid
