@@ -30,7 +30,12 @@ describe("PromptComposer with a binding", () => {
     typeInto(input, "a bakery site");
     click(byTestId("landing-composer-submit"));
     expect(sent).toEqual([{ text: "a bakery site", attachments: [], mode: "agent" }]);
-    expect(byTestId("landing-composer").textContent).toContain("Enter for a new line");
+    // Identical to the workspace composer: a send icon button (no "Create" words), no small print.
+    expect(byTestId("landing-composer").textContent).not.toContain("Enter for a new line");
+    expect(byTestId("landing-composer-submit").textContent).toBe("");
+    expect(byTestId("landing-composer-submit").getAttribute("aria-label")).toBe("Create the website");
+    expect(byTestId("composer-attach")).not.toBeNull();
+    expect(byTestId("composer-dropzone").className).toContain("rounded-xl border");
   });
 });
 

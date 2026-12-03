@@ -114,14 +114,19 @@ describe("the bottom bar on a phone", () => {
     expect(html).toMatch(/data-testid="nav-tab-agent"[^>]*data-selected="false"/);
   });
 
-  it("labels its items at 12 px and compacts into one row when the viewport is short", () => {
+  it("shows icons only, keeps names for assistive tech, and tightens when the viewport is short", () => {
     const roomy = renderToStaticMarkup(<WorkspaceBottomNav stage="agent" onChange={noop} />);
-    expect(roomy).toContain("text-[12px]");
-    expect(roomy).not.toContain("text-[10.5px]");
+    // No visible words: each item is an icon with an accessible name and a tooltip.
+    expect(roomy).not.toMatch(/>Agent</);
+    expect(roomy).not.toMatch(/>Preview</);
+    expect(roomy).toMatch(/data-testid="nav-tab-agent"[^>]*aria-label="Show the agent conversation"/);
+    expect(roomy).toMatch(/data-testid="nav-tab-files"[^>]*title="Files"/);
+    // The current item sits on a filled pill, not an underline.
+    expect(roomy).toMatch(/data-testid="nav-tab-agent"[^>]*class="[^"]*bg-primary text-primary-foreground/);
     expect(roomy).toContain('data-compact="false"');
     const compact = renderToStaticMarkup(<WorkspaceBottomNav stage="agent" onChange={noop} compact />);
     expect(compact).toContain('data-compact="true"');
-    expect(compact).toContain("min-h-11 flex-row");
+    expect(compact.split("min-h-11").length - 1).toBe(4);
   });
 
   it("steps aside, still mounted, while concealed", () => {

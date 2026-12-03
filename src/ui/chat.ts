@@ -418,9 +418,12 @@ export function describeChat(state: ChatState): string {
   // the transcript did not need (user request: "Remove: No messages yet."). The caller renders
   // no row at all for `""`, so the transcript starts at the top of the pane.
   if (state.entries.length === 0) return "";
+  // A run that simply finished is idle too: no "Ready for the next instruction." row and no rule
+  // under it (user request). Screen readers still hear the finish through the chat panel's
+  // persistent live region (`announceChat`). Stopped, failed and limited runs keep their line.
   switch (state.lastStop) {
     case "complete":
-      return "Ready for the next instruction.";
+      return "";
     case "cancelled":
       return "The last run was cancelled.";
     case "iteration-limit":
@@ -432,6 +435,17 @@ export function describeChat(state: ChatState): string {
     case "tool-errors":
       return "The last run ended with failing tools.";
     case null:
-      return "Ready for the next instruction.";
+      return "";
   }
+}
+
+/**
+ * What the chat panel's polite live region says: the visible status when there is one, and a
+ * short sentence when a run ended normally — that state shows nothing on screen, but a screen
+ * reader user still needs to hear that the agent is done.
+ */
+export function announceChat(state: ChatState): string {
+  const status = describeChat(state);
+  if (status.length > 0) return status;
+  return state.entries.length > 0 && state.lastStop === "complete" ? "The agent finished." : "";
 }

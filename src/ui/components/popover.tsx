@@ -33,14 +33,35 @@
  * dismissal, not where it sits. `top-full right-0` against a `relative` anchor is the pattern
  * the settings popover uses, and `w-[min(22rem,calc(100vw-1rem))]` is what keeps it inside a
  * 390 px viewport (measured; see `docs/provider-popover.md`).
+ *
+ * Collision: a width that fits the viewport can still start too far right (the composer's Mode
+ * menu hangs `left-0` off a control ~100 px in, so a 352 px surface ran past a 390 px screen).
+ * While open, the surface measures itself and slides horizontally by the overflow so it keeps
+ * an 8 px gutter on both edges; nothing moves when it already fits.
  */
 
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
 
 import { IconButton } from "@/ui/components/icon-button";
 import { isPopoverDismissKey, pointerDownDismisses, popoverSurface } from "@/ui/popover";
 import { cn } from "@/lib/utils";
+
+/** Gutter kept between an open popover and the viewport's edges, in px. */
+export const POPOVER_VIEWPORT_GUTTER = 8;
+
+/**
+ * The horizontal shift that brings `[left, right]` inside `[gutter, viewport - gutter]`.
+ * Prefers keeping the left edge visible when the surface is wider than the room.
+ */
+export function popoverShift(left: number, right: number, viewport: number, gutter = POPOVER_VIEWPORT_GUTTER): number {
+  if (right > viewport - gutter) {
+    const shift = viewport - gutter - right;
+    return left + shift < gutter ? gutter - left : shift;
+  }
+  if (left < gutter) return gutter - left;
+  return 0;
+}
 
 export interface PopoverProps {
   /** The id the trigger's `aria-controls` names; the heading and close button derive from it. */
@@ -72,6 +93,26 @@ export function Popover({
   const surface = useRef<HTMLDivElement | null>(null);
   const headingId = `${id}-heading`;
   const visibility = popoverSurface(open);
+
+  // Keep the open surface on-screen (see "Collision" above). Measured without any previous
+  // shift so a resize can move it back as well as further in.
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!open || element === null || typeof window === "undefined") return;
+    const place = (): void => {
+      element.style.translate = "";
+      const rect = element.getBoundingClientRect();
+      const viewport = document.documentElement.clientWidth || window.innerWidth;
+      const shift = popoverShift(rect.left, rect.right, viewport);
+      element.style.translate = shift === 0 ? "" : `${String(Math.round(shift))}px 0`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      element.style.translate = "";
+    };
+  }, [open]);
 
   // Focus in on open. The surface is focused rather than its first control because that control
   // is the close button: an Enter aimed at the dialog should not dismiss the thing the user
@@ -134,7 +175,7 @@ export function Popover({
         "bg-popover text-popover-foreground absolute top-full right-0 z-50 mt-1",
         // Bounded in both axes so a phone shows a scrollable sheet instead of a surface that
         // runs off the bottom of the screen, and never wider than the viewport.
-        "max-h-[min(70dvh,26rem)] w-[min(22rem,calc(100vw-1rem))] overflow-y-auto",
+        "max-h-[min(70dvh,26rem)] w-[min(22rem,calc(100vw-1rem))] max-w-[calc(100vw-16px)] overflow-y-auto",
         "rounded-lg border px-2 py-1.5 shadow-xl outline-none",
         visibility.hidden ? "hidden" : undefined,
         className,

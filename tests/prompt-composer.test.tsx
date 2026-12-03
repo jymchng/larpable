@@ -47,13 +47,15 @@ function type(text: string, key: "Enter" | "a" = "a", shift = false): void {
 }
 
 describe("PromptComposer", () => {
-  it("renders the hero composer with its input, hint and submit control", () => {
+  it("renders the landing composer like the workspace one: input and a send icon button, no small print", () => {
     const html = renderToStaticMarkup(
       <PromptComposer onSubmit={() => undefined} size="hero" testId="prompt-composer" />,
     );
     expect(html).toContain('data-testid="prompt-composer-input"');
     expect(html).toContain('data-testid="prompt-composer-submit"');
-    expect(html).toContain("Enter for a new line");
+    expect(html).not.toContain("Enter for a new line");
+    expect(html).toMatch(/data-testid="prompt-composer-submit"[^>]*aria-label="Create the website"/);
+    expect(html).not.toMatch(/>Create</);
   });
 
   it("keeps Enter as a newline and submits only from the Arrow button", () => {

@@ -121,7 +121,9 @@ describe("ChatPanel", () => {
       lastStop: "complete",
     });
     expect(finished).toContain('data-streaming="false"');
-    expect(finished).toContain("Ready for the next instruction.");
+    expect(finished).not.toContain("Ready for the next instruction.");
+    expect(finished).not.toContain('data-testid="chat-status"');
+    expect(finished).toContain("The agent finished.");
   });
 
   it("shows the user's own words in the transcript", () => {

@@ -427,9 +427,9 @@ export function ModeSelector({ mode, onChange }: { mode: ComposerMode; onChange:
                   )}
                 >
                   <OptionIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0">
+                  <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] font-medium max-lg:text-sm">{entry.label}</span>
-                    <span className="text-muted-foreground block text-[11.5px] leading-snug max-lg:text-xs">{entry.description}</span>
+                    <span className="text-muted-foreground block text-[11.5px] leading-snug break-words whitespace-normal max-lg:text-xs">{entry.description}</span>
                   </span>
                 </button>
               );

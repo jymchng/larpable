@@ -26,20 +26,21 @@
  *   its tab is selected, and roving tabindex arithmetic; here every panel is always
  *   present, and the buttons behave exactly like the preview's device toolbar, which
  *   already uses pressed buttons. One pattern in the app, not two.
- * - **An icon *and* a word, stacked.** The icon is recognition, the word is certainty, and
- *   stacking them (rather than the switcher's side-by-side row) is what lets both stay at
- *   a readable size in a quarter of a 360 px bar. The words are also what a screen reader
- *   announces.
+ * - **Icons only** (user request: "the icons are self explanatory"). Each item keeps its
+ *   accessible name (`aria-label`, the stage's hint) and a tooltip with the stage's word, and
+ *   the current one sits on a filled pill — shape and contrast, not colour alone.
  * - **The preview slot can carry a dot.** When a build is published while the user is
  *   reading the conversation, the Preview item says so quietly (a green dot, labelled for
  *   assistive tech) instead of the app jumping panes under the user's thumb.
- * - **In flow, not `fixed`.** The bar is the workspace column's last child, not a floating
- *   overlay: nothing can scroll under it, the composer sits above it by construction, and
- *   the measured visual-viewport height (`use-app-height`) already keeps the whole column
- *   — bar included — above the keyboard.
+ * - **A floating pill, still in flow** (user request: "rounded and floating"). The `<nav>` is
+ *   a transparent strip, the workspace column's last child; inside it a rounded, bordered,
+ *   shadowed pill sits detached from the screen's edges. Being in flow rather than `fixed`
+ *   means nothing can scroll under it (no pane needs a bottom padding that must track the
+ *   pill's height), the composer sits above it by construction, and the measured
+ *   visual-viewport height (`use-app-height`) keeps the whole column above the keyboard.
  * - **`lg:hidden`.** From the laptop breakpoint up, every pane is visible and this bar is
- *   noise. The safe area is spent *inside* the bar (its own bottom padding), so the home
- *   indicator never sits on a destination.
+ *   noise. The safe area is spent *inside* the strip (its own bottom padding), so the home
+ *   indicator never sits on a destination and the pill floats above it.
  */
 
 import {
@@ -91,8 +92,8 @@ export interface WorkspaceBottomNavProps {
    */
   previewReady?: boolean;
   /**
-   * A short viewport (a landscape phone): the items lay their icon and word side by side in
-   * one 44 px row instead of stacking them, which gives the panes ~12 px back.
+   * A short viewport (a landscape phone): the strip around the pill tightens its gaps, which
+   * gives the panes ~8 px back. The pill itself stays 44 px tall (the touch floor).
    */
   compact?: boolean;
   /**
@@ -125,12 +126,17 @@ export function WorkspaceBottomNav({
       data-compact={compact ? "true" : "false"}
       data-concealed={concealed ? "true" : "false"}
       aria-label="Workspace sections"
+      // The transparent strip: in flow, spends the safe area, and holds the floating pill.
       className={cn(
-        "bg-background/95 flex shrink-0 items-stretch gap-0 border-t lg:hidden",
-        compact ? "pt-0 pb-[var(--safe-bottom)]" : "pt-0.5 pb-[max(0.25rem,var(--safe-bottom))]",
+        "flex shrink-0 justify-center px-3 lg:hidden",
+        compact ? "pt-0.5 pb-[max(0.25rem,var(--safe-bottom))]" : "pt-1 pb-[max(0.75rem,var(--safe-bottom))]",
         concealed && "hidden",
       )}
     >
+      <div
+        data-testid="workspace-bottom-nav-pill"
+        className="bg-background/95 supports-[backdrop-filter]:bg-background/80 flex w-full max-w-xs items-stretch gap-1 rounded-full border p-1 shadow-lg backdrop-blur-md"
+      >
         {WORKSPACE_NAV_STAGES.map((item) => {
           const selected = item === current;
           const Icon = STAGE_ICON[item];
@@ -143,28 +149,21 @@ export function WorkspaceBottomNav({
               aria-pressed={selected}
               aria-controls={STAGE_PANEL_ID[item]}
               aria-label={STAGE_HINT[item]}
+              title={STAGE_LABEL[item]}
               onClick={() => onChange(item)}
               className={cn(
-                "relative flex flex-1 items-center justify-center rounded-md px-1 transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                compact ? "min-h-11 flex-row gap-1.5 py-0" : "min-h-[3rem] flex-col gap-0.5 py-1",
-                selected ? "text-primary" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                // 44 px tall in both layouts: the touch floor, and the pill's own height.
+                "relative flex min-h-11 flex-1 items-center justify-center rounded-full transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                // The active mark is a filled pill behind the icon — shape and contrast, so
+                // colour alone is never the only channel.
+                selected
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
               )}
             >
-              {/* The active mark: a 2 px rail above the item, the same hairline language
-                  the header and the panes use — colour alone is never the only channel. */}
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "absolute inset-x-4 top-0 h-0.5 rounded-full bg-primary transition-opacity duration-150",
-                  selected ? "opacity-100" : "opacity-0",
-                )}
-              />
-              <Icon aria-hidden="true" className="size-[1.15rem]" />
-              <span className="text-[12px] font-medium leading-none tracking-[0.01em]">
-                {STAGE_LABEL[item]}
-              </span>
+              <Icon aria-hidden="true" className="size-5" />
               {item === "preview" && previewReady && !selected ? (
-                <span className="absolute right-[calc(50%-1.4rem)] top-1.5">
+                <span className="absolute right-[calc(50%-0.95rem)] top-1.5">
                   <StatusDot
                     testId="nav-preview-ready"
                     tone="green"
@@ -175,6 +174,7 @@ export function WorkspaceBottomNav({
             </button>
           );
         })}
+      </div>
     </nav>
   );
 }
