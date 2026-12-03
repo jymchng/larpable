@@ -42,7 +42,7 @@ import {
   type SettingsSection,
   type SurfaceKind,
 } from "@/ui/surface";
-import { PreviewPane } from "@/ui/preview-pane";
+import { mergePreviewStates, PreviewPane } from "@/ui/preview-pane";
 import { usePortBrowser } from "@/ui/port-browser";
 import { localUrlFor, newlyReadyHttpPort, openPortInNewTab, PortNotice, PortsMenu } from "@/ui/ports-panel";
 import { useWorkspacePorts } from "@/ui/use-workspace-ports";
@@ -236,20 +236,27 @@ export function App() {
       }
     },
   });
+  // The browser's tabs live here, one session per workspace (PRD 07 §6.3, §8): switching project
+  // switches session, so no tab can resolve a port against another workspace's machine.
   const portBrowser = usePortBrowser({
     resolve: workspacePorts.resolve,
     gateway: workspacePorts.gateway,
     unavailableReason:
       environment.environment === null ? "The Linux machine is not running, so the workspace has no ports to open." : null,
+    workspaceId: projects.state.active?.id ?? "default",
+    buildReady: mergePreviewStates(preview.phase, appPreview).kind === "ready",
+    persist: true,
   });
+  const openInBrowser = portBrowser.open;
   const openPort = useCallback(
     (port: number, path = "/") => {
       setPortNotice((current) => (current === port ? null : current));
       // A phone switches to its Preview stage; a laptop already shows it.
       workspaceIntents.dispatch({ type: "openPreview" });
-      void portBrowser.open(port, path);
+      // The active tab when it is blank or on this port, the tab already on it, else a new tab.
+      void openInBrowser(port, path);
     },
-    [portBrowser, workspaceIntents],
+    [openInBrowser, workspaceIntents],
   );
   const copyPortUrl = useCallback(
     (port: number) => {
@@ -816,10 +823,19 @@ export function App() {
           onRefuseAddress={(message) =>
             toast.raise({ id: "preview-address", message, tone: "danger" })
           }
-          // PRD 07 §6.2: `localhost:3000` goes through the workspace's port gateway.
-          guest={portBrowser.view}
-          onOpenGuest={(port, path) => void portBrowser.open(port, path)}
-          onCloseGuest={portBrowser.close}
+          // PRD 07 §6.2: `localhost:3000` goes through the workspace's port gateway, in the
+          // active tab; the Ports panel, terminal links and the new-port notice use `openPort`.
+          browser={portBrowser}
+          onCopy={(text) => {
+            void (async () => {
+              try {
+                await navigator.clipboard.writeText(text);
+                toast.raise({ id: "preview-copy", message: `Copied ${text}`, tone: "success" });
+              } catch {
+                toast.raise({ id: "preview-copy", message: "The clipboard is not available here.", tone: "danger" });
+              }
+            })();
+          }}
           portsMenu={
             <PortsMenu
               ports={workspacePorts.ports}
@@ -840,7 +856,8 @@ export function App() {
             />
           }
           notice={
-            portNotice !== null && !(portBrowser.view?.kind === "open" && portBrowser.view.port === portNotice) ? (
+            portNotice !== null &&
+            !portBrowser.session.tabs.some((tab) => tab.port === portNotice && tab.guest?.kind === "open") ? (
               <PortNotice
                 port={portNotice}
                 onOpen={() => openPort(portNotice)}

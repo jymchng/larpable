@@ -58,27 +58,47 @@ import {
   RotateCw,
   Square,
   SquareTerminal,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
-import { useCallback, useEffect, useReducer, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import type { PortResolution } from "@/ports/access";
 import type { PreviewPhase } from "@/preview/controller";
 import { modeBuilds, previewPlan } from "@/preview/mode";
 import { Badge } from "@/ui/components/badge";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { describeBuildProgress, type BuildStatus } from "@/ui/build-state";
-import { parsePreviewAddress } from "@/ui/preview-address";
-import { guestPreviewState, type GuestView } from "@/ui/port-browser";
-import { PreviewPanel, previewUrlFor, type PreviewState } from "@/ui/preview-frame";
 import {
-  beginBrowser,
-  canGoBack,
-  canGoForward,
-  currentPath,
+  activeTab,
+  canCloseTab,
+  findTab,
+  newTabBlockedReason,
+  stepZoom,
+  tabCanGoBack,
+  tabCanGoForward,
+  tabPath,
+  ZOOM_LEVELS,
+  type BrowserTab,
+} from "@/ui/browser-tabs";
+import { hasOpenModalLayer } from "@/ui/modal-layer";
+import { guestAddressFor, parsePreviewAddress } from "@/ui/preview-address";
+import { guestPreviewState, usePortBrowser, type PortBrowserControl } from "@/ui/port-browser";
+import { PreviewPanel, previewUrlFor, type FrameLayer, type PreviewState } from "@/ui/preview-frame";
+import {
+  addressFor,
   pathFromFrameUrl,
-  previewBrowserReducer,
+  readFrameTitle,
   readFrameUrl,
 } from "@/ui/preview-browser";
+import {
+  BrowserTabStrip,
+  PreviewTabSwitcher,
+  tabDomId,
+  type TabStripItem,
+} from "@/ui/preview-chrome";
+import type { PortGatewayState } from "@/ui/use-workspace-ports";
 import type { AppPreviewControl, AppPreviewState } from "@/ui/use-app-preview";
 import type { BuildControl } from "@/ui/use-build";
 import {
@@ -237,7 +257,8 @@ export interface PreviewPaneProps {
   /** The port in Settings, used for the address bar's own examples. */
   port?: number;
   /**
-   * Point the pane at a guest server on `port` — the address bar's `localhost:1234`.
+   * Point the pane at a guest server on `port` — the address bar's `localhost:1234` — for a caller
+   * with no port gateway (`browser` absent).
    *
    * Absent leaves the address bar's guest addresses unopenable, which is honest for a caller
    * with no controller: the parser still refuses with a sentence, and nothing pretends.
@@ -249,23 +270,75 @@ export interface PreviewPaneProps {
    */
   onRefuseAddress?: (message: string) => void;
   /**
-   * The workspace port the pane is showing instead of a build (PRD 07 §6.2), or null. Owned by
-   * the caller (`usePortBrowser`), because the Ports panel, the terminal and the new-port notice
-   * open ports too.
+   * The browser's tabs and the workspace's ports (PRD 07 §6.1–6.3), owned by the caller
+   * (`usePortBrowser`) because the Ports panel, the terminal, the agent and the new-port notice open
+   * ports too. Absent, the pane keeps a session of its own that has no port gateway: a typed
+   * `localhost:<port>` then goes to `onAttach`.
    */
-  guest?: GuestView | null;
-  /**
-   * Open a workspace port: the address bar's `localhost:3000/path?q`. When given, guest addresses
-   * go through the port gateway rather than `onAttach`.
-   */
-  onOpenGuest?: (port: number, path: string) => void;
-  /** Leave the port view (a new build is on screen). */
-  onCloseGuest?: () => void;
+  browser?: PortBrowserControl;
+  /** Write the address to the clipboard. Default `navigator.clipboard`. */
+  onCopy?: (text: string) => void;
   /** The Ports menu, rendered in the device row. */
   portsMenu?: ReactNode;
   /** A one-line notice above the frame ("Port 3000 is ready — Open"). */
   notice?: ReactNode;
   className?: string;
+}
+
+/** A pane without a port gateway answers every port check the same way: nothing to open. */
+const NO_PORTS = (port: number): Promise<PortResolution> => Promise.resolve({ kind: "closed", port, listed: null });
+const NO_GATEWAY: PortGatewayState = { kind: "idle" };
+
+/** What one tab shows, as a pane state. Pure: the tab, and the build preview's own state. */
+export function tabContent(tab: BrowserTab, build: PreviewState): PreviewState {
+  switch (tab.kind) {
+    case "blank":
+      return { kind: "blank" };
+    case "build":
+      return build;
+    case "port":
+      if (tab.guest !== null) return guestPreviewState(tab.guest);
+      return { kind: "connecting", address: guestAddressFor(tab.port ?? 0, tabPath(tab)) };
+  }
+}
+
+/** The tab's name in the strip: the page's `<title>`, else what it shows. */
+export function tabLabel(tab: BrowserTab, content: PreviewState): string {
+  if (tab.title !== undefined && tab.title.length > 0) return tab.title;
+  if (tab.kind === "blank") return "New tab";
+  if (tab.kind === "port") return `localhost:${String(tab.port ?? 0)}`;
+  return content.kind === "ready" ? (content.title ?? "Website preview") : "Preview";
+}
+
+/** Whether the tab is loading: its port is being checked, or its frame has not fired `load`. */
+export function tabLoading(tab: BrowserTab, content: PreviewState): boolean {
+  return content.kind === "connecting" || (content.kind === "ready" && tab.loading);
+}
+
+/** The URL Copy puts on the clipboard: what the address bar shows, as a URL that opens. */
+export function copyableAddress(content: PreviewState, path: string, origin: string | null): string | null {
+  if (content.kind === "connecting") return `http://${content.address}`;
+  if (content.kind === "error") return content.address === undefined ? null : `http://${content.address}`;
+  if (content.kind !== "ready") return null;
+  const forwarded = content.forwarded ?? null;
+  if (forwarded !== null) return `http://${guestAddressFor(forwarded.port, path)}`;
+  return `${origin ?? ""}${addressFor(content.buildId, path)}`;
+}
+
+function defaultCopy(text: string): void {
+  try {
+    void navigator.clipboard?.writeText(text).catch(() => undefined);
+  } catch {
+    // No clipboard (an insecure context): the address is still selectable in the bar.
+  }
+}
+
+function pageOrigin(): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.location.origin;
+  } catch {
+    return null;
+  }
 }
 
 export function PreviewPane({
@@ -281,22 +354,43 @@ export function PreviewPane({
   port = 5173,
   onAttach,
   onRefuseAddress,
-  guest = null,
-  onOpenGuest,
-  onCloseGuest,
+  browser,
+  onCopy,
   portsMenu,
   notice,
   className,
 }: PreviewPaneProps) {
-  // One reducer for the browser bits: history, what the frame was told to load, and the device.
-  const [browser, dispatch] = useReducer(previewBrowserReducer, initialViewport, beginBrowser);
+  const [viewportName, setViewportName] = useState<ViewportName>(initialViewport);
+  // A session of the pane's own, for a caller without one. Always created (hooks cannot be
+  // conditional) and cheap: one reducer with one tab.
+  const own = usePortBrowser({
+    resolve: NO_PORTS,
+    gateway: NO_GATEWAY,
+    unavailableReason: "This preview has no port gateway.",
+    workspaceId: "local",
+  });
+  const control = browser ?? own;
+  const { session, dispatch } = control;
+  const active = activeTab(session);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  /** Every mounted frame, by tab: observation and Stop are per tab. */
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const frameRefs = useRef(new Map<string, (element: HTMLIFrameElement | null) => void>());
+  const refFor = (tabId: string) => {
+    let callback = frameRefs.current.get(tabId);
+    if (callback === undefined) {
+      callback = (element) => {
+        if (element === null) frames.current.delete(tabId);
+        else frames.current.set(tabId, element);
+      };
+      frameRefs.current.set(tabId, callback);
+    }
+    return callback;
+  };
 
   const merged = mergePreviewStates(phase, app);
-  // A workspace port the user opened wins over the build: it is the last thing they asked for.
-  const state = guest === null ? merged : guestPreviewState(guest);
   const mergedBuildId = merged.kind === "ready" ? merged.buildId : null;
+  const state = tabContent(active, merged);
   // The plan is what the mode *means*, which the pane says out loud in the empty state: a user
   // who switched Prod off should be told that the preview now expects their own server, not
   // handed a hammer that builds output nobody asked for.
@@ -309,106 +403,175 @@ export function PreviewPane({
   // buttons there too). The chosen preset is kept, and applies again on a wider window. A media
   // query that is false without `matchMedia` (jsdom), so tests keep rendering the preset.
   const phone = useMediaQuery("(max-width: 1023.98px)");
-  const preset = viewportFor(phone ? "desktop" : browser.viewport);
+  const preset = viewportFor(phone ? "desktop" : viewportName);
   const ready = state.kind === "ready";
   const buildId = state.kind === "ready" ? state.buildId : null;
   const url = buildId === null ? null : previewUrlFor(buildId);
-  const path = currentPath(browser.history);
+  const path = tabPath(active);
 
-  // A different build is a different document: its root, and its own history. Without this the
-  // address bar would keep claiming `/about` from the previous build.
-  useEffect(() => {
-    dispatch({ type: "reset" });
-  }, [buildId]);
+  const latest = useRef({ session, merged });
+  latest.current = { session, merged };
 
-  // An opened port is a navigation to its path; re-opening (a new nonce) reloads it.
-  const guestNonce = guest?.kind === "open" ? guest.nonce : null;
-  const guestPath = guest?.kind === "open" ? guest.path : null;
-  useEffect(() => {
-    if (guestNonce === null || guestPath === null) return;
-    dispatch({ type: "navigate", path: guestPath });
-  }, [guestNonce, guestPath]);
-
-  // A *new* build on screen ends the port view: the user asked for that build after the port.
+  // A different build is a different document: build tabs start again at its root, and a new
+  // build is brought forward — the user asked for it after whatever else is open.
   const lastBuild = useRef(mergedBuildId);
-  const closeGuestRef = useRef(onCloseGuest);
-  closeGuestRef.current = onCloseGuest;
   useEffect(() => {
     if (mergedBuildId === lastBuild.current) return;
     lastBuild.current = mergedBuildId;
-    if (mergedBuildId !== null) closeGuestRef.current?.();
-  }, [mergedBuildId]);
-
-  const observe = useCallback(() => {
-    if (buildId === null) return;
-    const observed = pathFromFrameUrl(readFrameUrl(frameRef.current), buildId);
-    if (observed !== null) dispatch({ type: "visit", path: observed });
-  }, [buildId]);
+    dispatch({ type: "buildChanged", open: mergedBuildId !== null });
+  }, [mergedBuildId, dispatch]);
 
   // A typed address that names a *path* on a guest server (`localhost:1234/app`) needs one more
-  // step than a typed path: attaching produces a new document at the session's root, so the path
-  // is replayed once the new build id is on screen. A ref rather than state, because it must
-  // survive the reset without causing the render that reset would cause.
+  // step than a typed path when the pane attaches instead of using the gateway: attaching
+  // produces a new document at the session's root, so the path is replayed once the new build id
+  // is on screen. A ref rather than state, because it must survive the reset without a render.
   const pendingPath = useRef<string | null>(null);
   useEffect(() => {
-    if (buildId === null) return;
+    if (mergedBuildId === null) return;
     const wanted = pendingPath.current;
     if (wanted === null) return;
     pendingPath.current = null;
-    dispatch({ type: "navigate", path: wanted });
-  }, [buildId]);
+    const tab = activeTab(latest.current.session);
+    if (tab.kind === "build") dispatch({ type: "navigate", tabId: tab.id, path: wanted });
+  }, [mergedBuildId, dispatch]);
+
+  /** Read one tab's frame: its path for the address bar and its `<title>` for the strip. */
+  const observeTab = useCallback(
+    (tabId: string) => {
+      const tab = findTab(latest.current.session, tabId);
+      if (tab === null) return;
+      const content = tabContent(tab, latest.current.merged);
+      if (content.kind !== "ready") return;
+      const frame = frames.current.get(tabId) ?? null;
+      const observed = pathFromFrameUrl(readFrameUrl(frame), content.buildId);
+      if (observed !== null) dispatch({ type: "visit", tabId, path: observed });
+      const title = readFrameTitle(frame);
+      if (title !== null && title !== tab.title) dispatch({ type: "title", tabId, title });
+    },
+    [dispatch],
+  );
+
+  const onFrameLoad = useCallback(
+    (tabId: string) => {
+      dispatch({ type: "loaded", tabId, title: readFrameTitle(frames.current.get(tabId) ?? null) });
+      observeTab(tabId);
+    },
+    [dispatch, observeTab],
+  );
+
+  // A previewed site can navigate itself — a link, `pushState`, a hash — and none of those fire
+  // an event the parent can hear. Reading every tab's frame on a slow timer keeps each address
+  // and title honest; `onLoad` covers full document loads without the wait.
+  const anyFrame = session.tabs.some((tab) => tabContent(tab, merged).kind === "ready");
+  useEffect(() => {
+    if (!anyFrame) return;
+    const timer = setInterval(() => {
+      for (const tab of latest.current.session.tabs) observeTab(tab.id);
+    }, OBSERVE_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [anyFrame, observeTab]);
+
+  // A new blank tab puts the caret in the address bar, as every browser does.
+  const focusAddress = useRef(false);
+  useEffect(() => {
+    if (!focusAddress.current) return;
+    focusAddress.current = false;
+    containerRef.current?.querySelector<HTMLInputElement>('[data-testid="preview-address"]')?.focus();
+  }, [active.id]);
+
+  const blocked = newTabBlockedReason(control.tabs);
+  const newTab = () => {
+    if (blocked !== null) return;
+    focusAddress.current = true;
+    dispatch({ type: "open" });
+  };
+  const closeTab = (tabId: string) => {
+    const tab = findTab(session, tabId);
+    if (tab === null || !canCloseTab(session, tab)) return;
+    dispatch({ type: "close", tabId });
+  };
+  const setZoom = (zoom: number) => dispatch({ type: "zoom", tabId: active.id, zoom });
 
   /**
    * What the address bar's Enter key does, in one place.
    *
-   * Three answers and no fourth: a path stays on the page on screen, a guest address either
-   * re-attaches (a different port) or simply navigates (the port already attached), and a refusal
-   * becomes a toast with the parser's own sentence. Nothing here guesses a host, a scheme or a
-   * default port — `preview-address.ts` has already decided, and it refuses rather than guessing.
+   * Three answers and no fourth: a path stays on the page on screen (or, in a blank tab, opens the
+   * build at that path), a guest address opens the port in *this* tab through the gateway (or
+   * attaches, for a pane without one), and a refusal becomes a toast with the parser's own
+   * sentence. Nothing here guesses a host, a scheme or a default port — `preview-address.ts` has
+   * already decided, and it refuses rather than guessing.
    */
-  const navigateTo = useCallback(
-    (text: string) => {
-      const target = parsePreviewAddress(text, { currentPort: port });
-      if (target.kind === "refused") {
-        onRefuseAddress?.(target.message);
-        return;
-      }
-      if (target.kind === "path") {
-        dispatch({ type: "navigate", path: target.path });
-        return;
-      }
-      // The port gateway: every port the workspace listens on, checked before the frame moves.
-      if (onOpenGuest !== undefined) {
-        onOpenGuest(target.port, target.path);
-        return;
-      }
-      // The same guest server the pane is already showing: a navigation, not a new session. That
-      // keeps the page's own state and avoids re-registering a worker for an address the pane is
-      // already attached to.
-      if (state.kind === "ready" && state.forwarded?.port === target.port) {
-        dispatch({ type: "navigate", path: target.path });
-        return;
-      }
-      if (onAttach === undefined) {
-        onRefuseAddress?.(
-          `This preview cannot be pointed at guest port ${String(target.port)} from here.`,
-        );
-        return;
-      }
-      pendingPath.current = target.path;
-      onAttach(target.port, target.path);
-    },
-    [onAttach, onOpenGuest, onRefuseAddress, port, state],
-  );
+  const navigateTo = (text: string) => {
+    const target = parsePreviewAddress(text, { currentPort: port });
+    if (target.kind === "refused") {
+      onRefuseAddress?.(target.message);
+      return;
+    }
+    if (target.kind === "path") {
+      if (active.kind === "blank") dispatch({ type: "showBuild", tabId: active.id, path: target.path });
+      else dispatch({ type: "navigate", tabId: active.id, path: target.path });
+      return;
+    }
+    // The port gateway: every port the workspace listens on, checked before the frame moves.
+    if (browser !== undefined) {
+      void browser.openInTab(active.id, target.port, target.path);
+      return;
+    }
+    // The same guest server the pane is already showing: a navigation, not a new session. That
+    // keeps the page's own state and avoids re-registering a worker for an address the pane is
+    // already attached to.
+    if (state.kind === "ready" && state.forwarded?.port === target.port) {
+      dispatch({ type: "navigate", tabId: active.id, path: target.path });
+      return;
+    }
+    if (onAttach === undefined) {
+      onRefuseAddress?.(`This preview cannot be pointed at guest port ${String(target.port)} from here.`);
+      return;
+    }
+    if (active.kind !== "build") dispatch({ type: "showBuild", tabId: active.id });
+    pendingPath.current = target.path;
+    onAttach(target.port, target.path);
+  };
 
-  // A previewed site can navigate itself — a link, `pushState`, a hash — and none of those fire
-  // an event the parent can hear. Reading the frame's location on a slow timer is what keeps
-  // the address bar from lying; `onLoad` covers full document loads without the wait.
-  useEffect(() => {
-    if (!ready || buildId === null) return;
-    const timer = setInterval(observe, OBSERVE_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [ready, buildId, observe]);
+  const stop = () => {
+    // Same-origin frames can be stopped for real; `window.stop()` aborts the document's loading
+    // the way the browser's own Stop does, and leaves what has arrived on screen.
+    try {
+      frames.current.get(active.id)?.contentWindow?.stop();
+    } catch {
+      // A document that cannot be reached cannot be stopped; the state still stops waiting.
+    }
+    control.stop(active.id);
+  };
+
+  const copyText = copyableAddress(state, path, pageOrigin());
+
+  // The browser's own chords, honoured only while focus is inside the pane so they never take
+  // Ctrl+W or Ctrl+T from the app (or the real browser) anywhere else. Keys typed into the frame's
+  // document never reach here, which is the same rule seen from the other side.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing || hasOpenModalLayer()) return;
+    const mod = event.ctrlKey || event.metaKey;
+    if (!mod || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey && (key === "tab" || key === "pagedown" || key === "pageup")) {
+      dispatch({ type: "cycle", delta: key === "pageup" || (key === "tab" && event.shiftKey) ? -1 : 1 });
+    } else if (key === "t" && !event.shiftKey) {
+      newTab();
+    } else if (key === "w" && !event.shiftKey) {
+      closeTab(active.id);
+    } else if (key === "=" || key === "+") {
+      setZoom(stepZoom(active.zoom, 1));
+    } else if (key === "-" || key === "_") {
+      setZoom(stepZoom(active.zoom, -1));
+    } else if (key === "0") {
+      setZoom(1);
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const toggleFullscreen = () => {
     const element = containerRef.current;
@@ -420,6 +583,44 @@ export function PreviewPane({
     }
   };
 
+  const items: TabStripItem[] = session.tabs.map((tab) => {
+    const content = tabContent(tab, merged);
+    return {
+      id: tab.id,
+      label: tabLabel(tab, content),
+      kind: tab.kind,
+      buildId: content.kind === "ready" ? content.buildId : null,
+      loading: tabLoading(tab, content),
+      closable: canCloseTab(session, tab),
+    };
+  });
+  const tabControls = {
+    tabs: items,
+    activeId: active.id,
+    onActivate: (tabId: string) => dispatch({ type: "activate", tabId }),
+    onClose: closeTab,
+    onNew: newTab,
+    newTabBlockedReason: blocked,
+  };
+
+  const layers: FrameLayer[] = session.tabs.flatMap((tab): FrameLayer[] => {
+    const content = tabContent(tab, merged);
+    if (content.kind !== "ready") return [];
+    return [
+      {
+        id: tab.id,
+        buildId: content.buildId,
+        ...(content.title !== undefined ? { title: content.title } : {}),
+        path: tab.navigation.path,
+        reloadKey: tab.navigation.nonce,
+        pageZoom: tab.zoom,
+        active: tab.id === active.id,
+        frameRef: refFor(tab.id),
+        onLoad: () => onFrameLoad(tab.id),
+      },
+    ];
+  });
+
   return (
     <div
       ref={containerRef}
@@ -429,18 +630,29 @@ export function PreviewPane({
       // (the green badge that used to say so was removed on request) while the acceptance run
       // still needs the answer to "did the worker take the build?".
       data-served={phase.kind === "ready" ? phase.served : ""}
+      data-workspace={session.workspaceId}
+      onKeyDown={onKeyDown}
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
       <PreviewPanel
         state={state}
+        tabStrip={<BrowserTabStrip {...tabControls} panelId={PANEL_ID} />}
+        barExtras={<PreviewTabSwitcher {...tabControls} />}
+        layers={layers}
+        panelId={PANEL_ID}
+        labelledBy={tabDomId(active.id)}
+        loading={tabLoading(active, state)}
+        onStop={stop}
+        {...(copyText !== null ? { onCopyUrl: () => (onCopy ?? defaultCopy)(copyText) } : {})}
         onReload={(id) => {
-          if (guest !== null) {
+          if (active.kind === "port") {
             // A port is reloaded like a browser reloads a page; a refused one is checked again.
-            if (guest.kind === "open") dispatch({ type: "reload" });
-            else onOpenGuest?.(guest.port, guest.path);
+            if (active.guest?.kind === "open") dispatch({ type: "reload", tabId: active.id });
+            else if (active.port !== undefined) void control.openInTab(active.id, active.port, path);
             return;
           }
-          dispatch({ type: "reload" });
+          if (active.kind === "blank") return;
+          dispatch({ type: "reload", tabId: active.id });
           onRefresh(id ?? undefined);
         }}
         toolbar={
@@ -456,6 +668,7 @@ export function PreviewPane({
           <>
             {portsMenu}
             {build !== undefined ? <BuildActions build={build} /> : null}
+            <ZoomControls zoom={active.zoom} onZoom={setZoom} disabled={!ready} />
             {/* The frame's two ways out, side by side (user request: the popout "must be beside
                 the full screen button in the Preview tab"): the popout opens this build's own URL
                 in a real tab, then fullscreen puts this frame over the window. Both act on the
@@ -477,8 +690,8 @@ export function PreviewPane({
         frameStyle={viewportStyle(preset)}
         path={path}
         onNavigate={navigateTo}
-        framePath={browser.navigation.path}
-        reloads={browser.navigation.nonce}
+        framePath={active.navigation.path}
+        reloads={active.navigation.nonce}
         // The empty pane points at the one control that fills it (user request: "when there is no
         // preview show that there is no preview and a hint to click on the Hammer button"). The
         // sentence lives here because this is the file that renders the hammer: `PreviewPanel`
@@ -492,33 +705,89 @@ export function PreviewPane({
                 "Press the hammer above — Install & build — to build the project in the guest. The real output appears here when it finishes."
               : `Prod is off, so nothing is built here: press the reload arrow above and this pane runs the project's dev or start script in the guest, then shows what it serves on guest port ${String(port)}.`
         }
-        canGoBack={canGoBack(browser.history)}
-        canGoForward={canGoForward(browser.history)}
+        canGoBack={tabCanGoBack(active)}
+        canGoForward={tabCanGoForward(active)}
         // The bar's Reload button is what publishes a build now that the toolbar's own publish
         // control is gone: it hands the build id to `onRefresh`, which is the same call the
         // removed button made. So it is enabled when there is *something to publish*
         // (`available`), not only when a document is already on screen.
         reloadDisabled={
-          guest !== null
-            ? guest.kind === "connecting"
-            : !available || phase.kind === "starting" || phase.kind === "publishing"
+          active.kind === "port"
+            ? state.kind === "connecting"
+            : active.kind === "blank"
+              ? true
+              : !available || phase.kind === "starting" || phase.kind === "publishing"
         }
         // One arrow, two jobs: attach to the user's server (dev) or publish the build (prod). The
         // tooltip is the only place the difference is stated before the click.
         reloadTitle={
-          guest !== null
-            ? `Load localhost:${String(guest.port)} again`
-            : builds
-            ? "Publish the build and load this URL again"
-            : `Run the project's dev or start script in the guest, then show what it serves on guest port ${String(port)}`
+          active.kind === "port"
+            ? `Load localhost:${String(active.port ?? 0)} again`
+            : active.kind === "blank"
+              ? "Nothing to reload in a new tab"
+              : builds
+                ? "Publish the build and load this URL again"
+                : `Run the project's dev or start script in the guest, then show what it serves on guest port ${String(port)}`
         }
-        onBack={() => dispatch({ type: "back" })}
-        onForward={() => dispatch({ type: "forward" })}
+        onBack={() => dispatch({ type: "back", tabId: active.id })}
+        onForward={() => dispatch({ type: "forward", tabId: active.id })}
         viewport={preset}
-        onViewport={(name) => dispatch({ type: "viewport", name })}
-        frameRef={frameRef}
-        onFrameLoad={observe}
+        onViewport={setViewportName}
       />
+    </div>
+  );
+}
+
+/** The tab panel's id: the strip's tabs control it. */
+const PANEL_ID = "preview-tabpanel";
+
+/**
+ * Page zoom for the active tab: −, the level (which resets to 100 %), +. Per tab, like a
+ * browser's, and kept with the tab's address so a reload of the app restores it.
+ */
+function ZoomControls({
+  zoom,
+  onZoom,
+  disabled,
+}: {
+  zoom: number;
+  onZoom: (zoom: number) => void;
+  disabled: boolean;
+}): ReactNode {
+  const percent = `${String(Math.round(zoom * 100))}%`;
+  return (
+    <div role="group" aria-label="Page zoom" data-testid="preview-zoom" className="flex items-center">
+      <IconButton
+        testId="preview-zoom-out"
+        label="Zoom out"
+        hint="Zoom out (Ctrl −)"
+        tone="nav"
+        disabled={disabled || zoom <= ZOOM_LEVELS[0]!}
+        onClick={() => onZoom(stepZoom(zoom, -1))}
+      >
+        <ZoomOut aria-hidden="true" />
+      </IconButton>
+      <button
+        type="button"
+        data-testid="preview-zoom-reset"
+        aria-label={`Zoom ${percent}, reset to 100%`}
+        title="Reset zoom (Ctrl 0)"
+        disabled={disabled || zoom === 1}
+        onClick={() => onZoom(1)}
+        className="text-muted-foreground hover:text-foreground min-w-10 rounded-md px-1 font-mono text-[11px] tabular-nums disabled:opacity-60 max-lg:min-h-9 pointer-coarse:min-h-11"
+      >
+        {percent}
+      </button>
+      <IconButton
+        testId="preview-zoom-in"
+        label="Zoom in"
+        hint="Zoom in (Ctrl +)"
+        tone="nav"
+        disabled={disabled || zoom >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]!}
+        onClick={() => onZoom(stepZoom(zoom, 1))}
+      >
+        <ZoomIn aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }

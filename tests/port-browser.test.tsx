@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { PortResolution } from "../src/ports/access";
+import { beginBrowserTabs, browserTabsReducer, currentSession } from "../src/ui/browser-tabs";
 import type { WorkspacePort } from "../src/ports/registry";
 import {
   guestBuildId,
@@ -12,6 +13,7 @@ import {
   splitGuestPath,
   usePortBrowser,
   viewAfterResolution,
+  type GuestView,
   type PortBrowserControl,
 } from "../src/ui/port-browser";
 import { PreviewPane } from "../src/ui/preview-pane";
@@ -81,6 +83,30 @@ describe("guestPreviewState", () => {
   });
 });
 
+/** A browser whose one tab shows `view`, built with the tab model's own operations. */
+function browserShowing(view: GuestView): PortBrowserControl {
+  let tabs = beginBrowserTabs("w");
+  const tabId = currentSession(tabs).activeTabId;
+  tabs = browserTabsReducer(tabs, {
+    type: "showPort",
+    tabId,
+    port: view.port,
+    path: view.path,
+    view: { kind: "connecting", port: view.port, path: view.path },
+  });
+  tabs = browserTabsReducer(tabs, { type: "guest", tabId, view });
+  return {
+    view,
+    session: currentSession(tabs),
+    tabs,
+    open: () => Promise.resolve(view),
+    openInTab: () => Promise.resolve(view),
+    close: () => undefined,
+    stop: () => undefined,
+    dispatch: () => undefined,
+  };
+}
+
 describe("PreviewPane with a guest view", () => {
   const idle = { kind: "idle" } as const;
 
@@ -90,7 +116,7 @@ describe("PreviewPane with a guest view", () => {
         phase={idle}
         onRefresh={() => undefined}
         available
-        guest={{ kind: "open", port: 3000, path: "/", nonce: 1 }}
+        browser={browserShowing({ kind: "open", port: 3000, path: "/", nonce: 1 })}
       />,
     );
     expect(html).toContain('data-build-id="port-3000"');
@@ -104,13 +130,13 @@ describe("PreviewPane with a guest view", () => {
         phase={idle}
         onRefresh={() => undefined}
         available
-        guest={{
+        browser={browserShowing({
           kind: "unreachable",
           port: 3999,
           path: "/",
           title: "Unable to connect to localhost:3999",
           detail: "No service is currently listening on port 3999 in this workspace.",
-        }}
+        })}
       />,
     );
     expect(html).not.toContain("preview-iframe");

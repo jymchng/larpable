@@ -155,6 +155,24 @@ export function readFrameUrl(frame: HTMLIFrameElement | null): string | null {
   }
 }
 
+/**
+ * The frame document's `<title>`, or null when there is none or it cannot be read.
+ *
+ * The frames are same-origin today (see `preview/sandbox.ts`), so the document is readable; a
+ * cross-origin or not-yet-loaded document throws, which is "no title", not an error.
+ */
+export function readFrameTitle(frame: HTMLIFrameElement | null): string | null {
+  if (frame === null) return null;
+  try {
+    const title: unknown = frame.contentDocument?.title;
+    if (typeof title !== "string") return null;
+    const trimmed = title.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, 200) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The paths a frame has visited in one build, and where in them it is. */
 export interface PreviewHistory {
   readonly entries: readonly string[];

@@ -35,7 +35,7 @@
  * carries the navigation nonce, so a reload is a fresh document at the URL on screen.
  */
 
-import { Hammer, Loader2, TriangleAlert } from "lucide-react";
+import { Globe, Hammer, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 
@@ -95,7 +95,9 @@ export type PreviewState =
       address?: string;
     }
   /** Checking a workspace port before the frame is pointed at it. */
-  | { kind: "connecting"; address: string };
+  | { kind: "connecting"; address: string }
+  /** A new tab with nothing in it yet (PRD 07 §6.1): it waits for an address. */
+  | { kind: "blank" };
 
 export interface PreviewFrameProps {
   buildId: string;
@@ -121,11 +123,54 @@ export interface PreviewFrameProps {
    * `frameZoom` in `viewport.ts`). `1`/absent means no scaling.
    */
   zoom?: number;
+  /**
+   * Page zoom, as a browser's Ctrl +/−: the document is laid out in a viewport `1/pageZoom` as
+   * wide and drawn `pageZoom` times larger, so the frame's box on screen does not change.
+   */
+  pageZoom?: number;
   /** For watching where the frame navigates: the address bar reads this element. */
-  frameRef?: RefObject<HTMLIFrameElement>;
+  frameRef?: RefObject<HTMLIFrameElement> | ((element: HTMLIFrameElement | null) => void);
   /** Fired on every document load, so the address bar updates without waiting for a poll. */
   onLoad?: () => void;
+  /** -1 for a frame in a hidden tab: only the active tab's document takes focus. */
+  tabIndex?: number;
   className?: string;
+}
+
+/** A `px` length divided by the page zoom; anything else (`100%`, `auto`) is left alone. */
+function unzoomLength(value: unknown, pageZoom: number): unknown {
+  if (typeof value !== "string" || !value.endsWith("px")) return value;
+  const pixels = Number(value.slice(0, -2));
+  if (!Number.isFinite(pixels)) return value;
+  return `${String(Math.round((pixels / pageZoom) * 100) / 100)}px`;
+}
+
+/**
+ * The frame's style for a device preset, a fit-to-pane factor and a page zoom, combined.
+ *
+ * One CSS `zoom` carries both factors. A preset's fixed size is divided by the page zoom so the
+ * box on screen stays the preset's (times the fit), while the document inside sees a viewport
+ * that is `1/pageZoom` as wide — which is what page zoom *is* in a browser. A frame that fills
+ * the pane is sized in percentages, which `zoom` does not scale, so it keeps filling the pane.
+ */
+export function frameStyleFor(
+  style: CSSProperties | null | undefined,
+  fit: number,
+  pageZoom: number,
+): CSSProperties | undefined {
+  const total = fit * pageZoom;
+  const base: CSSProperties | undefined =
+    style === null || style === undefined
+      ? undefined
+      : pageZoom === 1
+        ? style
+        : ({
+            ...style,
+            width: unzoomLength(style.width, pageZoom),
+            height: unzoomLength(style.height, pageZoom),
+          } as CSSProperties);
+  if (total === 1) return base;
+  return { ...base, zoom: pageZoom === 1 ? fit : Math.round(total * 1000) / 1000 };
 }
 
 /**
@@ -139,8 +184,10 @@ export function PreviewFrame({
   reloadKey = 0,
   style,
   zoom = 1,
+  pageZoom = 1,
   frameRef,
   onLoad,
+  tabIndex,
   className,
 }: PreviewFrameProps) {
   return (
@@ -158,10 +205,11 @@ export function PreviewFrame({
       referrerPolicy="no-referrer"
       allow=""
       onLoad={onLoad}
+      {...(tabIndex === undefined ? {} : { tabIndex })}
       // `zoom` keeps the frame's own layout width (the preset's CSS pixels) while shrinking the
       // box it occupies, so a 834-px tablet preview is legible on a 390-px phone instead of
-      // forcing the pane to scroll sideways.
-      style={zoom === 1 ? (style ?? undefined) : { ...style, zoom }}
+      // forcing the pane to scroll sideways. The page zoom rides on the same factor.
+      style={frameStyleFor(style, zoom, pageZoom)}
       // White, like a browser's default canvas: a page that sets no background must not show
       // the app's dark theme through the (transparent) frame — black text on near-black.
       className={cn("size-full border-0 bg-white", className)}
@@ -296,7 +344,45 @@ export interface PreviewPanelProps {
   emptyHint?: ReactNode;
   frameRef?: RefObject<HTMLIFrameElement>;
   onFrameLoad?: () => void;
+  /**
+   * The tab strip, when the caller has tabs (`preview-pane.tsx`). Absent draws the single tab
+   * that names `state`, which is what a panel with one document is.
+   */
+  tabStrip?: ReactNode;
+  /**
+   * Every tab's frame, when the caller has tabs. Each stays mounted while its tab is hidden, so a
+   * dev server's page, its HMR socket and its scroll position survive a tab switch; only the
+   * active one is visible and focusable. Absent, the panel draws one frame from `state`.
+   */
+  layers?: readonly FrameLayer[];
+  /** The panel's id and the active tab's id, for `role="tabpanel"`/`aria-labelledby`. */
+  panelId?: string;
+  labelledBy?: string;
+  /** Page zoom of the single frame, when there are no `layers`. */
+  pageZoom?: number;
+  /** The active document is loading: the bar shows Stop and a progress line. */
+  loading?: boolean;
+  onStop?: () => void;
+  /** Copy the address on screen. Absent hides the button. */
+  onCopyUrl?: () => void;
+  /** Extra controls at the right end of the address row (the phone's tab switcher). */
+  barExtras?: ReactNode;
   className?: string;
+}
+
+/** One tab's frame, as the panel draws it. */
+export interface FrameLayer {
+  /** The tab id: the layer's React key, so a switch never remounts a frame. */
+  id: string;
+  buildId: string;
+  title?: string;
+  /** What the frame was told to load. */
+  path: string;
+  reloadKey: number;
+  pageZoom: number;
+  active: boolean;
+  frameRef?: (element: HTMLIFrameElement | null) => void;
+  onLoad?: () => void;
 }
 
 /**
@@ -338,6 +424,15 @@ export function PreviewPanel({
   emptyHint,
   frameRef,
   onFrameLoad,
+  pageZoom = 1,
+  tabStrip,
+  layers,
+  panelId,
+  labelledBy,
+  loading = false,
+  onStop,
+  onCopyUrl,
+  barExtras,
   className,
 }: PreviewPanelProps) {
   const ready = state.kind === "ready";
@@ -358,19 +453,46 @@ export function PreviewPanel({
         ? addressFor(buildId, path)
         : guestAddressFor(forwarded.port, path);
   const title = ready ? (state.title ?? "Website preview") : "Preview";
+  const sized = frameStyle !== undefined && frameStyle !== null;
+
+  // Without tabs, the one frame `state` names; with tabs, every tab's frame, keyed by tab.
+  const frames: readonly (FrameLayer & { ref?: PreviewFrameProps["frameRef"] })[] =
+    layers ??
+    (state.kind === "ready"
+      ? [
+          {
+            id: "single",
+            buildId: state.buildId,
+            ...(state.title !== undefined ? { title: state.title } : {}),
+            path: framePath ?? path,
+            reloadKey: reloads,
+            pageZoom,
+            active: true,
+            ...(frameRef !== undefined ? { ref: frameRef } : {}),
+            ...(onFrameLoad !== undefined ? { onLoad: onFrameLoad } : {}),
+          },
+        ]
+      : []);
 
   return (
     <div
       data-testid="preview-browser"
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
-      <PreviewTabStrip title={title} buildId={buildId} />
+      {tabStrip ?? <PreviewTabStrip title={title} buildId={buildId} />}
 
       <PreviewBrowserBar
         address={address}
         // A workspace port's address (`localhost:3000/`) is the whole URL: prefixing it with this
         // app's origin would name a host the page is not on.
-        origin={forwarded !== null || state.kind === "connecting" || (state.kind === "error" && state.address !== undefined) ? null : browserOrigin()}
+        origin={
+          forwarded !== null ||
+          state.kind === "connecting" ||
+          state.kind === "blank" ||
+          (state.kind === "error" && state.address !== undefined)
+            ? null
+            : browserOrigin()
+        }
         canGoBack={canGoBack}
         canGoForward={canGoForward}
         onBack={() => onBack?.()}
@@ -380,9 +502,14 @@ export function PreviewPanel({
         // in flight would ask two questions of the same guest at once. When the caller owns the
         // decision (the pane publishes through this button), its answer wins.
         reloadDisabled={reloadDisabled ?? !ready}
+        loading={loading}
+        {...(onStop !== undefined ? { onStop } : {})}
+        {...(onCopyUrl !== undefined ? { onCopyUrl } : {})}
         {...(reloadTitle !== undefined ? { reloadTitle } : {})}
         {...(onNavigate !== undefined ? { onNavigate } : {})}
-      />
+      >
+        {barExtras}
+      </PreviewBrowserBar>
 
       <PreviewDeviceToolbar
         viewport={viewport}
@@ -394,37 +521,63 @@ export function PreviewPanel({
       {toolbar}
       {strip}
 
-      {ready ? (
+      <div
+        data-testid="preview-stage"
+        role={panelId === undefined ? undefined : "tabpanel"}
+        id={panelId}
+        aria-labelledby={labelledBy}
+        className="relative flex min-h-0 flex-1 flex-col"
+      >
+        {/* Always mounted, so hidden tabs keep their documents while the active one shows a
+            placeholder; and so the fit measurement has a box before the first frame arrives. */}
         <div
           data-testid="preview-frame-box"
           ref={frameBox}
-          data-sized={frameStyle === undefined || frameStyle === null ? "false" : "true"}
+          data-sized={sized ? "true" : "false"}
           data-zoom={zoom < 1 ? zoom.toFixed(2) : "1"}
-          className={cn(
-            "relative min-h-0 flex-1",
-            frameStyle !== undefined && frameStyle !== null && "flex items-center justify-center overflow-auto",
-          )}
+          aria-hidden={ready ? undefined : "true"}
+          className={cn("absolute inset-0", !ready && "invisible")}
         >
-          <PreviewFrame
-            buildId={state.buildId}
-            title={state.title}
-            path={framePath ?? path}
-            reloadKey={reloads}
-            // `zoom` rather than a transform: the layout box shrinks with it, so a scaled frame
-            // neither scrolls the pane nor overflows it, and the iframe still lays its document
-            // out at the preset's width (which is the whole point of the preset).
-            style={frameStyle ?? null}
-            zoom={zoom}
-            {...(frameRef !== undefined ? { frameRef } : {})}
-            {...(onFrameLoad !== undefined ? { onLoad: onFrameLoad } : {})}
-            className={
-              frameStyle === undefined || frameStyle === null
-                ? "absolute inset-0 h-full w-full"
-                : "h-full w-full"
-            }
-          />
+          {frames.map((layer) => (
+            <div
+              key={layer.id}
+              data-testid="preview-frame-layer"
+              data-tab-id={layer.id}
+              data-active={layer.active ? "true" : "false"}
+              // `invisible` (visibility: hidden) rather than `display: none` or an unmount: the
+              // document keeps its layout, scroll position and sockets, and a hidden element is
+              // neither focusable nor in the accessibility tree.
+              aria-hidden={layer.active ? undefined : "true"}
+              className={cn(
+                "absolute inset-0",
+                sized && "flex items-center justify-center overflow-auto",
+                !layer.active && "pointer-events-none invisible",
+              )}
+            >
+              <PreviewFrame
+                buildId={layer.buildId}
+                {...(layer.title !== undefined ? { title: layer.title } : {})}
+                path={layer.path}
+                reloadKey={layer.reloadKey}
+                // `zoom` rather than a transform: the layout box shrinks with it, so a scaled frame
+                // neither scrolls the pane nor overflows it, and the iframe still lays its document
+                // out at the preset's width (which is the whole point of the preset).
+                style={frameStyle ?? null}
+                zoom={zoom}
+                pageZoom={layer.pageZoom}
+                {...(layer.active ? {} : { tabIndex: -1 })}
+                {...(layer.ref !== undefined
+                  ? { frameRef: layer.ref }
+                  : layer.frameRef !== undefined
+                    ? { frameRef: layer.frameRef }
+                    : {})}
+                {...(layer.onLoad !== undefined ? { onLoad: layer.onLoad } : {})}
+                className={sized ? "h-full w-full" : "absolute inset-0 h-full w-full"}
+              />
+            </div>
+          ))}
         </div>
-      ) : (
+      {ready ? null : (
         <div
           data-testid="preview-placeholder"
           data-kind={state.kind}
@@ -435,7 +588,7 @@ export function PreviewPanel({
             min-height, so the pane grew to 574 px inside a 390 px window and — `body` is
             `overflow: hidden` — the explanation at the bottom was clipped, not scrolled.
           */
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 overflow-y-auto px-1.5 py-1.5 text-center"
+          className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-1 overflow-y-auto px-1.5 py-1.5 text-center"
         >
           {state.kind === "error" ? (
             <>
@@ -455,6 +608,16 @@ export function PreviewPanel({
               <p className="text-sm font-medium">Connecting to {state.address}…</p>
               <p className="text-muted-foreground max-w-[42ch] text-[13px]">
                 Checking that a server is listening on this port inside the workspace.
+              </p>
+            </>
+          ) : state.kind === "blank" ? (
+            <>
+              <Globe aria-hidden="true" className="text-muted-foreground/60 size-6" />
+              <p className="text-sm font-medium">New tab</p>
+              <p className="text-muted-foreground max-w-[46ch] text-[13px]">
+                Type <span className="font-mono">localhost:3000</span> in the address bar to open a
+                server running in this workspace, or <span className="font-mono">/</span> to show the
+                build preview.
               </p>
             </>
           ) : state.kind === "building" ? (
@@ -481,6 +644,7 @@ export function PreviewPanel({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

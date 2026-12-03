@@ -30,14 +30,24 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
+  Copy,
+  FileText,
   Globe,
+  Loader2,
   Lock,
   Monitor,
+  Plus,
   RotateCw,
+  Server,
   Smartphone,
   Tablet,
+  X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+import type { BrowserTabKind } from "@/ui/browser-tabs";
+import { Popover } from "@/ui/components/popover";
 
 import {
   VIEWPORTS,
@@ -104,6 +114,269 @@ export function PreviewTabStrip({
           </span>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** One tab as the strip draws it. The pane derives these from `browser-tabs.ts`. */
+export interface TabStripItem {
+  id: string;
+  /** The page's `<title>` when it could be read, else the address, else "New tab". */
+  label: string;
+  kind: BrowserTabKind;
+  /** The build a build tab shows, or null. */
+  buildId: string | null;
+  loading: boolean;
+  closable: boolean;
+}
+
+/** The DOM id of a tab button, for `aria-labelledby` on the panel. */
+export function tabDomId(tabId: string): string {
+  return `preview-tab-${tabId}`;
+}
+
+function TabIcon({ kind, loading }: { kind: BrowserTabKind; loading: boolean }): ReactNode {
+  if (loading) {
+    return (
+      <Loader2
+        aria-hidden="true"
+        data-testid="preview-tab-spinner"
+        className="text-muted-foreground size-3.5 shrink-0 animate-spin"
+      />
+    );
+  }
+  const Icon = kind === "port" ? Server : kind === "build" ? Globe : FileText;
+  return <Icon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />;
+}
+
+export interface BrowserTabStripProps {
+  tabs: readonly TabStripItem[];
+  activeId: string;
+  /** The panel the tabs control (`role="tabpanel"`). */
+  panelId: string;
+  onActivate: (tabId: string) => void;
+  onClose: (tabId: string) => void;
+  onNew: () => void;
+  /** Why New tab is disabled (the tab limit), or null. */
+  newTabBlockedReason: string | null;
+}
+
+/**
+ * The browser's tab strip (PRD 07 §6.1, §6.3): one tab per document, a close button on each, and
+ * `+` for a new tab.
+ *
+ * A real ARIA tab list: `role="tab"` buttons with `aria-selected` and `aria-controls`, and roving
+ * focus — only the active tab is in the Tab order, and the arrow keys, Home and End move between
+ * tabs (activating as they go, because switching a tab is cheap: its frame is already mounted).
+ * Delete closes the focused tab. The close buttons are left out of the Tab order (Delete is their
+ * keyboard path) so a keyboard user crosses the strip in one stop, as the pattern asks.
+ *
+ * Hidden below `lg`: a phone's pane has no width for a strip, so `PreviewTabSwitcher` stands in.
+ */
+export function BrowserTabStrip({
+  tabs,
+  activeId,
+  panelId,
+  onActivate,
+  onClose,
+  onNew,
+  newTabBlockedReason,
+}: BrowserTabStripProps): ReactNode {
+  const moveFocus = (from: HTMLElement, tabId: string) => {
+    onActivate(tabId);
+    // The tab exists already; focusing it now keeps the focus ring with the selection.
+    from.ownerDocument.getElementById(tabDomId(tabId))?.focus();
+  };
+
+  return (
+    <div
+      data-testid="preview-tab-strip"
+      className="bg-muted/40 flex h-7 items-end gap-0.5 border-b px-1 max-lg:hidden pointer-coarse:h-11"
+    >
+      <div
+        role="tablist"
+        aria-label="Preview tabs"
+        className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto"
+      >
+        {tabs.map((tab, index) => {
+          const selected = tab.id === activeId;
+          return (
+            <div
+              key={tab.id}
+              role="presentation"
+              data-testid="preview-tab-item"
+              className={cn(
+                "flex h-6 max-w-[14rem] min-w-[6rem] shrink items-center rounded-t-md border border-b-0 pointer-coarse:h-10",
+                selected ? "bg-background" : "bg-muted/60 text-muted-foreground hover:bg-muted",
+              )}
+            >
+              <button
+                type="button"
+                role="tab"
+                id={tabDomId(tab.id)}
+                aria-selected={selected}
+                aria-controls={panelId}
+                tabIndex={selected ? 0 : -1}
+                title={tab.label}
+                data-testid="preview-tab"
+                data-tab-id={tab.id}
+                data-kind={tab.kind}
+                data-build-id={tab.buildId ?? ""}
+                data-loaded={tab.buildId !== null ? "true" : "false"}
+                data-loading={tab.loading ? "true" : "false"}
+                onClick={() => onActivate(tab.id)}
+                onKeyDown={(event) => {
+                  let target: number | null = null;
+                  if (event.key === "ArrowRight") target = (index + 1) % tabs.length;
+                  else if (event.key === "ArrowLeft") target = (index - 1 + tabs.length) % tabs.length;
+                  else if (event.key === "Home") target = 0;
+                  else if (event.key === "End") target = tabs.length - 1;
+                  else if (event.key === "Delete" && tab.closable) {
+                    event.preventDefault();
+                    onClose(tab.id);
+                    return;
+                  }
+                  if (target === null) return;
+                  event.preventDefault();
+                  moveFocus(event.currentTarget, tabs[target]!.id);
+                }}
+                className="flex h-full min-w-0 flex-1 items-center gap-1 px-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-t-md"
+              >
+                <TabIcon kind={tab.kind} loading={tab.loading} />
+                <span className="truncate text-[12px] font-medium">{tab.label}</span>
+                {tab.kind === "build" && tab.buildId !== null ? (
+                  <span
+                    data-testid="preview-tab-build"
+                    className="text-muted-foreground hidden shrink-0 font-mono text-[10.5px] xl:inline"
+                    title={`Build ${tab.buildId}`}
+                  >
+                    {tab.buildId}
+                  </span>
+                ) : null}
+              </button>
+              {tab.closable ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`Close ${tab.label}`}
+                  title="Close tab (Ctrl+W)"
+                  data-testid="preview-tab-close"
+                  onClick={() => onClose(tab.id)}
+                  className="text-muted-foreground hover:bg-accent hover:text-foreground mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm pointer-coarse:size-10"
+                >
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        data-testid="preview-tab-new"
+        aria-label="New tab"
+        title={newTabBlockedReason ?? "New tab (Ctrl+T)"}
+        disabled={newTabBlockedReason !== null}
+        onClick={onNew}
+        className="text-muted-foreground hover:bg-accent hover:text-foreground mb-0.5 flex size-6 shrink-0 items-center justify-center rounded-md disabled:opacity-40 pointer-coarse:size-10"
+      >
+        <Plus aria-hidden="true" className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The tab strip's phone form: a "2 tabs" button that opens the list (below `lg`, where the strip
+ * is hidden). Each row activates its tab or closes it, and the list ends with New tab, so a phone
+ * reaches everything the strip offers.
+ */
+export function PreviewTabSwitcher({
+  tabs,
+  activeId,
+  onActivate,
+  onClose,
+  onNew,
+  newTabBlockedReason,
+}: Omit<BrowserTabStripProps, "panelId">): ReactNode {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement | null>(null);
+  const count = tabs.length;
+
+  return (
+    <div ref={anchor} className="relative lg:hidden">
+      <button
+        type="button"
+        data-testid="preview-tab-switcher"
+        aria-label={`${String(count)} ${count === 1 ? "tab" : "tabs"}, show the list`}
+        aria-expanded={open}
+        aria-controls="preview-tab-switcher-list"
+        aria-haspopup="dialog"
+        onClick={() => setOpen((value) => !value)}
+        className="text-foreground/80 hover:bg-accent flex h-11 min-w-11 items-center justify-center rounded-md border px-2 font-mono text-xs"
+      >
+        {count}
+      </button>
+      <Popover
+        id="preview-tab-switcher-list"
+        title="Tabs"
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchor}
+        className="right-0 w-[min(20rem,calc(100vw-1.5rem))]"
+      >
+        <ul className="flex flex-col gap-0.5" data-testid="preview-tab-switcher-list">
+          {tabs.map((tab) => (
+            <li key={tab.id} className="flex items-center gap-1">
+              <button
+                type="button"
+                data-testid="preview-tab-switcher-item"
+                data-tab-id={tab.id}
+                aria-current={tab.id === activeId ? "page" : undefined}
+                onClick={() => {
+                  onActivate(tab.id);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm",
+                  tab.id === activeId ? "bg-accent font-medium" : "hover:bg-accent/60",
+                )}
+              >
+                <TabIcon kind={tab.kind} loading={tab.loading} />
+                <span className="truncate">{tab.label}</span>
+              </button>
+              {tab.closable ? (
+                <button
+                  type="button"
+                  aria-label={`Close ${tab.label}`}
+                  data-testid="preview-tab-switcher-close"
+                  onClick={() => onClose(tab.id)}
+                  className="text-muted-foreground hover:bg-accent flex size-11 shrink-0 items-center justify-center rounded-md"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          data-testid="preview-tab-switcher-new"
+          disabled={newTabBlockedReason !== null}
+          title={newTabBlockedReason ?? undefined}
+          onClick={() => {
+            onNew();
+            setOpen(false);
+          }}
+          className="hover:bg-accent mt-1 flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-sm disabled:opacity-40"
+        >
+          <Plus aria-hidden="true" className="size-4" />
+          New tab
+        </button>
+        {newTabBlockedReason !== null ? (
+          <p className="text-muted-foreground px-2 pt-1 text-xs">{newTabBlockedReason}</p>
+        ) : null}
+      </Popover>
     </div>
   );
 }
@@ -175,6 +448,14 @@ export interface PreviewBrowserBarProps {
    * read-only field rather than a field whose Enter key does nothing.
    */
   onNavigate?: (address: string) => void;
+  /**
+   * The document is loading (PRD 07 §6.1): a progress line runs under the bar and, when the caller
+   * can stop it, a Stop button stands beside Reload.
+   */
+  loading?: boolean;
+  onStop?: () => void;
+  /** Copy the address. Absent (or nothing loaded) hides the button. */
+  onCopyUrl?: () => void;
   /** Right-hand controls, e.g. "New tab" and fullscreen. */
   children?: ReactNode;
 }
@@ -197,6 +478,9 @@ export function PreviewBrowserBar({
   reloadDisabled = false,
   reloadTitle,
   onNavigate,
+  loading = false,
+  onStop,
+  onCopyUrl,
   children,
 }: PreviewBrowserBarProps): ReactNode {
   const empty = address.length === 0;
@@ -210,8 +494,16 @@ export function PreviewBrowserBar({
     if (!editing) setDraft(address);
   }, [address, editing]);
 
+  // "Copied" for a moment after a copy, on the button itself rather than as a toast over the page.
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
   return (
-    <div className="border-b">
+    <div className="relative border-b">
       <div
         data-testid="preview-browser-bar"
         className="bg-muted/40 flex items-center gap-1 px-1 py-0.5"
@@ -249,6 +541,17 @@ export function PreviewBrowserBar({
         >
           <RotateCw aria-hidden="true" className="size-3.5" />
         </NavButton>
+
+        {loading && onStop !== undefined ? (
+          <NavButton
+            testId="preview-stop"
+            label="Stop"
+            title="Stop loading this page"
+            onClick={onStop}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </NavButton>
+        ) : null}
 
         {/* A pill, like every browser's omnibox, so it reads as an address rather than a field the
             user is expected to fill in. It is a real input now: `localhost:1234/app` is an address
@@ -295,10 +598,33 @@ export function PreviewBrowserBar({
             // height (44 px on a phone) the field's own hit area.
             className="min-w-16 flex-1 self-stretch bg-transparent font-mono text-[11.5px] outline-none max-lg:text-base pointer-coarse:text-base"
           />
+          {onCopyUrl !== undefined && !empty ? (
+            <button
+              type="button"
+              data-testid="preview-copy-url"
+              aria-label={copied ? "Address copied" : "Copy the address"}
+              title={copied ? "Copied" : "Copy the address"}
+              onClick={() => {
+                onCopyUrl();
+                setCopied(true);
+              }}
+              className="text-muted-foreground hover:text-foreground -mr-0.5 flex size-5 shrink-0 items-center justify-center rounded-full max-lg:size-9 pointer-coarse:size-9"
+            >
+              {copied ? <Check aria-hidden="true" className="size-3" /> : <Copy aria-hidden="true" className="size-3" />}
+            </button>
+          ) : null}
         </div>
 
         {children}
       </div>
+      {/* An indeterminate line, because a frame cannot report its progress: it says "not done"
+          until the document's load event (or Stop), and never a percentage nobody measured. */}
+      <div
+        data-testid="preview-loading-bar"
+        data-loading={loading ? "true" : "false"}
+        aria-hidden="true"
+        className={cn("bg-primary/70 pointer-events-none absolute inset-x-0 -bottom-px h-0.5 animate-pulse", !loading && "invisible")}
+      />
     </div>
   );
 }
