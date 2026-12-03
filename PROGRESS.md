@@ -115,6 +115,19 @@ Verified: full suite 3247 passed, 23 failed — all pre-existing (surface, debug
 first-run-readiness, landing, status-dot, dashboard-regions; workspace-sheet now fixed).
 Not yet run in a real browser: the header/sidebar change and background resume.
 
+## UI changes (2026-12-03, batch 3)
+
+- Workspace: no header bar — the sidebar toggle and a Larpable link to the landing page (replacing
+  the project dropdown) float top-left, the inspector toggle top-right; the shell bar is hidden on
+  the workspace. The chat composer has no box of its own. Diagnostics has no Browser section.
+- Composer: queue helper sentence removed; Clear queue is a trash icon; the mode button is
+  icon-only; "Context · N files" text removed (an icon button still opens the context inspector);
+  Send/Queue send on one tap with the phone keyboard open (the field never blurs); files attached
+  from the device (picker, drop, paste) are saved to /workspace/uploads/<name> and the message
+  references that path (memory fallback when the machine is down).
+Verified: composer/chat/mobile tests green (283; the 1 failure is the pre-existing TemplateGallery
+test). Needs a real-device check: one-tap send with the keyboard open on iOS/Android.
+
 ## In progress: PRD 07 — Browser & port forwarding
 
 **Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
