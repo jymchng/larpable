@@ -29,6 +29,7 @@ import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
 import { ProcessRegistry } from "./tools/processes";
 import { runAgentLoop, type AgentEvent, type AgentRunResult } from "./loop";
+import type { PageLifecycle } from "./page-lifecycle";
 import {
   buildEvidenceFrom,
   checkClaims,
@@ -77,6 +78,8 @@ export interface AgentSessionOptions {
   toolTimeoutMs?: number;
   providerRetries?: number;
   maxErrorIterations?: number;
+  /** Page visibility, so a request killed in the background resumes on return (`loop.ts`). */
+  lifecycle?: PageLifecycle | null;
   now?: () => number;
   onEvent?: (event: AgentEvent) => void;
   onOutput?: (chunk: ToolOutputChunk) => void;
@@ -272,6 +275,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
             ? {}
             : { maxErrorIterations: options.maxErrorIterations }),
           ...(options.now === undefined ? {} : { now: options.now }),
+          ...(options.lifecycle === undefined ? {} : { lifecycle: options.lifecycle }),
           ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
           ...(signal === undefined ? {} : { signal }),
           onEvent: (event) => {

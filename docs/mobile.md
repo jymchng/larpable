@@ -181,6 +181,36 @@ behind the `d`-in-a-circle control beside the wordmark, collapsed by default. Th
 requirement rows and a boot button are not what someone who came to build a website needs to
 scroll past, and the sheet is absolutely positioned so opening it cannot reflow the panes.
 
+## When the person switches apps mid-turn
+
+Nothing in the agent pauses or aborts on `visibilitychange`, `blur` or `pagehide`, and the loop
+is driven by promises (fetch streams, the guest's workers), never by `requestAnimationFrame`.
+What can still go wrong in the background is the platform's doing, and each case has a guard:
+
+- **Freezing.** While a turn runs the page holds a shared Web Lock (`larpable-agent-turn`,
+  `src/agent/background.ts`), released when the turn ends. Chromium's tab-freezing and
+  discarding heuristics skip pages holding a Web Lock; Firefox and Safari have no such
+  policy, so there it does nothing (and it is feature-detected).
+- **Budgets charged for time the page was frozen.** The turn and tool timeouts (`loop.ts`) and
+  the guest command timeout (`unkernel-environment.ts`) count *awake* time
+  (`src/lib/awake-timer.ts`): a gap of more than 75 s between ticks is a suspension and is not
+  charged. A merely hidden page — throttled to one timer wake a minute — is charged in full.
+- **A dead socket.** A provider request that fails or times out while the page is (or was)
+  hidden does not end the turn: the loop waits for the page to be visible, re-sends the
+  transcript so far (finished tool calls are not run again) and the chat shows
+  "Reconnected — continuing." At most two such resumes per turn (`maxResumes`).
+- **Coming back.** A turn that ends while hidden puts "✓ Done — " (or "! Stopped — ") in front
+  of the tab title until the page is visible again, and shows a system notification only if
+  the person already granted permission — the app never asks.
+
+What the browser still cannot be made to do: iOS Safari (every iOS browser) suspends a
+backgrounded page entirely after a few seconds — no JavaScript, no guest, no network — so on
+an iPhone the turn *pauses* and resumes on return rather than continuing; Android Chrome may
+do the same after some minutes, or discard the tab under memory pressure, and a discarded tab
+loses the turn (the transcript in memory goes with it). The guest kernel's own scheduling
+(`unkernel`) uses `Atomics.waitAsync`, which background throttling does not delay; on a
+browser without it, it falls back to `setTimeout` and runs slower in a hidden tab.
+
 ## What is measured, and what is not
 
 `bun run acceptance:mobile` drives Chromium at 390 × 844 and 844 × 390, on a fresh load and

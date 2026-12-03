@@ -24,6 +24,7 @@
  *   untested code pretending to be support.
  */
 
+import { awakeTimeout } from "@/lib/awake-timer";
 import {
   BusyError,
   EnvironmentError,
@@ -525,15 +526,16 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
       kill();
     };
 
-    const timer =
+    // Awake time, not wall-clock (src/lib/awake-timer.ts): a page frozen in the background
+    // freezes the guest too, so the command must not be killed as "timed out" on return.
+    const cancelTimer =
       timeoutMs > 0
-        ? setTimeout(() => {
+        ? awakeTimeout(() => {
             if (abortKind) return;
             abortKind = "timeout";
             kill();
           }, timeoutMs)
         : null;
-    if (timer !== null) timerUnref(timer);
 
     if (options.signal?.aborted) onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -585,7 +587,7 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
         { cause: error },
       );
     } finally {
-      if (timer !== null) clearTimeout(timer);
+      cancelTimer?.();
       options.signal?.removeEventListener("abort", onAbort);
       if (process) await process.close().catch(() => undefined);
     }

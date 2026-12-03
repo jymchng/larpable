@@ -78,6 +78,12 @@ export interface ChatTurnRequest {
 
 export interface ChatControllerDeps {
   sendTurn: (request: ChatTurnRequest) => Promise<ChatTurnOutcome>;
+  /**
+   * Called when a turn starts; its `end` when the turn has fully unwound. The app passes
+   * `startBackgroundTurn` (`src/agent/background.ts`): a Web Lock while running, a title marker
+   * when a turn ends while the page is hidden.
+   */
+  background?: () => { end(stop: AgentStopReason): void };
   /** Id source for the user's entry. Injected so a test can be deterministic. */
   nextId?: () => string;
   now?: () => number;
@@ -164,6 +170,12 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
     const turn = { controller: new AbortController(), settled: false };
     active = turn;
     publish(beginTurn(state, prompt, nextId(), submission.meta ?? {}));
+    let background: { end(stop: AgentStopReason): void } | null = null;
+    try {
+      background = deps.background?.() ?? null;
+    } catch {
+      // Keeping the page awake is a nicety; a turn must never fail because of it.
+    }
 
     const settle = (outcome: ChatTurnOutcome) => {
       if (turn.settled) return;
@@ -196,6 +208,13 @@ export function createChatController(deps: ChatControllerDeps): ChatController {
         });
       } finally {
         if (active === turn) active = null;
+        // Released only now, when the loop has actually unwound (after Stop, tools are still
+        // being killed until this point). The stop reason is whatever the transcript shows.
+        try {
+          background?.end(turn.controller.signal.aborted ? "cancelled" : (state.lastStop ?? "complete"));
+        } catch {
+          // As above.
+        }
         // The next queued message starts only after this turn has fully ended.
         queueMicrotask(drain);
       }
