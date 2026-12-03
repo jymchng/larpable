@@ -99,8 +99,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 /** The section Settings opens on when a link names none. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = "general";
 
+/**
+ * Does this look like a Settings section? Derived from `SETTINGS_SECTIONS` rather than written
+ * out again: a hand-maintained disjunction is one more place to remember when a section is
+ * added, and the failure is silent (the new section simply never becomes linkable).
+ */
 export function isSettingsSection(value: unknown): value is SettingsSection {
-  return value === "general" || value === "editor" || value === "ai" || value === "preview" || value === "diagnostics" || value === "advanced";
+  return typeof value === "string" && (SETTINGS_SECTIONS as readonly string[]).includes(value);
 }
 
 /**
