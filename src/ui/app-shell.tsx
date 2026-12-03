@@ -12,7 +12,9 @@
  * before and after a visit to Projects, Settings or System Status.
  *
  * The phone's switcher carries the three surfaces a thumb navigates between — Home,
- * Projects and Workspace. Settings remains available from the persistent header icon;
+ * Projects and Workspace. Settings, the command palette and Login live in the sidebar — the
+ * desktop column, or on a phone the sheet the header's sidebar toggle opens (and, inside the
+ * workspace, its own drawer);
  * System Status is deliberately *not* a switcher tab: it is a diagnostic destination reached
  * from the workspace's status chip, the Settings link or the command palette, exactly where
  * the IA remediation places its entry points. Inside
@@ -20,7 +22,7 @@
  * navigation and drawer (`workspace-nav.tsx`, `workspace-drawer.tsx`).
  */
 
-import { FolderKanban, LayoutDashboard, Settings as SettingsIcon, LogIn, Plug } from "lucide-react";
+import { FolderKanban, LayoutDashboard, PanelLeftClose, PanelLeftOpen, Plug } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { AppSidebar } from "@/ui/app-sidebar";
@@ -43,6 +45,14 @@ export interface AppShellProps {
   settings: ReactNode;
   /** The Connectors surface. Optional so a shell without a connector service still renders. */
   connectors?: ReactNode;
+  /**
+   * The sidebar for a phone or tablet, where the desktop column is hidden: rendered inside a
+   * start-side sheet that the header's sidebar toggle opens (below `lg` only). A function of
+   * the sheet's close so every row can close it before it acts. Settings, the command
+   * palette and Login live in the sidebar, not the header, so without this a phone outside
+   * the workspace would have no way to Settings.
+   */
+  phoneSidebar?: (close: () => void) => ReactNode;
 }
 
 export function AppShell({
@@ -54,9 +64,11 @@ export function AppShell({
   workspace,
   settings,
   connectors,
+  phoneSidebar,
 }: AppShellProps): ReactNode {
   const [settingsOpen, setSettingsOpen] = useState(surface === "settings");
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const [phoneSidebarOpen, setPhoneSidebarOpen] = useState(false);
+  const phoneSidebarTrigger = useRef<HTMLSpanElement>(null);
   const lastSurface = useRef<SurfaceKind>(surface === "settings" ? "workspace" : surface);
   useEffect(() => {
     if (surface === "settings") setSettingsOpen(true);
@@ -91,7 +103,27 @@ export function AppShell({
             switcher step aside there (`globals.css`) — one header bar, not three stacked.
             `data-top-chrome`: measured for the toast stack's offset (`useTopChromeVariable`). */}
         <header data-shell-chrome="" data-top-chrome="" className="flex min-h-12 shrink-0 items-center justify-between border-b px-3 pt-[var(--safe-top)]">
-          <a href="/" aria-label="Larpable home" className="inline-flex items-center font-semibold tracking-tight max-lg:min-h-11 max-lg:px-1">Larpable</a>
+          <div className="flex items-center gap-1">
+            {/* The sidebar toggle below `lg` (the desktop has the column itself). Settings,
+                the palette and Login moved out of this header into the sidebar. */}
+            {phoneSidebar !== undefined ? (
+              <span ref={phoneSidebarTrigger} className="inline-flex lg:hidden">
+                <button
+                  type="button"
+                  data-testid="shell-sidebar-toggle"
+                  aria-label="Toggle sidebar"
+                  title="Show the sidebar"
+                  aria-haspopup="dialog"
+                  aria-expanded={phoneSidebarOpen}
+                  onClick={() => setPhoneSidebarOpen(true)}
+                  className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}
+                >
+                  {phoneSidebarOpen ? <PanelLeftClose aria-hidden="true" className="size-4" /> : <PanelLeftOpen aria-hidden="true" className="size-4" />}
+                </button>
+              </span>
+            ) : null}
+            <a href="/" aria-label="Larpable home" className="inline-flex items-center font-semibold tracking-tight max-lg:min-h-11 max-lg:px-1">Larpable</a>
+          </div>
           <div className="flex items-center gap-1">
             {/* A phone has no sidebar, and the switcher strip keeps to the thumb's two
                 destinations, so Connectors gets a header icon below `lg`. */}
@@ -107,8 +139,6 @@ export function AppShell({
                 <Plug aria-hidden="true" className="size-4" />
               </button>
             ) : null}
-            <button type="button" aria-label="Login" disabled className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground")}><LogIn aria-hidden="true" className="size-4" /></button>
-            <button ref={settingsTrigger} type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)} className={cn(TOUCH_TARGET_ICON, "rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}><SettingsIcon aria-hidden="true" className="size-4" /></button>
           </div>
         </header>
         <SurfaceSwitcher surface={surface} onNavigate={navigate} />
@@ -133,7 +163,15 @@ export function AppShell({
         {/* Settings is rendered only in the sheet below; keep its pane marker for surface styling. */}
         <div data-surface-pane="settings" className="hidden" />
       </div>
-      <Sheet title="Settings" open={settingsOpen} onClose={closeSettings} anchorRef={settingsTrigger}>{settings}</Sheet>
+      {phoneSidebar !== undefined ? (
+        <Sheet title="Menu" side="start" open={phoneSidebarOpen} onClose={() => setPhoneSidebarOpen(false)} anchorRef={phoneSidebarTrigger}>
+          {phoneSidebar(() => setPhoneSidebarOpen(false))}
+        </Sheet>
+      ) : null}
+      {/* No `anchorRef`: Settings opens from several places (the sidebar's nav item, the
+          workspace drawer's row, the phone sidebar, the palette), so focus returns to
+          whichever control held it when the sheet opened — the modal layer's invoker rule. */}
+      <Sheet title="Settings" open={settingsOpen} onClose={closeSettings}>{settings}</Sheet>
     </div>
   );
 }

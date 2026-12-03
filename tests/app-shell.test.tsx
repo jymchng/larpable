@@ -63,24 +63,70 @@ describe("AppShell", () => {
     expect(html).not.toContain("settings-body");
   });
 
-  it("keeps Login inert and opens Settings from the header", () => {
-    const onNavigate = vi.fn();
-    mount(shell("landing", onNavigate));
+  it("has no Login or Settings button in its header: both moved into the sidebar", () => {
+    mount(shell("landing", vi.fn()));
+    const header = container!.querySelector("header")!;
+    expect(header.querySelector('button[aria-label="Login"]')).toBeNull();
+    expect(header.querySelector('button[aria-label="Settings"]')).toBeNull();
+  });
 
-    const login = container!.querySelector<HTMLButtonElement>('button[aria-label="Login"]')!;
-    const settings = container!.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
-    expect(login.disabled).toBe(true);
-    expect(login.className).toContain("max-lg:size-9");
-    expect(login.className).toContain("tap-target");
-    expect(settings.className).toContain("max-lg:size-9");
-    expect(settings.className).toContain("tap-target");
-    act(() => login.click());
-    expect(onNavigate).not.toHaveBeenCalled();
+  it("opens the phone sidebar from a below-lg sidebar toggle, and a row reaches Settings", () => {
+    function Shell() {
+      const [current, setCurrent] = useState<SurfaceKind>("landing");
+      return (
+        <AppShell
+          surface={current}
+          onNavigate={setCurrent}
+          sidebar={<nav data-testid="sidebar-probe" />}
+          landing={<div>landing-body</div>}
+          projects={<div>projects-body</div>}
+          workspace={<div>workspace-body</div>}
+          settings={<div>settings-body</div>}
+          phoneSidebar={(close) => (
+            <button
+              type="button"
+              data-testid="phone-settings"
+              onClick={() => {
+                close();
+                setCurrent("settings");
+              }}
+            >
+              Settings
+            </button>
+          )}
+        />
+      );
+    }
+    mount(<Shell />);
+    const toggle = container!.querySelector<HTMLButtonElement>('[data-testid="shell-sidebar-toggle"]')!;
+    expect(toggle.getAttribute("aria-label")).toBe("Toggle sidebar");
+    expect(toggle.getAttribute("title")).toBe("Show the sidebar");
+    // A phone/tablet control: the desktop has the sidebar column itself.
+    expect(toggle.parentElement?.className).toContain("lg:hidden");
+    expect(toggle.className).toContain("tap-target");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    act(() => toggle.focus());
+    act(() => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const menu = document.querySelector('[data-testid="sheet"]');
+    expect(menu?.getAttribute("data-side")).toBe("start");
+    expect(menu?.textContent).toContain("Menu");
+
+    act(() => (document.querySelector('[data-testid="phone-settings"]') as HTMLButtonElement).click());
+    const sheets = document.querySelectorAll('[data-testid="sheet"]');
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]?.textContent).toContain("settings-body");
+
+    // Closing Settings hands focus back to the control the user started from.
+    act(() => (document.querySelector('[data-testid="sheet-close"]') as HTMLButtonElement).click());
     expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
 
-    act(() => settings.click());
-    expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("settings-body");
+  it("renders no sidebar toggle without a phone sidebar", () => {
+    const html = renderToStaticMarkup(shell("landing", () => undefined));
+    expect(html).not.toContain('data-testid="shell-sidebar-toggle"');
   });
 
   it("links the Larpable header brand to the Home landing page", () => {

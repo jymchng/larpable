@@ -23,10 +23,12 @@
  */
 
 import {
+  Command,
   ExternalLink,
   FolderKanban,
   HelpCircle,
   LayoutDashboard,
+  LogIn,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -45,6 +47,7 @@ import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
 import type { ThemeKind } from "@/ui/preferences";
 import { relativeTime } from "@/ui/project-time";
 import { SURFACE_HINT, SURFACE_LABEL, type SurfaceKind } from "@/ui/surface";
+import { LOGIN_UNAVAILABLE_HINT, PALETTE_SHORTCUT } from "@/ui/workspace-drawer";
 import { cn } from "@/lib/utils";
 
 export interface SidebarNavItem {
@@ -84,6 +87,17 @@ export interface AppSidebarProps {
   now?: () => number;
   /** The gallery's create action, for the collapsed rail's quick-create menu. */
   onOpenTemplates?: () => void;
+  /**
+   * Open the command palette. The workspace header no longer carries a palette button, so
+   * the sidebar lists it beside Settings and Login (with the Ctrl+K hint).
+   */
+  onOpenPalette?: () => void;
+  /**
+   * `rail` (default): the desktop column, collapsible. `sheet`: the same content inside the
+   * phone's start-side sheet (`AppShell`'s sidebar toggle) — always expanded, full width,
+   * and without a collapse control, because the sheet's own close button is the way out.
+   */
+  presentation?: "rail" | "sheet";
 }
 
 const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
@@ -96,7 +110,7 @@ const NAV_ICONS: Record<SidebarNavItem["kind"], ReactNode> = {
 };
 
 export function AppSidebar({
-  collapsed,
+  collapsed: collapsedPreference,
   onToggleCollapsed,
   surface,
   onNavigate,
@@ -110,22 +124,33 @@ export function AppSidebar({
   version,
   helpUrl = null,
   now = Date.now,
+  onOpenPalette,
+  presentation = "rail",
 }: AppSidebarProps): ReactNode {
   const recent = projects.slice(0, 5);
+  const inSheet = presentation === "sheet";
+  // A sheet is never an icon rail: the preference belongs to the desktop column.
+  const collapsed = inSheet ? false : collapsedPreference;
 
   return (
     <nav
-      data-testid="app-sidebar"
+      // The workspace header's desktop sidebar toggle points here (`aria-controls`). Only the
+      // rail carries the id, so the phone sheet's copy can never duplicate it.
+      id={inSheet ? undefined : "app-sidebar"}
+      data-testid={inSheet ? "app-sidebar-sheet" : "app-sidebar"}
       data-collapsed={collapsed ? "true" : "false"}
       aria-label="Application"
       className={cn(
-        "bg-sidebar text-sidebar-foreground flex shrink-0 flex-col border-r transition-[width] duration-200 ease-out",
-        collapsed ? "w-12" : "w-[13.5rem]",
+        "text-sidebar-foreground flex shrink-0 flex-col",
+        inSheet
+          ? "min-h-0 w-full flex-1"
+          : "bg-sidebar border-r transition-[width] duration-200 ease-out",
+        !inSheet && (collapsed ? "w-12" : "w-[13.5rem]"),
       )}
     >
       {/* Wordmark: the shell's brand. Collapsed, the mark alone. The mark is one
           accent — solid, no gradient — and the word is set in the display face. */}
-      <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0")}>
+      <div className={cn("flex items-center gap-1.5 px-2 pb-1 pt-2", collapsed && "justify-center px-0", inSheet && "hidden")}>
         <span
           aria-hidden="true"
           className="size-4 shrink-0 rounded-md"
@@ -195,6 +220,33 @@ export function AppSidebar({
             </li>
           );
         })}
+      </ul>
+
+      {/* The app controls the headers used to carry: the command palette (its chord as the
+          hint) and Login, which stays inert — there are no accounts to sign in to. Settings
+          is the nav item above. */}
+      <ul
+        data-testid="sidebar-app-controls"
+        className={cn("mt-1 space-y-0.5 border-t px-2 pt-1", collapsed && "flex flex-col items-center px-0")}
+      >
+        {onOpenPalette !== undefined ? (
+          <SidebarControl
+            testId="sidebar-open-palette"
+            label="Command palette"
+            shortcut={PALETTE_SHORTCUT}
+            icon={<Command aria-hidden="true" />}
+            collapsed={collapsed}
+            onClick={onOpenPalette}
+          />
+        ) : null}
+        <SidebarControl
+          testId="sidebar-login"
+          label="Login"
+          hint={LOGIN_UNAVAILABLE_HINT}
+          icon={<LogIn aria-hidden="true" />}
+          collapsed={collapsed}
+          disabled
+        />
       </ul>
 
       {/* Recent projects: the landing's own list, five deep. Collapsed, the section is a
@@ -283,20 +335,22 @@ export function AppSidebar({
               <Tooltip id="sidebar-help-tip">Help and documentation</Tooltip>
             </span>
           )}
-          <span className={TOOLTIP_ANCHOR}>
-            <IconButton
-              testId="sidebar-collapse-toggle"
-              label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-              hint="Ctrl+B"
-              tone="nav"
-              onClick={onToggleCollapsed}
-            >
-              {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-            </IconButton>
-            <Tooltip id="sidebar-collapse-tip">
-              {collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-            </Tooltip>
-          </span>
+          {inSheet ? null : (
+            <span className={TOOLTIP_ANCHOR}>
+              <IconButton
+                testId="sidebar-collapse-toggle"
+                label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+                hint="Ctrl+B"
+                tone="nav"
+                onClick={onToggleCollapsed}
+              >
+                {collapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+              </IconButton>
+              <Tooltip id="sidebar-collapse-tip">
+                {collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+              </Tooltip>
+            </span>
+          )}
         </div>
         {collapsed ? null : (
           <div className="text-muted-foreground flex items-center gap-1 px-2 pt-1.5 font-mono text-[10px]">
@@ -316,5 +370,59 @@ export function AppSidebar({
         )}
       </div>
     </nav>
+  );
+}
+
+/** One app-control row: a labelled button expanded, an icon with a tooltip collapsed. */
+function SidebarControl({
+  testId,
+  label,
+  hint,
+  shortcut,
+  icon,
+  collapsed,
+  disabled = false,
+  onClick,
+}: {
+  testId: string;
+  label: string;
+  hint?: string;
+  shortcut?: string;
+  icon: ReactNode;
+  collapsed: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+}): ReactNode {
+  const tip = hint ?? (shortcut === undefined ? label : `${label} (${shortcut})`);
+  const button = (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={collapsed ? label : undefined}
+      aria-keyshortcuts={shortcut === undefined ? undefined : "Control+K Meta+K"}
+      // Expanded, the hint rides as a native title (the label is visible); collapsed, the
+      // tooltip below says it, so the title is dropped to avoid two descriptions.
+      title={collapsed ? undefined : hint}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        collapsed ? "justify-center px-0" : "justify-start",
+        "text-muted-foreground enabled:hover:bg-sidebar-accent/60 enabled:hover:text-sidebar-accent-foreground",
+      )}
+    >
+      {icon}
+      {collapsed ? null : <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+      {collapsed || shortcut === undefined ? null : (
+        <kbd className="font-mono text-[10px]">{shortcut}</kbd>
+      )}
+    </button>
+  );
+  if (!collapsed) return <li>{button}</li>;
+  return (
+    <li className={TOOLTIP_ANCHOR}>
+      {button}
+      <Tooltip id={`${testId}-tip`}>{tip}</Tooltip>
+    </li>
   );
 }

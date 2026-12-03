@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Cog, Command, Folder, GripVertical, Terminal } from "lucide-react";
+import { GripVertical, PanelLeftClose, PanelLeftOpen, Terminal } from "lucide-react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import type { EnvironmentSnapshot } from "@/env/status";
@@ -20,8 +20,8 @@ export interface DashboardProps {
   version: string;
   environment: EnvironmentSnapshot;
   /**
-   * Open Settings (the cog's whole job now). The cog no longer renders its own copy of
-   * the provider and preview forms beside it: one settings destination, one form.
+   * Open Settings — the drawer's Settings row. One settings destination, one form (the
+   * shell's Settings sheet); the header no longer carries a cog for it.
    */
   onOpenSettings?: () => void;
   /**
@@ -98,10 +98,18 @@ export interface DashboardProps {
   onOpenHome?: () => void;
   onOpenConnectors?: () => void;
   /**
-   * Open the command palette. A phone has no keyboard shortcut, so the workspace header
-   * gets a button for it below `lg` (and the drawer a row).
+   * Open the command palette. A phone has no keyboard shortcut, so the drawer lists it as a
+   * row (the header no longer carries a button for it; on the desktop `AppSidebar` does).
    */
   onOpenPalette?: () => void;
+  /**
+   * Collapse or expand the application sidebar (`AppSidebar`, `preferences.sidebarCollapsed`).
+   * When given, the header's sidebar toggle does this from `lg` up, and opens the workspace
+   * drawer below `lg` — see the header's comment for why the one control has two targets.
+   */
+  onToggleSidebar?: () => void;
+  /** Whether `AppSidebar` is collapsed, for the desktop toggle's state and label. */
+  sidebarCollapsed?: boolean;
   /** The appearance preference, for the drawer's theme rows. */
   theme?: "light" | "dark";
   onToggleTheme?: () => void;
@@ -159,6 +167,8 @@ export function Dashboard({
   onOpenHome,
   onOpenConnectors,
   onOpenPalette,
+  onToggleSidebar,
+  sidebarCollapsed = false,
   theme = "dark",
   onToggleTheme,
   previewReady = false,
@@ -293,20 +303,53 @@ export function Dashboard({
           keyboardOpen && room === "tiny" && "max-lg:hidden",
         )}
       >
-        {/* The folder is the drawer trigger, beside the product name at every size. */}
-        <div ref={menuAnchor} className="flex items-center">
+        {/*
+          The sidebar toggle. "The sidebar" is a different element per layout, so the one
+          control has two targets, split by CSS rather than by a measured breakpoint (both
+          buttons render; SSR and tests see both):
+
+          - Below `lg` (phones, tablets) there is no `AppSidebar` — the shell hides it — so the
+            workspace's sidebar *is* the drawer: `workspace-menu-toggle` opens it, and the
+            drawer carries the palette, Settings and Login rows the header used to.
+          - From `lg` up the `AppSidebar` is on screen, so `workspace-sidebar-toggle` collapses
+            and expands it (the same verb as its own rail control and Ctrl+B). Nothing is lost
+            by not opening the drawer there: the sidebar carries the palette, Settings and
+            Login too, and the drawer's stage rows are a phone layout's navigation.
+
+          Without `onToggleSidebar` (a caller with no AppSidebar, e.g. a test) the drawer
+          toggle is the only one, at every size.
+        */}
+        <div ref={menuAnchor} className={cn("flex items-center", onToggleSidebar !== undefined && "lg:hidden")}>
           <IconButton
             testId="workspace-menu-toggle"
-            label="Open the workspace menu"
-            hint="Destinations, project and app controls"
+            label="Toggle sidebar"
+            hint="Show the sidebar — destinations, project and app controls"
             tone="nav"
             aria-haspopup="dialog"
             aria-expanded={drawerOpen}
+            // Opens only: while the drawer is up its backdrop covers this button, and a press
+            // there already dismisses — toggling here too would reopen it on the same click.
             onClick={() => setDrawerOpen(true)}
           >
-            <Folder aria-hidden="true" />
+            {drawerOpen ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
           </IconButton>
         </div>
+        {onToggleSidebar !== undefined ? (
+          <div className="hidden items-center lg:flex">
+            <IconButton
+              testId="workspace-sidebar-toggle"
+              label="Toggle sidebar"
+              hint={sidebarCollapsed ? "Show the sidebar (Ctrl+B)" : "Hide the sidebar (Ctrl+B)"}
+              tone="nav"
+              aria-controls="app-sidebar"
+              aria-expanded={!sidebarCollapsed}
+              aria-keyshortcuts="Control+B Meta+B"
+              onClick={onToggleSidebar}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
+            </IconButton>
+          </div>
+        ) : null}
 
         {/* The wordmark is chrome a narrow phone cannot afford beside the project chip; Home is
             in the drawer there. */}
@@ -335,33 +378,11 @@ export function Dashboard({
           Websites, built inside a Linux machine in your browser.
         </p>
 
-        {/* The right edge: the command palette (a phone's only way in — no shortcut keys),
-            the inspector toggle (a desktop column, so desktop only) and the settings cog. */}
+        {/* The right edge: the inspector toggle (a desktop column, so desktop only). The
+            command palette and Settings moved into the sidebar — the drawer below `lg`,
+            `AppSidebar` from `lg` up — together with Login. */}
         <div className="relative ml-auto flex items-center">
-          {onOpenPalette !== undefined ? (
-            <IconButton
-              testId="palette-toggle"
-              label="Open the command palette"
-              hint="Search every command"
-              tone="nav"
-              className="lg:hidden"
-              onClick={onOpenPalette}
-            >
-              <Command aria-hidden="true" />
-            </IconButton>
-          ) : null}
           <span className="hidden lg:contents">{inspectorButton}</span>
-          {onOpenSettings !== undefined ? (
-            <IconButton
-              testId="settings-toggle"
-              label="Open settings"
-              hint="Providers, preview and appearance — the settings page"
-              tone="nav"
-              onClick={onOpenSettings}
-            >
-              <Cog aria-hidden="true" />
-            </IconButton>
-          ) : null}
         </div>
       </header>
 
