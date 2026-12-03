@@ -23,10 +23,27 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { popoverShift } from "../src/ui/components/popover";
 import { isPopoverDismissKey, pointerDownDismisses, popoverSurface } from "../src/ui/popover";
 
 const root = resolve(import.meta.dirname, "..");
 const component = readFileSync(resolve(root, "src/ui/components/popover.tsx"), "utf8");
+
+describe("popoverShift (viewport collision)", () => {
+  it("leaves a surface that already fits where it is", () => {
+    expect(popoverShift(20, 300, 390)).toBe(0);
+  });
+
+  it("slides a surface that runs off the right edge back inside an 8 px gutter", () => {
+    // The composer's Mode menu: anchored ~96 px in, 352 px wide, on a 390 px phone.
+    expect(popoverShift(96, 448, 390)).toBe(-66);
+  });
+
+  it("keeps the left edge visible when the surface is wider than the room", () => {
+    expect(popoverShift(100, 600, 390)).toBe(-92);
+    expect(popoverShift(-10, 200, 390)).toBe(18);
+  });
+});
 
 describe("popoverSurface", () => {
   it("is closed until it is opened, and closed means hidden", () => {

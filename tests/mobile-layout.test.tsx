@@ -140,10 +140,11 @@ describe("the phone opens on one surface, with a bottom bar to switch it", () =>
     );
 
     expect(html).toContain("lg:hidden");
-    // Each item paints at 48 px (3rem): a thumb's row, taller than the 44 px floor.
-    expect(html.split("min-h-[3rem]").length - 1).toBe(4);
+    // Each item is a 44 px (min-h-11) touch target inside the floating, rounded pill.
+    expect(html.split("min-h-11").length - 1).toBe(4);
+    expect(html).toContain("rounded-full");
     // The home indicator's inset is spent inside the bar, not under it.
-    expect(html).toContain("pb-[max(0.25rem,var(--safe-bottom))]");
+    expect(html).toContain("pb-[max(0.75rem,var(--safe-bottom))]");
   });
 
   it("advertises a published build on the Preview item without jumping panes", () => {
@@ -240,7 +241,7 @@ describe("the stylesheet that does the hiding", () => {
     const switcher = readFileSync(resolve(root, "src/ui/app-shell.tsx"), "utf8");
     expect(switcher).toContain("pt-[max(0.35rem,var(--safe-top))]");
     const nav = readFileSync(resolve(root, "src/ui/workspace-nav.tsx"), "utf8");
-    expect(nav).toContain("pb-[max(0.25rem,var(--safe-bottom))]");
+    expect(nav).toContain("pb-[max(0.75rem,var(--safe-bottom))]");
   });
 
   it("stops iOS inflating text and stops the page rubber-banding under the VM", () => {

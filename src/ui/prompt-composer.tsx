@@ -22,7 +22,7 @@
 import { useState, type ReactNode } from "react";
 
 import { EMPTY_DRAFT, type ComposerDraft } from "@/composer/types";
-import { Composer, defaultComposerHint, type ComposerHostProps } from "@/ui/composer/composer";
+import { Composer, type ComposerHostProps } from "@/ui/composer/composer";
 
 /** The host half of the Composer's props, as App provides it. */
 export type ComposerBinding = ComposerHostProps;
@@ -46,7 +46,7 @@ export interface PromptComposerProps {
   autoFocus?: boolean;
   /** `hero` is the landing's large composer; `inline` is the compact one. */
   size?: "hero" | "inline";
-  /** The small print under the box. Null keeps the default sentence. */
+  /** Small print under the toolbar. None by default: the landing matches the workspace composer. */
   hint?: string | null;
   testId?: string;
   className?: string;
@@ -86,11 +86,11 @@ export function PromptComposer({
   const presentation = {
     variant: size === "hero" ? ("hero" as const) : ("chat" as const),
     testIds: { root: testId, input: `${testId}-input`, send: `${testId}-submit`, form: `${testId}-form`, stop: `${testId}-stop` },
-    sendLabel: "Create",
+    sendLabel: "Create the website",
     label: "Describe the website you want",
     placeholder,
     autoFocus,
-    hint: hint ?? defaultComposerHint(),
+    hint,
     listenToIntents: false,
     ...(className === undefined ? {} : { className }),
     ...(focusRef === undefined ? {} : { focusRef }),

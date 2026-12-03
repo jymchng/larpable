@@ -31,7 +31,7 @@ import { useWorkspaceIntents } from "@/workspace/intents";
 import { useWorkspaceService } from "@/workspace/react";
 import type { ComposerBinding } from "@/ui/prompt-composer";
 import { deriveAgentActivity, hasToolActivity } from "@/ui/agent-activity";
-import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
+import { announceChat, describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
 import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
 import { SLASH_COMMANDS, type SlashCommand } from "@/ui/slash-commands";
@@ -201,17 +201,23 @@ export function ChatPanel({
       aria-label="Agent conversation"
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
+      {/* Idle (empty, or a run that finished normally) shows no status row and no rule under
+          it (user request). The row's words reach screen readers through the persistent live
+          region below, which also says when a run finished — a region that is only mounted
+          while it has something to say would announce nothing. */}
       {status.length > 0 ? (
         <div className="flex items-center gap-1.5 border-b px-2 py-0.5">
           <p
             data-testid="chat-status"
-            aria-live="polite"
             className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
           >
             {status}
           </p>
         </div>
       ) : null}
+      <p data-testid="chat-status-announcer" className="sr-only" role="status" aria-live="polite">
+        {announceChat(state)}
+      </p>
 
       {/* Tool calls are visible only as the transcript's grouped rows; while a run uses tools,
           the active step is announced to screen readers (no visible activity list). */}

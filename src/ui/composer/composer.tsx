@@ -1,6 +1,8 @@
 /**
  * The Composer (PRD 06 §5): the one prompt surface, used by the landing page (`variant="hero"`)
- * and the workspace chat (`variant="chat"`). It owns the *interaction* — text, chips, `@`
+ * and the workspace chat (`variant="chat"`). Both look identical (user request: same rounded
+ * input area, same toolbar, same send icon button); `hero` only changes defaults (placeholder,
+ * the send button's accessible name) and behaviour (no intent listening, no scroll-into-view). It owns the *interaction* — text, chips, `@`
  * mentions, `/` commands, the mode, the attach picker, the context inspector, drag-and-drop,
  * history — and hands a {@link ComposerSubmission} to its host. The host owns the draft's
  * storage (`useComposerDraft`), runs, and the queue; the Composer never runs an agent loop.
@@ -15,7 +17,7 @@
  * or reject, and the draft stays with a sentence saying why (§5.3 "never silently discard").
  */
 
-import { ArrowUp, CircleStop, Eraser, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
+import { CircleStop, Eraser, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -135,7 +137,7 @@ export interface ComposerProps extends ComposerHostProps {
   placeholder?: string;
   /** The textarea's accessible name. */
   label?: string;
-  /** Small print under a hero composer; null hides it. */
+  /** Small print under the toolbar; none by default. */
   hint?: string | null;
   autoFocus?: boolean;
   focusRef?: (element: HTMLTextAreaElement | null) => void;
@@ -149,7 +151,7 @@ export interface ComposerProps extends ComposerHostProps {
   features?: { attachments?: boolean; mentions?: boolean; commands?: boolean; modes?: boolean };
   /** Replaces the built-in command list. */
   commands?: readonly ComposerCommand[];
-  /** The send button's words (the hero shows them; the chat uses them as the name). */
+  /** The send icon button's accessible name and tooltip. */
   sendLabel?: string;
   /** Rendered inside the form after the box (e.g. the chat's configuration note). */
   children?: ReactNode;
@@ -167,11 +169,6 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 function shortcutLabel(): string {
   return typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘+Enter" : "Ctrl+Enter";
-}
-
-/** The hero's small print. */
-export function defaultComposerHint(): string {
-  return `Enter for a new line · ${shortcutLabel()} or the Arrow button to send`;
 }
 
 export function Composer({
@@ -278,7 +275,7 @@ export function Composer({
   const recent = useMemo(() => loadRecent(projectKey), [projectKey, recentVersion]);
 
   /* ------------------------------------------------------- auto-grow */
-  const maxHeight = hero ? 220 : 160;
+  const maxHeight = 160;
   useEffect(() => {
     const element = textarea.current;
     if (element === null) return;
@@ -754,11 +751,12 @@ export function Composer({
   const hasDraft = draft.text.length > 0 || draft.attachments.length > 0;
   const queueing = running && canQueue;
   const canSend = !disabled && !busy && uploading === 0 && draft.text.trim().length > 0 && (!running || canQueue);
-  const label_ = sendLabel ?? (hero ? "Create" : "Send the prompt");
+  const label_ = sendLabel ?? (hero ? "Create the website" : "Send the prompt");
   const sendName = queueing ? "Queue follow-up" : running || busy ? (hero || sendLabel !== undefined ? "Working…" : "Sending…") : label_;
   const sendTitle = disabled && disabledReason !== null ? disabledReason : queueing ? `Queue this to send after the current run (${shortcut})` : `${label_} (${shortcut})`;
   const attachedPaths = new Set(draft.attachments.map((item) => item.path).filter((path): path is string => path !== undefined));
-  const shownHint = hint === undefined ? (hero ? defaultComposerHint() : null) : hint;
+  // No small print by default: the landing composer matches the workspace one (user request).
+  const shownHint = hint ?? null;
 
   return (
     <div data-testid={ids.root} data-variant={variant} className={cn("w-full", className)}>
@@ -808,14 +806,11 @@ export function Composer({
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onDrop={onDrop}
-          // The landing page's hero keeps its card. In the workspace chat the field has no box
-          // of its own (user request): the input and its toolbar sit directly on the pane.
+          // One rounded input area for the workspace chat and the landing page alike (user
+          // request): the field and its toolbar sit in a subtle bordered box that rings on focus.
           className={cn(
-            "relative rounded-xl transition-colors",
-            hero
-              ? "bg-card focus-within:border-primary/60 focus-within:ring-ring/30 border p-2 shadow-xs focus-within:ring-[3px]"
-              : "p-0",
-            dragActive && "border-primary ring-primary/40 border border-dashed ring-[3px]",
+            "bg-card/60 focus-within:border-primary/60 focus-within:ring-ring/30 relative rounded-xl border px-1.5 pt-1 pb-1.5 shadow-xs transition-colors focus-within:ring-[3px]",
+            dragActive && "border-primary ring-primary/40 border-dashed ring-[3px]",
           )}
         >
           {listOpen ? (
@@ -883,7 +878,7 @@ export function Composer({
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             autoFocus={autoFocus}
-            rows={hero ? 3 : 1}
+            rows={1}
             aria-autocomplete={withMentions || withCommands ? "list" : undefined}
             aria-controls={listOpen ? listboxId : undefined}
             aria-activedescendant={listOpen && activeIndex >= 0 ? `${listboxId}-option-${String(activeIndex)}` : undefined}
@@ -903,9 +898,7 @@ export function Composer({
               // so the hint can drop to 13 px (11.5 px for the desktop mono chat box) while the
               // field stays at 16 px. A snug line height keeps a wrapped hint compact at 390 px.
               "placeholder:leading-snug",
-              hero
-                ? "min-h-[72px] px-2 pt-1.5 text-[15px] leading-relaxed max-lg:text-base pointer-coarse:text-base placeholder:text-[13px]"
-                : "min-h-[38px] px-1.5 py-1 font-mono text-[12.5px] max-lg:min-h-11 max-lg:py-2 max-lg:text-base pointer-coarse:text-base placeholder:text-[11.5px] max-lg:placeholder:text-[13px] pointer-coarse:placeholder:text-[13px]",
+              "min-h-[38px] px-1.5 py-1 font-mono text-[12.5px] max-lg:min-h-11 max-lg:py-2 max-lg:text-base pointer-coarse:text-base placeholder:text-[11.5px] max-lg:placeholder:text-[13px] pointer-coarse:placeholder:text-[13px]",
             )}
           />
           <div className="flex items-center justify-between gap-1.5 px-0.5 pt-1">
@@ -989,36 +982,15 @@ export function Composer({
                   <CircleStop aria-hidden="true" />
                 </IconButton>
               ) : null}
-              {hero ? (
-                <button
-                  type="submit"
-                  data-testid={ids.send}
-                  {...sendPress}
-                  disabled={!canSend}
-                  aria-label={sendName}
-                  title={sendTitle}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium shadow-xs transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 max-lg:tap-target"
-                >
-                  {queueing ? (
-                    <ListPlus aria-hidden="true" className="size-4" />
-                  ) : running || busy ? (
-                    <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <ArrowUp aria-hidden="true" className="size-4" />
-                  )}
-                  {queueing ? "Queue" : running || busy ? "Working…" : label_}
-                </button>
-              ) : (
-                <Button type="submit" size="icon" data-testid={ids.send} {...sendPress} aria-label={sendName} title={sendTitle} disabled={!canSend} className="size-9 lg:size-8">
-                  {queueing ? (
-                    <ListPlus aria-hidden="true" className="size-4" />
-                  ) : running || busy ? (
-                    <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <Send aria-hidden="true" className="size-4" />
-                  )}
-                </Button>
-              )}
+              <Button type="submit" size="icon" data-testid={ids.send} {...sendPress} aria-label={sendName} title={sendTitle} disabled={!canSend} className="size-9 lg:size-8">
+                {queueing ? (
+                  <ListPlus aria-hidden="true" className="size-4" />
+                ) : running || busy ? (
+                  <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
+                ) : (
+                  <Send aria-hidden="true" className="size-4" />
+                )}
+              </Button>
             </div>
           </div>
         </div>
