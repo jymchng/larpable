@@ -66,6 +66,8 @@ export type CommandRunner = (
 export class ProcessRegistry {
   readonly #entries = new Map<string, ProcessInfo>();
   readonly #controllers = new Map<string, AbortController>();
+  /** How to end a *tracked* session, whose lifecycle this registry does not own. */
+  readonly #stops = new Map<string, () => void>();
   readonly #pending = new Set<Promise<unknown>>();
   /** Per-process completion, so a reader can wait for one instead of polling. */
   readonly #done = new Map<string, Promise<ProcessInfo>>();
@@ -220,12 +222,88 @@ export class ProcessRegistry {
 
   /** Kill a running command. Returns false when there was nothing to kill. */
   terminate(id: string): boolean {
+    // A tracked session (a terminal pty) has no controller of its own; its owner supplied the way
+    // to end it. Trying the controller first keeps the agent path exactly as it was.
+    const stop = this.#stops.get(id);
+    if (stop !== undefined) {
+      stop();
+      const tracked = this.#entries.get(id);
+      if (tracked !== undefined && tracked.state === "running") tracked.state = "cancelled";
+      return true;
+    }
     const controller = this.#controllers.get(id);
     if (controller === undefined) return false;
     controller.abort();
     const info = this.#entries.get(id);
     if (info !== undefined && info.state === "running") info.state = "cancelled";
     return true;
+  }
+
+  /**
+   * Record a process this registry does not run: a terminal session (PRD 08 §6.2 `source`).
+   *
+   * A pty started by the user is a real process that deserves a row in the process manager, but it
+   * is the *opposite* of what `start` handles: nothing here hands it a command to run, and it has
+   * no exit status until the shell ends. So it is tracked rather than started — the caller keeps
+   * ownership and reports back through the returned handle.
+   *
+   * This is not a pretend record. `pid` stays `null` because the adapter genuinely does not report
+   * one (see §6.2 and the panel's note), and `terminate` on a tracked process calls the caller's
+   * own `stop` instead of aborting a controller that never existed. What the record is good for is
+   * exactly what §6 asks: a list of what is running, which shell it belongs to, and a way to end
+   * it — from one place rather than two.
+   */
+  track(session: {
+    /** What to show: the shell, and the directory it opened in. */
+    command: string;
+    cwd?: string | null;
+    /** Ends the session. Called by `terminate`, so the button and the pty agree. */
+    stop: () => void;
+    /** Who started it. A terminal session is `"terminal"`; the default is for other callers. */
+    source?: ProcessSource;
+  }): {
+    id: string;
+    /** Mark the session ended. Idempotent: a pty can end by exiting *and* by being closed. */
+    finish: (state?: ProcessState, exitCode?: number | null) => void;
+  } {
+    const id = `shell-${String((this.#sequence += 1))}`;
+    const info: ProcessInfo = {
+      id,
+      command: session.command,
+      cwd: session.cwd ?? null,
+      source: session.source ?? "terminal",
+      state: "running",
+      exitCode: null,
+      // No capture: the transcript already exists twice (xterm and the pane's mirror), and a
+      // third copy in the registry would double the memory for no reader.
+      stdout: "",
+      stderr: "",
+      startedAt: this.#now(),
+      durationMs: null,
+      truncated: false,
+      error: null,
+    };
+    this.#entries.set(id, info);
+    this.#order.push(id);
+    this.#stops.set(id, session.stop);
+    // A resolved promise: a tracked session is never awaited by `start`'s caller, but `wait` must
+    // not return a *pending* one for a process that has already finished.
+    let settle: (value: ProcessInfo) => void = () => undefined;
+    this.#done.set(id, new Promise<ProcessInfo>((resolve) => { settle = resolve; }));
+
+    let finished = false;
+    return {
+      id,
+      finish: (state = "exited", exitCode = null) => {
+        if (finished) return;
+        finished = true;
+        info.state = state;
+        info.exitCode = exitCode;
+        info.durationMs = this.#now() - info.startedAt;
+        this.#stops.delete(id);
+        settle(info);
+      },
+    };
   }
 
   /** Wait for every in-flight command. Used when a run ends so nothing leaks. */

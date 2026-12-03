@@ -100,7 +100,7 @@ function fakeSession(): Record<string, unknown> {
   };
 }
 
-async function mountPanel(): Promise<void> {
+async function mountPanel(processes?: unknown): Promise<void> {
   addonCalls.length = 0;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -108,7 +108,14 @@ async function mountPanel(): Promise<void> {
   const openShell = vi.fn(async () => fakeSession() as never);
   await act(async () => {
     window.localStorage.clear();
-    root!.render(<TerminalPanel ready cwd="/workspace" openShell={openShell} />);
+    root!.render(
+      <TerminalPanel
+        ready
+        cwd="/workspace"
+        openShell={openShell}
+        processes={processes as never}
+      />,
+    );
   });
   // Wait for the observable outcome — the screen existing — not a duration: the first mount in a
   // file pays for xterm's dynamic imports, and a fixed sleep is a guess that fails on a cold graph.
@@ -281,5 +288,50 @@ describe("the match count", () => {
     });
     // Now only the shouted one.
     expect(count()).toBe("1 match");
+  });
+});
+
+describe("a shell appears in the process manager (PRD 08 §6)", () => {
+  it("tracks the session while the tab is open and finishes it when the tab closes", async () => {
+    const { ProcessRegistry } = await import("../src/agent/tools/processes");
+    const processes = new ProcessRegistry(() => 1_000);
+    await mountPanel(processes);
+
+    const [row] = processes.list();
+    expect(row?.source).toBe("terminal");
+    expect(row?.state).toBe("running");
+    expect(row?.cwd).toBe("/workspace");
+
+    // Closing the tab must retire its row: the process manager showing a shell nobody can see is
+    // worse than not showing terminal processes at all.
+    act(() => {
+      container!
+        .querySelector<HTMLButtonElement>('[data-testid="terminal-tab-close-shell-1"]')!
+        .click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(processes.list()[0]?.state).toBe("exited");
+  });
+
+  it("keeps one row per tab, and retires only the closed one", async () => {
+    const { ProcessRegistry } = await import("../src/agent/tools/processes");
+    const processes = new ProcessRegistry(() => 1_000);
+    await mountPanel(processes);
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-testid="terminal-new-shell"]')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(processes.list()).toHaveLength(2);
+    act(() => {
+      container!
+        .querySelector<HTMLButtonElement>('[data-testid="terminal-tab-close-shell-1"]')!
+        .click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    });
+    expect(processes.list().map((row) => row.state)).toEqual(["exited", "running"]);
   });
 });

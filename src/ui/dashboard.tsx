@@ -71,6 +71,14 @@ export interface DashboardProps {
    */
   processes?: ReactNode;
   /**
+   * How many processes are running, for the Tools menu badge (PRD 08 §6.2).
+   *
+   * Passed in rather than counted here because the registry lives with the agent chat: the
+   * dashboard renders on a phone with no guest of its own, and counting in two places is how the
+   * badge and the list come to disagree.
+   */
+  runningProcesses?: number;
+  /**
    * The pane a phone opens on. A prop (and a `?pane=` link) so the layout is a pure function of
    * its inputs: the navigation's state lives here, but every branch of it can be rendered in a
    * static-markup test.
@@ -152,6 +160,7 @@ export function Dashboard({
   bottomPanel,
   bottomPanelVisible = false,
   processes,
+  runningProcesses,
   initialStage = DEFAULT_STAGE,
   terminalRequest = 0,
   onOpenHome,
@@ -564,6 +573,7 @@ export function Dashboard({
             onChanges={openChanges}
             onBuild={openBuild}
             onProcesses={openProcesses}
+            runningCount={runningProcesses}
             {...(intents === null ? {} : { onPorts: () => intents.dispatch({ type: "openPorts" }) })}
           />
         </section>

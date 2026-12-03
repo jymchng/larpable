@@ -50,9 +50,11 @@ import {
   X,
 } from "lucide-react";
 
+import type { ProcessRegistry } from "@/agent/tools/processes";
 import type { ShellOptions, TerminalSession } from "@/env/execution";
 import { scanTerminalCwd } from "@/ports/terminal-cwd";
 import { countMatches, describeMatches, isSearchable } from "@/ui/terminal-search";
+import { trackTerminalProcess } from "@/ui/terminal-process";
 import { IconButton } from "@/ui/components/icon-button";
 import {
   NO_MODIFIERS,
@@ -119,6 +121,14 @@ export interface TerminalPanelProps {
    * send the user somewhere the shell is not.
    */
   onOpenCwd?: (cwd: string) => void;
+  /**
+   * The process registry, so a shell opened here appears in the process manager (PRD 08 §6).
+   *
+   * Optional because the pane is also rendered without one (tests, an acceptance page), where a
+   * session must open exactly as before. The registry is not imported by this component: the pane
+   * receives it, so the terminal does not gain a dependency on the agent.
+   */
+  processes?: ProcessRegistry | null;
 }
 
 const TRANSCRIPT_LIMIT = 12_000;
@@ -223,6 +233,7 @@ export function TerminalPanel({
   onConnectionChange,
   onOpenLocalUrl,
   onOpenCwd,
+  processes,
 }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<ShellTab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -995,6 +1006,7 @@ export function TerminalPanel({
             onStatus={reportStatus}
             onCwd={reportCwd}
             onTranscript={reportTranscript}
+            processes={processes ?? null}
             register={register}
           />
         ))}
@@ -1046,6 +1058,8 @@ interface ShellTabProps {
    * viewport, not a scrollback a pure function can count — so this is what the count reads.
    */
   onTranscript(id: string, text: string): void;
+  /** The process registry, or null when this pane has none (see `TerminalPanelProps`). */
+  processes: ProcessRegistry | null;
   register(id: string, handle: TabHandle | null): void;
 }
 
@@ -1071,6 +1085,7 @@ function ShellTab({
   onStatus,
   onCwd,
   onTranscript,
+  processes,
   register,
 }: ShellTabProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1115,6 +1130,8 @@ function ShellTab({
     let observer: ResizeObserver | null = null;
     let onData: { dispose: () => void } | null = null;
     let links: { dispose: () => void } | null = null;
+    /** Ends this session's row in the process manager; null until the pty exists. */
+    let finishTracked: ((exitCode?: number | null) => void) | null = null;
 
     // The transcript is buffered and flushed on a timer, so a command that prints
     // thousands of lines costs a handful of renders instead of thousands. The buffer
@@ -1187,6 +1204,17 @@ function ShellTab({
           await session.close().catch(() => undefined);
           return;
         }
+        // Published to the process manager (§6) for as long as this pty lives. Tracked *after* the
+        // session exists, so a tab that fails to open never leaves a phantom row, and finished on
+        // every way out below — exit, error and unmount — because `finish` is idempotent and a pty
+        // really can end twice.
+        const tracked = trackTerminalProcess(
+          processes,
+          { label: tab.label, shell: null, cwd },
+          () => session?.kill(),
+        );
+        finishTracked = tracked.finish;
+
         handleRef.current = {
           terminal: term,
           session,
@@ -1284,6 +1312,11 @@ function ShellTab({
         } else if (end.type === "signal") {
           terminal.write(`\r\n\x1b[2m[shell killed by signal ${String(end.signal)}]\x1b[0m\r\n`);
         }
+        // The code is the shell's own when it exited normally; a signal or a lost connection has
+        // none, and null is the honest record of that.
+        if (end.type === "exit") tracked.finish(end.code);
+        else tracked.finish(null);
+        finishTracked = null;
         setConnection("ended");
       } catch (cause) {
         if (disposed) return;
@@ -1303,6 +1336,9 @@ function ShellTab({
       observer?.disconnect();
       onData?.dispose();
       links?.dispose();
+      // A tab that is closed, restarted or unmounted ends its process row here. Without this the
+      // process manager would keep a row for a shell nobody can see.
+      finishTracked?.(null);
       void session?.close().catch(() => undefined);
       term?.dispose();
       handleRef.current = null;
@@ -1322,6 +1358,7 @@ function ShellTab({
     onConsumeModifiers,
     onCwd,
     onTranscript,
+    processes,
   ]);
 
   return (

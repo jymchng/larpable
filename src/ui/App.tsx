@@ -826,6 +826,9 @@ export function App() {
       // The process manager reads the agent's own registry, so the list is live: a command that
       // is running now is a row now. Stopping goes through the registry's `terminate`, which is
       // the same abort the tool uses.
+      // The count the Tools menu badges: derived from the same list the panel renders, so the
+      // badge and the rows can never disagree (PRD 08 §6.2).
+      runningProcesses={chat.processes.list().filter((process) => process.state === "running").length}
       processes={
         <div data-testid="processes-panel" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-1">
           <ProcessesList
@@ -883,6 +886,9 @@ export function App() {
           unavailableReason={environment.error}
           // PRD 07 §11.2: a printed `http://localhost:3000/` opens in this app's browser.
           onOpenLocalUrl={({ port, path }) => openPort(port, path)}
+          // PRD 08 §6: a shell opened here is a process, so it appears in the process manager
+          // beside the agent's commands and can be ended from either place.
+          processes={chat.processes}
           // PRD 08 §5.3 "open current directory in Explorer": the path handed over is the one the
           // shell last reported, not what the pane was opened with, so the Explorer and the shell
           // cannot disagree about where the user is.

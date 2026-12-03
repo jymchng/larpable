@@ -233,6 +233,15 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — terminal shells in the process manager (PRD 08 §6)
+
+- A shell opened in a terminal tab now appears in the Processes panel and in the Tools badge, beside
+  the agent's own commands, and can be ended from either place (`ProcessRegistry.track`,
+  `src/ui/terminal-process.ts`). The row is labelled from facts — `Shell 1 · shell in /workspace` —
+  and is retired when its tab closes, its shell exits or the pane unmounts, so the panel never lists
+  a process nobody can see. `pid` stays unavailable and the panel says so: the adapter does not
+  report one, and inventing one would be worse than the gap.
+
 ### Added — search within the terminal's output (PRD 08 §5.1)
 
 - A search bar in the terminal pane: toggle it open, type, and matches highlight as you type

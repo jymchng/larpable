@@ -1,5 +1,25 @@
 # Progress
 
+## Done: PRD 08 §6 — terminal shells in the process manager (2026-12-03)
+
+The one gap every audit of this queue named: the panel only saw the agent's commands, because the registry is what
+`execute_command` fills. A user's shell is a process too, and §6 asks for one place that shows what is running.
+
+- `ProcessRegistry.track` records a process the registry does not run — no command, no exit status — with
+  `pid: null` (honest: the adapter reports none) and `terminate` routed to the owner's `stop`.
+- `src/ui/terminal-process.ts` composes the label from facts (`Shell 1 · shell in /workspace`) and returns an
+  idempotent `finish`, because a pty can end by exiting and by unmounting.
+- The pane tracks after the pty exists (no phantom row on a failed open) and finishes on exit, error and unmount;
+  `App.tsx` passes the registry and a running count, so the Tools badge and the panel read one list.
+
+Verified: 11 tests in `tests/terminal-process.test.ts` + 2 pane tests; 88 across the affected suites;
+mutation-checked (no tracking, and no retire-on-unmount, each fail 2). Live in Chromium against the real guest: a
+terminal tab produced `Shell 1 · shell in /workspace`, source `Terminal`, state `Running`, live duration, badge
+`1`, no page errors.
+
+Next: PRD 07 P5 (mutating browser tools) is blocked on §9.3 interaction arbitration; PRD 09 needs a `git` binary in
+the guest that nothing installs.
+
 ## Done: PRD 08 §5.1 — search within the terminal's output (2026-12-03)
 
 This closes P2: with font size, tab rename, live cwd, open-cwd and tab restart already in, search was the last

@@ -22,7 +22,7 @@ This file records what the *repository* shows, not what PROGRESS.md claims.
 | 07 P7 | Hardening: preview origin, multi-workspace, observability | PARTIAL | `docs/preview-origin-plan.md` = explicitly deferred by the user; app boots one `ExecutionEnvironment` (`src/ui/use-environment.ts`); gateway isolation only unit-tested (`tests/gateway/port-route.test.ts`) | Separate preview origin (deferred), real multi-workspace concurrency, gateway diagnostics (§17) |
 | 08 P1 | Execution contracts | DONE | `src/env/execution.ts` (`openShell`, `TerminalSession`, `ShellOptions`), `src/env/unkernel-environment.ts`, `src/env/shell.ts`, `tests/terminal-shell*.test.ts` | — |
 | 08 P2 | Terminal | **DONE** (font size, tab rename, live cwd + open-cwd, tab restart, search) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | — (search added, see below) |
-| 08 §6 | Process Manager UI | PARTIAL (was NOT IMPLEMENTED — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | Terminal-started processes are still not tracked (the registry is the agent's), no `pid`, and no reconcile on a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
+| 08 §6 | Process Manager UI | PARTIAL (terminal processes unified — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | **Terminal-started shells are now tracked** (`ProcessRegistry.track`, `src/ui/terminal-process.ts`), so they appear in the panel and the Tools badge. Still absent: `pid`, and reconcile after a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
 | 08 P4 | Development servers | DONE (via 07) | `src/ports/http-probe.ts` readiness probe, `ports-panel.tsx` Open in Browser / New Tab / Copy / Stop | "Restart server" action absent |
 | 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
 | 09 | Concurrent agents / subagent orchestration (all 7 phases) | NOT STARTED | `grep -ri "subagent\|orchestrator\|worktree\|delegate"` over `src` + `tests` → one hit, `src/workspace/types.ts:190` (a `.worktrees` ignore-list literal); no orchestrator module (`src/agent/` = `background,claims,loop,page-lifecycle,prompt,session,tools`); no git or worktree code (`grep '"git"'` → a comment); no concurrency settings; only unrelated Worker is `src/connectors/auth/vault-worker.ts` | Everything: task/run model, worker execution, worktrees, delegation tools, integration, UI, hardening. Accidental groundwork only: `agent/session.ts:119` (concurrent `send` throws), `ui/chat-controller.ts` FIFO queue, `agent/background.ts` Web Lock |
@@ -122,3 +122,26 @@ the six terminal suites. Mutation-checked: searching an empty query instead of c
 and skipping the clear-on-close each fail a test. Live in Chromium against the real guest: the bar opens with the
 input focused, typing `error` over real output reported the true count, a nonsense query said `No matches for
 “zzzznope”`, and Escape from the input closed the bar with no page errors.
+
+### PRD 08 §6 — terminal sessions in the process manager (the unification)
+
+The panel listed only the agent's commands, because the registry is what `execute_command` fills. A shell the
+*user* opened is a process too, and §6 asks for one place that shows what is running.
+
+- `ProcessRegistry.track` (`src/agent/tools/processes.ts`) records a process the registry does **not** run: no
+  command to execute, no exit status to collect. `pid` stays `null` because the adapter genuinely does not report
+  one, and `terminate` on a tracked row calls the owner's own `stop` rather than a controller it never had.
+- `src/ui/terminal-process.ts` composes the row label from facts — `Shell 1 · shell in /workspace` — rather than
+  from what the user typed, and returns an idempotent `finish` because a pty really can end twice (it exits *and*
+  React unmounts the tab).
+- `terminal-panel.tsx` tracks the session after the pty exists (so a tab that fails to open leaves no phantom row)
+  and finishes it on exit, error and unmount. `App.tsx` passes the registry and the running count, so the Tools
+  badge and the panel's rows come from one list.
+
+`ProcessSource` is `"terminal"` for these, which is the seam the field was added for.
+
+Verified: 11 tests in `tests/terminal-process.test.ts` and 2 pane tests (one row per tab; closing retires only that
+tab's row), 88 across the affected suites. Mutation-checked: not tracking at all, and never retiring the row on
+unmount, each fail 2 tests. Live in Chromium against the real guest: opening a terminal tab made the Processes
+panel show `Shell 1 · shell in /workspace`, source `Terminal`, state `Running` with a live duration, and the Tools
+badge read `1`, with no page errors.
