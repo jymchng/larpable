@@ -8,13 +8,15 @@
  * - **type and send** (`chat-input`, `chat-send`), disabled with a *reason* when there is
  *   nothing to send to (no machine, no provider, a run in flight);
  * - **stop a run** (`chat-stop`, in the composer where Send was — PRD 06 §5.11);
- * - **follow tool activity** (`chat-tool-activity`), shown as compact expandable details.
+ * - **follow tool activity** (`chat-tool-activity`), shown as compact expandable details; a run
+ *   of consecutive calls collapses into one summary row (`chat-tool-group`, "Read 3 files, wrote
+ *   1 file") that expands to those same rows.
  *
  * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
-import { Check, CircleAlert, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, SquareTerminal, Wrench, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Check, ChevronRight, CircleAlert, FilePen, FileSearch, Globe, Hammer, Info, Loader2, MonitorPlay, Package, Plug, SquareTerminal, Wrench, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { BUILTIN_COMMANDS } from "@/composer/commands";
 import { EMPTY_DRAFT, type ComposerDraft, type ComposerHostCapabilities } from "@/composer/types";
@@ -33,6 +35,7 @@ import { describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from
 import { MarkdownView } from "@/ui/markdown-view";
 import { cn } from "@/lib/utils";
 import { SLASH_COMMANDS, type SlashCommand } from "@/ui/slash-commands";
+import { groupChatEntries, summarizeToolGroup } from "@/ui/tool-summary";
 
 export interface ChatPanelProps {
   state: ChatState;
@@ -115,6 +118,18 @@ export function ChatPanel({
   const status = describeChat(state);
   const transcript = useRef<HTMLOListElement>(null);
   useStickToBottom(transcript);
+  // Which tool groups the user expanded, by the group's first call id. Held here rather than in
+  // the group so a group that re-mounts while the run streams never drops what the user opened,
+  // and a running group is never collapsed under them.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleGroup = useCallback((id: string) => {
+    setOpenGroups((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const presentation = {
     variant: "chat" as const,
@@ -216,7 +231,20 @@ export function ChatPanel({
             {emptyHint}
           </li>
         ) : (
-          state.entries.map((entry) => <ChatRow key={entry.id} entry={entry} resolveTool={resolveTool} />)
+          groupChatEntries(state.entries).map((item) =>
+            item.kind === "entry" ? (
+              <ChatRow key={item.id} entry={item.entry} resolveTool={resolveTool} />
+            ) : (
+              <ToolGroup
+                key={`group-${item.id}`}
+                id={item.id}
+                entries={item.entries}
+                open={openGroups.has(item.id)}
+                onToggle={toggleGroup}
+                resolveTool={resolveTool}
+              />
+            ),
+          )
         )}
         {/* Approvals and connect requests wait at the end of the conversation, above the
             composer, where the run is paused (PRD §16.4). */}
@@ -365,6 +393,68 @@ function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolR
         </li>
       );
   }
+}
+
+/**
+ * A run of consecutive tool calls as one line: "Read 3 files, wrote 1 file, ran 1 command".
+ *
+ * The button toggles the same rows the transcript showed before, unchanged. They stay in the
+ * document while collapsed (`hidden`), so `aria-controls` always points at a real element and a
+ * row the user opened inside keeps its own state across a collapse.
+ */
+function ToolGroup({
+  id,
+  entries,
+  open,
+  onToggle,
+  resolveTool,
+}: {
+  id: string;
+  entries: readonly ChatToolEntry[];
+  open: boolean;
+  onToggle: (id: string) => void;
+  resolveTool?: ToolResolver;
+}): ReactNode {
+  const summary = summarizeToolGroup(entries, resolveTool);
+  const listId = `chat-tool-group-${id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+  const status = summary.running ? "running" : summary.failed > 0 ? "failed" : "ok";
+  return (
+    <li
+      data-testid="chat-tool-group"
+      data-status={status}
+      data-count={entries.length}
+      className="text-muted-foreground px-1 py-0.5 text-[11px]"
+    >
+      <button
+        type="button"
+        data-testid="chat-tool-group-toggle"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => onToggle(id)}
+        className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none pointer-coarse:min-h-11"
+      >
+        {summary.running ? (
+          <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
+        ) : summary.failed > 0 ? (
+          <CircleAlert aria-hidden="true" className="text-destructive size-3 shrink-0" />
+        ) : (
+          <Check aria-hidden="true" className="size-3 shrink-0" />
+        )}
+        <span data-testid="chat-tool-group-summary" className="min-w-0 flex-1 truncate">
+          {summary.text}
+        </span>
+        <ChevronRight
+          aria-hidden="true"
+          className={cn("size-3 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-90")}
+        />
+      </button>
+      <ul id={listId} hidden={!open} aria-label={`${String(entries.length)} tool calls`} className="border-border/60 ml-2 border-l pl-1">
+        {entries.map((entry) => (
+          <ToolRow key={entry.id} entry={entry} connector={resolveTool?.(entry.name) ?? null} />
+        ))}
+      </ul>
+    </li>
+  );
 }
 
 function ToolRow({ entry, connector = null }: { entry: ChatToolEntry; connector?: ConnectorToolInfo | null }): ReactNode {
