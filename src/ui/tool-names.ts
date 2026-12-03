@@ -31,6 +31,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   scaffold_project: "Create project",
   ensure_netlify_config: "Netlify config",
   publish_preview: "Publish preview",
+  browser_snapshot: "Read the page",
   preview_status: "Preview status",
   project_status: "Project status",
   // connectors runtime

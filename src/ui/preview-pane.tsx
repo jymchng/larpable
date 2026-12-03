@@ -282,6 +282,16 @@ export interface PreviewPaneProps {
   portsMenu?: ReactNode;
   /** A one-line notice above the frame ("Port 3000 is ready — Open"). */
   notice?: ReactNode;
+  /**
+   * The frame showing the active tab, handed out so the agent's `browser_snapshot` can read it
+   * (PRD 07 §9.1).
+   *
+   * A ref callback rather than a prop carrying a frame: the pane owns *which* frame is on screen —
+   * tabs, reloads and viewport changes all replace it — so the caller is told, rather than asked.
+   * Called with `null` when the active tab has no frame, which is how a snapshot learns there is
+   * nothing to look at.
+   */
+  onFrameReady?: (frame: HTMLIFrameElement | null) => void;
   className?: string;
 }
 
@@ -358,6 +368,7 @@ export function PreviewPane({
   onCopy,
   portsMenu,
   notice,
+  onFrameReady,
   className,
 }: PreviewPaneProps) {
   const [viewportName, setViewportName] = useState<ViewportName>(initialViewport);
@@ -382,6 +393,9 @@ export function PreviewPane({
       callback = (element) => {
         if (element === null) frames.current.delete(tabId);
         else frames.current.set(tabId, element);
+        // Only the *active* tab's frame is handed out: the agent reads the page the user is
+        // looking at, never a background tab that happens to be mounted.
+        if (tabId === active.id) onFrameReady?.(element);
       };
       frameRefs.current.set(tabId, callback);
     }

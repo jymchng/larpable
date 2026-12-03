@@ -66,6 +66,41 @@ export interface PreviewPort {
   phase(): PreviewPhase;
 }
 
+/**
+ * What the agent can learn about the page the user is looking at (PRD 07 §9).
+ *
+ * Deliberately read-only, and deliberately one method. §9.1's surface (click, type, navigate,
+ * screenshot, console, network) all *change* the page or need instrumentation that does not
+ * exist yet, and §9.3 forbids surprising the user by taking over a tab they are using. A
+ * snapshot answers the question the agent actually has after a build — "did the thing I wrote
+ * render?" — without touching anything, so it can be offered before the arbitration that the
+ * mutating tools will need.
+ *
+ * The port exists for the same reason `PreviewPort` does: the tool layer may not import the
+ * UI's object graph. The app implements this over the preview frame it already holds.
+ */
+export interface BrowserPort {
+  /**
+   * The page currently shown, as data. `null` when no page is showing (no preview published,
+   * or the pane is closed) — which the tool reports as "nothing to look at" rather than as an
+   * empty page, because those are different facts.
+   */
+  snapshot(options?: { signal?: AbortSignal | undefined }): Promise<BrowserSnapshot | null>;
+}
+
+/** The page's own description of itself. Everything here is read, never written. */
+export interface BrowserSnapshot {
+  /** The document's URL as the browser reports it. */
+  url: string;
+  title: string;
+  /** Heading and landmark outline, already bounded by the extractor. */
+  outline: string;
+  /** How many interactive controls the outline summarised. */
+  controls: number;
+  /** The frame's inner size, so a layout complaint can be reproduced. */
+  viewport: { width: number; height: number };
+}
+
 export interface ToolOutputChunk {
   toolCallId: string;
   stream: "stdout" | "stderr";
@@ -79,6 +114,14 @@ export interface ToolContext {
   build: BuildPort | null;
   netlify: NetlifyPort | null;
   preview: PreviewPort | null;
+  /**
+   * The page the agent may inspect (PRD 07 §9).
+   *
+   * Optional, unlike the other ports: a context built by a caller that has no frame (a test, a
+   * background turn) simply has no browser, and "absent" and "null" both mean the same thing to
+   * a tool — do not offer `browser_snapshot` at all.
+   */
+  browser?: BrowserPort | null;
   /** Commands started by this run, including ones still running in the background. */
   processes: ProcessRegistry;
   /** Streams a command's output to the caller while it runs. */

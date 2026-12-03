@@ -24,7 +24,7 @@
  */
 
 import type { ExecutionEnvironment } from "@/env/execution";
-import type { BuildPort, NetlifyPort, PreviewPort, ToolContext, ToolOutputChunk } from "./tools/types";
+import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, ToolContext, ToolOutputChunk } from "./tools/types";
 import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
 import { ProcessRegistry } from "./tools/processes";
@@ -52,6 +52,8 @@ export interface AgentSessionOptions {
   build?: BuildPort | null;
   netlify?: NetlifyPort | null;
   preview?: PreviewPort | null;
+  /** The page the agent may inspect (PRD 07 §9). Absent means the tool is not offered. */
+  browser?: BrowserPort | null;
   /** Shared with the shell tools. Default: a registry owned by this session. */
   processes?: ProcessRegistry;
   /** Override the tool set. Default: `toolsFor(context)`, i.e. capability-gated. */
@@ -157,6 +159,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     build: options.build ?? null,
     netlify: netlifyPort,
     preview: options.preview ?? null,
+    browser: options.browser ?? null,
     processes,
     ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
   };
@@ -169,6 +172,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       build: context.build !== null,
       netlify: context.netlify !== null,
       preview: context.preview !== null,
+      browser: context.browser != null,
     },
     ...(options.project === undefined ? {} : { project: options.project }),
     ...(options.instructions === undefined ? {} : { instructions: options.instructions }),

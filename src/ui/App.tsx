@@ -20,6 +20,7 @@ import { ToastHost } from "@/ui/components/toast";
 import { IconButton } from "@/ui/components/icon-button";
 import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
+import { createBrowserPort } from "@/ui/browser-port";
 import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
@@ -201,6 +202,11 @@ export function App() {
   useReconciliation(workspaceService);
   // How the Composer, the Explorer and the chat ask each other for things (§7.4).
   const workspaceIntents = useMemo(() => createWorkspaceIntents(), []);
+  // The page the agent may inspect (PRD 07 §9.1). A ref because the pane replaces the frame on
+  // every tab switch and viewport change; the port reads whatever is there when a tool is called.
+  const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const browserPort = useMemo(() => createBrowserPort(() => previewFrameRef.current), []);
+
   // The tools receive the same objects the panes render: one build, one preview, one truth.
   const chat = useAgentChat({
     environment: environment.environment,
@@ -208,6 +214,7 @@ export function App() {
     build: build.port,
     netlify: netlify.port,
     preview: preview.port,
+    browser: browserPort,
     ...(selectedTools === null ? {} : { selectedTools }),
     connectors: connectorService,
     sessionId: sessionKey,
@@ -880,6 +887,12 @@ export function App() {
       }
       preview={
         <PreviewPane
+          // The agent's `browser_snapshot` reads the page on screen: the pane hands out the
+          // active tab's frame, and the port reads it. A ref, because the pane replaces the frame
+          // on every tab switch and viewport change.
+          onFrameReady={(frame) => {
+            previewFrameRef.current = frame;
+          }}
           phase={preview.phase}
           // The reload arrow hands back the build id it is showing, so a reload re-publishes
           // that build rather than whatever happens to be in `dist/`. In dev mode the same

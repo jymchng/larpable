@@ -36,6 +36,13 @@ export interface PromptCapabilities {
   netlify: boolean;
   /** A preview controller is available: `publish_preview` exists. */
   preview: boolean;
+  /**
+   * The page can be inspected: `browser_snapshot` exists.
+   *
+   * Optional so that a caller which predates the tool keeps compiling, and so that "the prompt
+   * says nothing about looking" stays the default rather than a claim.
+   */
+  browser?: boolean;
 }
 
 /** What is already known about the project, so the model does not have to rediscover it. */
@@ -290,6 +297,14 @@ function capabilityNotes(capabilities: PromptCapabilities): string {
   if (!capabilities.preview) {
     notes.push(
       "There is **no preview controller** in this session: nothing can be published and the user cannot see the site from here. Say so instead of pointing at a preview.",
+    );
+  }
+  // Only the *presence* of the capability is announced. The absence of a browser is not worth a
+  // sentence: an agent that cannot look simply should not claim to have looked, and the tool's
+  // own definition already says what it does.
+  if (capabilities.browser === true) {
+    notes.push(
+      "`browser_snapshot` reads the page in the preview — its URL, title, viewport and an outline of headings, landmarks and controls. It only reads: it cannot click, type or navigate, so do not describe interactions you could not have performed.",
     );
   }
   if (notes.length === 0) {
