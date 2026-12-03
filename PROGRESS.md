@@ -82,6 +82,17 @@ docs/evidence/workspace/). Its first run found 3 bugs, now fixed: Mode/Attach po
 the composer toolbar; /files and Ask-AI not switching the phone/tablet stage; user bubble not
 showing attachments/mode. Also: write_file reports `created`, so new agent files log as created.
 
+## UI polish (2026-12-03)
+
+- Composer transcript: consecutive tool calls collapse into one summary row ("Read 3 files,
+  wrote 1 file, ran 1 command"; present tense + spinner while running, "1 failed" on errors),
+  expandable to the original rows (`src/ui/tool-summary.ts`, `ToolGroup` in chat-panel.tsx).
+- Settings: friendly tool names (`src/ui/tool-names.ts`, raw id kept as secondary text) and
+  every section plus each Harness-tools category collapsible, persisted in localStorage
+  (`larpable.settings-collapsed.v1`), deep-linked sections auto-expand.
+Verified: 141/141 across chat and settings tests; surface.test.ts's 4 failures are pre-existing.
+Not yet run in a real browser: workspace acceptance (step 7 now expands the tool group first).
+
 ## In progress: PRD 07 — Browser & port forwarding
 
 **Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
