@@ -39,6 +39,8 @@ import type {
   TokenUsage,
 } from "@/llm/types";
 import { redactSecrets } from "@/llm/types";
+import { awakeTimeout } from "@/lib/awake-timer";
+import type { PageLifecycle } from "./page-lifecycle";
 import { clampText, type AgentTool, type ToolContext } from "./tools/types";
 
 export type AgentStopReason =
@@ -81,6 +83,12 @@ export type AgentEvent =
   | { type: "tool-output"; toolCallId: string; stream: "stdout" | "stderr"; text: string }
   | { type: "tool-end"; execution: ToolExecution; iteration: number }
   | { type: "retry"; iteration: number; attempt: number; reason: string }
+  /**
+   * The provider request failed or stalled while the page was hidden/frozen; the loop waited
+   * for the page to be visible again and is re-requesting the model with the transcript so far.
+   * Tool calls that already finished are not run again.
+   */
+  | { type: "resumed"; iteration: number; attempt: number; reason: string }
   | { type: "stop"; reason: AgentStopReason; detail: string; iterations: number };
 
 export interface AgentLoopOptions {
@@ -107,6 +115,14 @@ export interface AgentLoopOptions {
   secrets?: readonly string[];
   /** Injectable clock, so a test can assert durations without sleeping. */
   now?: () => number;
+  /**
+   * The page's visibility. When given, a provider request that fails or times out while the
+   * page is (or was) hidden waits for the page to come back and is re-sent, instead of ending
+   * the run — see `PageLifecycle`. Default: none (a failure is a failure).
+   */
+  lifecycle?: PageLifecycle | null;
+  /** How many such resumes one run may make. Default 2. */
+  maxResumes?: number;
 }
 
 export interface AgentRunResult {
@@ -127,6 +143,7 @@ const DEFAULT_TURN_TIMEOUT_MS = 120_000;
 const DEFAULT_TOOL_TIMEOUT_MS = 300_000;
 const DEFAULT_PROVIDER_RETRIES = 1;
 const DEFAULT_MAX_ERROR_ITERATIONS = 3;
+const DEFAULT_MAX_RESUMES = 2;
 
 /** Run the loop until the model stops asking for tools, or a limit is reached. */
 export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentRunResult> {
@@ -136,6 +153,9 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentRunR
   const providerRetries = Math.max(0, options.providerRetries ?? DEFAULT_PROVIDER_RETRIES);
   const maxErrorIterations = Math.max(1, options.maxErrorIterations ?? DEFAULT_MAX_ERROR_ITERATIONS);
   const now = options.now ?? ((): number => Date.now());
+  const lifecycle = options.lifecycle ?? null;
+  const maxResumes = Math.max(0, options.maxResumes ?? DEFAULT_MAX_RESUMES);
+  let resumes = 0;
   const scrub = (text: string): string =>
     options.secrets === undefined || options.secrets.length === 0
       ? text
@@ -419,7 +439,8 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentRunR
     | { kind: "timeout" }
     | { kind: "error"; message: string }
   > {
-    for (let attempt = 0; ; attempt += 1) {
+    for (let attempt = 0; ; ) {
+      const epochAtStart = lifecycle?.epoch() ?? 0;
       const outcome = await raceWithBudget(
         async (signal) =>
           await options.provider.generate(messages, definitions, {
@@ -433,19 +454,36 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentRunR
         options.signal,
       );
 
-      switch (outcome.kind) {
-        case "value":
-          return { kind: "response", response: outcome.value };
-        case "cancelled":
+      if (outcome.kind === "value") return { kind: "response", response: outcome.value };
+      if (outcome.kind === "cancelled") return { kind: "cancelled" };
+
+      const message =
+        outcome.kind === "timeout"
+          ? `no answer within ${String(turnTimeoutMs)} ms`
+          : outcome.error instanceof Error
+            ? outcome.error.message
+            : String(outcome.error);
+
+      // The page left (hidden, frozen, backgrounded) while this request was in flight: the
+      // failure is the platform's (a socket the OS killed, a frozen stream), not the provider's.
+      // Wait for the person to come back, then ask again with the transcript so far. Finished
+      // tool calls are already in `messages`, so nothing is executed twice.
+      if (lifecycle !== null && resumes < maxResumes && (!lifecycle.visible() || lifecycle.epoch() !== epochAtStart)) {
+        try {
+          await lifecycle.whenVisible(options.signal);
+        } catch {
           return { kind: "cancelled" };
-        case "timeout":
-          return { kind: "timeout" };
-        case "threw": {
-          const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
-          if (attempt >= providerRetries) return { kind: "error", message };
-          emit({ type: "retry", iteration: iterations, attempt: attempt + 1, reason: scrub(message) });
         }
+        if (aborted()) return { kind: "cancelled" };
+        resumes += 1;
+        emit({ type: "resumed", iteration: iterations, attempt: resumes, reason: scrub(message) });
+        continue;
       }
+
+      if (outcome.kind === "timeout") return { kind: "timeout" };
+      if (attempt >= providerRetries) return { kind: "error", message };
+      attempt += 1;
+      emit({ type: "retry", iteration: iterations, attempt, reason: scrub(message) });
     }
   }
 }
@@ -496,9 +534,11 @@ async function raceWithBudget<T>(
     );
   });
 
-  const timer =
+  // Awake time, not wall-clock: a page frozen in the background must not come back to a
+  // budget that expired while nothing (the stream, the guest) could run. See awake-timer.ts.
+  const cancelTimer =
     timeoutMs > 0
-      ? setTimeout(() => {
+      ? awakeTimeout(() => {
           abortWith("timeout");
         }, timeoutMs)
       : undefined;
@@ -517,7 +557,7 @@ async function raceWithBudget<T>(
   try {
     return await Promise.race([settled, stopped]);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    cancelTimer?.();
     parent?.removeEventListener("abort", onParentAbort);
     // A tool that ignored the signal may still reject later; that is not this call's news.
     settled.catch(() => undefined);

@@ -313,12 +313,32 @@ export function applyAgentEvent(state: ChatState, event: AgentEvent): ChatState 
         tone: "warn",
         text: `The provider did not answer (${event.reason}). Trying again, attempt ${String(event.attempt)}.`,
       };
-      return { ...state, entries: [...state.entries, entry] };
+      return { ...state, entries: [...withoutPartialReply(state.entries, event.iteration), entry] };
+    }
+
+    case "resumed": {
+      // Not an error: the page was in the background and the connection did not survive it.
+      const entry: ChatNoticeEntry = {
+        kind: "notice",
+        id: `resumed-${String(event.iteration)}-${String(event.attempt)}`,
+        tone: "info",
+        text: "Reconnected — continuing.",
+      };
+      return { ...state, entries: [...withoutPartialReply(state.entries, event.iteration), entry] };
     }
 
     case "stop":
       return { ...state, running: false, lastStop: event.reason };
   }
+}
+
+/**
+ * Drop the half-streamed reply of an iteration whose request is about to be sent again: the
+ * re-sent request streams the whole reply from the start, and appending it to the fragment
+ * would show the first words twice.
+ */
+function withoutPartialReply(entries: readonly ChatEntry[], iteration: number): ChatEntry[] {
+  return entries.filter((entry) => !(entry.kind === "assistant" && entry.iteration === iteration && entry.streaming));
 }
 
 /** The sentence a finished turn earns, or null when the run simply completed. */

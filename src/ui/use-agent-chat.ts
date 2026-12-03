@@ -21,6 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionEnvironment } from "@/env/execution";
 import type { AgentSession } from "@/agent/session";
 import { createAgentSession } from "@/agent/session";
+import { startBackgroundTurn } from "@/agent/background";
+import { browserPageLifecycle } from "@/agent/page-lifecycle";
 import { toolsFor } from "@/agent/tools";
 import { chatProblem } from "@/ui/availability";
 import { settingsProblem } from "@/llm/settings";
@@ -138,6 +140,9 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   const controller = useMemo(() => {
     return createChatController({
+      // A Web Lock while a turn runs (so a backgrounded tab is not frozen mid-turn) and a
+      // "Done" title marker when it finishes while the page is hidden.
+      background: () => startBackgroundTurn(),
       sendTurn: async ({ prompt, submission, signal, onEvent, notice }) => {
         const current = optionsRef.current;
         const machine = current.environment;
@@ -172,6 +177,8 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             preview: current.preview ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],
+            // A request that dies while the person is in another app resumes when they return.
+            lifecycle: browserPageLifecycle(),
             // Read through the ref at each turn: the platform and the conversation id may change
             // without the session being rebuilt, and the tools must follow them.
             dynamicTools: ({ prompt: turnPrompt, reservedToolNames }) => {
