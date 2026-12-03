@@ -47,7 +47,13 @@ import {
   PreviewDeviceToolbar,
   PreviewTabStrip,
 } from "@/ui/preview-chrome";
-import { frameZoom, viewportFor, type ViewportName, type ViewportPreset } from "@/ui/viewport";
+import {
+  frameZoom,
+  viewportFor,
+  type CustomSize,
+  type ViewportName,
+  type ViewportPreset,
+} from "@/ui/viewport";
 import { cn } from "@/lib/utils";
 
 // The sandbox string lives in `preview/sandbox.ts` so that the browser acceptance run
@@ -329,6 +335,14 @@ export interface PreviewPanelProps {
   viewport?: ViewportPreset;
   onViewport?: (name: ViewportName) => void;
   /**
+   * The size the toolbar's custom fields show, and what applying them does.
+   *
+   * Passed straight through: the panel draws the device row but does not own the choice, and a
+   * second copy of the numbers here would be a second place they could disagree.
+   */
+  customViewport?: CustomSize;
+  onApplyCustomViewport?: (size: CustomSize) => void;
+  /**
    * Controls that belong in the device row — install & build, cancel, fullscreen. Passed as a node
    * rather than as booleans because the pane owns their state and their handlers.
    */
@@ -420,6 +434,8 @@ export function PreviewPanel({
   onForward,
   viewport = viewportFor("desktop"),
   onViewport,
+  customViewport,
+  onApplyCustomViewport,
   deviceActions,
   emptyHint,
   frameRef,
@@ -514,6 +530,8 @@ export function PreviewPanel({
       <PreviewDeviceToolbar
         viewport={viewport}
         onChange={onViewport}
+        {...(customViewport !== undefined ? { custom: customViewport } : {})}
+        {...(onApplyCustomViewport !== undefined ? { onApplyCustom: onApplyCustomViewport } : {})}
         zoom={zoom}
         actions={deviceActions}
       />

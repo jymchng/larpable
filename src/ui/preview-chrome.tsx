@@ -38,6 +38,7 @@ import {
   Lock,
   Monitor,
   Plus,
+  RectangleHorizontal,
   RotateCw,
   Server,
   Smartphone,
@@ -49,10 +50,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { BrowserTabKind } from "@/ui/browser-tabs";
 import { Popover } from "@/ui/components/popover";
 
+import { Input } from "@/ui/components/input";
 import {
+  DEFAULT_CUSTOM_SIZE,
+  MAX_VIEWPORT_SIDE,
+  MIN_VIEWPORT_SIDE,
   VIEWPORTS,
+  customSizeProblem,
+  parseCustomSize,
   viewportLimit,
   viewportSize,
+  type CustomSize,
   type ViewportName,
   type ViewportPreset,
 } from "@/ui/viewport";
@@ -630,11 +638,163 @@ export function PreviewBrowserBar({
   );
 }
 
+/**
+ * The custom size, as a bubble with two fields.
+ *
+ * A popover and not a fourth segment of the control: the three presets are one press each and
+ * these are typed, and a pair of text inputs sitting permanently in a 29 px toolbar would double
+ * the row's height to serve the one user in ten who wants a size of their own.
+ *
+ * The honesty rule is not suspended because the size is the user's: the bubble repeats
+ * `viewportLimit`'s sentence, because `1180 × 740` is exactly as much of a device claim as
+ * `834 × 1112` is, and a size the user *chose* does not make the frame a phone.
+ *
+ * Typed text is a draft until the form is submitted (Enter or Apply) — see
+ * `customSizeProblem` for why an unusable field must not silently keep an old frame size.
+ */
+function CustomViewportButton({
+  viewport,
+  custom,
+  onApply,
+}: {
+  viewport: ViewportPreset;
+  custom: CustomSize;
+  onApply: ((size: CustomSize) => void) | undefined;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState(String(custom.width));
+  const [height, setHeight] = useState(String(custom.height));
+
+  // Opening, not every render: re-seeding the fields while the user is typing into them would
+  // undo each keystroke the moment the applied size changed.
+  useEffect(() => {
+    if (!open) return;
+    setWidth(String(custom.width));
+    setHeight(String(custom.height));
+  }, [open, custom.width, custom.height]);
+
+  const selected = viewport.name === "custom";
+  const problem = customSizeProblem(width, height);
+  const disabled = onApply === undefined || problem !== null;
+
+  const apply = (): void => {
+    const size = parseCustomSize(width, height);
+    if (size === null) return;
+    onApply?.(size);
+  };
+
+  return (
+    <>
+      <div ref={anchor} className="relative inline-flex">
+        <IconButton
+          testId="preview-viewport-custom"
+          label="Custom size"
+          hint={null}
+          tone="nav"
+          aria-pressed={selected}
+          aria-expanded={open}
+          aria-controls="preview-viewport-custom-popover"
+          data-selected={selected ? "true" : "false"}
+          onClick={() => setOpen((value) => !value)}
+          className={cn(
+            "rounded-none rounded-r-md border-l",
+            selected ? "bg-primary/10 text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <RectangleHorizontal aria-hidden="true" className="size-3.5" />
+        </IconButton>
+      </div>
+      <Popover
+        id="preview-viewport-custom-popover"
+        title="Custom size"
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchor}
+        className="right-auto left-0 w-[min(15rem,calc(100vw-1.5rem))]"
+      >
+        <form
+          data-testid="preview-viewport-custom-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply();
+          }}
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-end gap-1.5">
+            <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-muted-foreground text-[9.5px] font-semibold tracking-[0.12em] uppercase">
+                Width
+              </span>
+              <Input
+                data-testid="preview-viewport-custom-width"
+                inputMode="numeric"
+                value={width}
+                onChange={(event) => setWidth(event.target.value)}
+                spellCheck={false}
+                aria-invalid={problem !== null}
+                className="h-7 font-mono text-[12px] tabular-nums"
+              />
+            </label>
+            <span aria-hidden="true" className="text-muted-foreground pb-1.5 font-mono text-[12px]">
+              ×
+            </span>
+            <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-muted-foreground text-[9.5px] font-semibold tracking-[0.12em] uppercase">
+                Height
+              </span>
+              <Input
+                data-testid="preview-viewport-custom-height"
+                inputMode="numeric"
+                value={height}
+                onChange={(event) => setHeight(event.target.value)}
+                spellCheck={false}
+                aria-invalid={problem !== null}
+                className="h-7 font-mono text-[12px] tabular-nums"
+              />
+            </label>
+          </div>
+          <button
+            type="submit"
+            data-testid="preview-viewport-custom-apply"
+            disabled={disabled}
+            className="bg-primary text-primary-foreground hover:bg-primary/90 h-7 rounded-md text-[11px] font-semibold disabled:opacity-40"
+          >
+            Apply
+          </button>
+          {/* The same sentence the three presets carry, and the range, because it is the one
+              thing a typed number gets wrong that a preset cannot. */}
+          <p
+            data-testid="preview-viewport-custom-note"
+            className="text-muted-foreground text-[10.5px] leading-snug"
+          >
+            {problem ??
+              `${String(MIN_VIEWPORT_SIDE)}–${String(MAX_VIEWPORT_SIDE)} CSS px. Sizes the frame only — no touch events or device pixel ratio.`}
+          </p>
+        </form>
+      </Popover>
+    </>
+  );
+}
+
 export interface PreviewDeviceToolbarProps {
   /** The preset that is sizing the frame. */
   viewport: ViewportPreset;
   /** Absent when the caller has no viewport state: the buttons then render unpressable. */
   onChange?: (name: ViewportName) => void;
+  /**
+   * The size the custom fields open at, and the size the pressed custom button stands for.
+   *
+   * Defaulted rather than required so a caller that has not wired the custom control yet — a
+   * static render — still draws the row, with the fields showing the size they would apply.
+   */
+  custom?: CustomSize;
+  /**
+   * Apply a typed size: the caller stores it *and* selects `custom`. Absent leaves the fields and
+   * Apply disabled, which is the same honesty the three presets keep when `onChange` is absent:
+   * an input that cannot change anything is not offered as one.
+   */
+  onApplyCustom?: (size: CustomSize) => void;
   /**
    * The factor the frame is drawn at when the preset is wider than the pane. `1` (the default)
    * means "not scaled", and the tooltip says nothing extra.
@@ -646,6 +806,19 @@ export interface PreviewDeviceToolbarProps {
    * shows is also the row that makes a build to show.
    */
   actions?: ReactNode;
+}
+
+/**
+ * The pictogram a preset button paints.
+ *
+ * A function with a fallback rather than a `Record<ViewportName, …>`: `custom` is a name whose
+ * button is the popover above, so it has no pictogram in this row, and a lookup table would have
+ * to invent one to be exhaustive.
+ */
+function PresetIcon({ name }: { name: ViewportName }): ReactNode {
+  if (name === "tablet") return <Tablet aria-hidden="true" className="size-3.5" />;
+  if (name === "mobile") return <Smartphone aria-hidden="true" className="size-3.5" />;
+  return <Monitor aria-hidden="true" className="size-3.5" />;
 }
 
 /**
@@ -707,14 +880,11 @@ function ViewportHint({ preset, zoom }: { preset: ViewportPreset; zoom: number }
 export function PreviewDeviceToolbar({
   viewport,
   onChange,
+  custom = DEFAULT_CUSTOM_SIZE,
+  onApplyCustom,
   zoom = 1,
   actions,
 }: PreviewDeviceToolbarProps): ReactNode {
-  const ICONS: Readonly<Record<ViewportName, ReactNode>> = {
-    desktop: <Monitor aria-hidden="true" className="size-3.5" />,
-    tablet: <Tablet aria-hidden="true" className="size-3.5" />,
-    mobile: <Smartphone aria-hidden="true" className="size-3.5" />,
-  };
 
   return (
     <div
@@ -749,10 +919,9 @@ export function PreviewDeviceToolbar({
               // `[&:first-child>button]`: the segmented control's outer corners, which used to
               // be an `overflow-hidden` on the row. Written against the child button because
               // this span is the row's child, and the radius has to land on the painted box.
-              className={cn(
-                TOOLTIP_ANCHOR,
-                "[&:first-child>button]:rounded-l-md [&:last-child>button]:rounded-r-md",
-              )}
+              // No right-hand radius on the last span any more: the custom button sits after
+              // it and owns that edge.
+              className={cn(TOOLTIP_ANCHOR, "[&:first-child>button]:rounded-l-md")}
             >
               <IconButton
                 testId={`preview-viewport-${preset.name}`}
@@ -772,7 +941,7 @@ export function PreviewDeviceToolbar({
                   selected ? "bg-primary/10 text-foreground" : "text-muted-foreground",
                 )}
               >
-                {ICONS[preset.name]}
+                <PresetIcon name={preset.name} />
               </IconButton>
               <Tooltip
                 id={hintId}
@@ -788,6 +957,10 @@ export function PreviewDeviceToolbar({
             </span>
           );
         })}
+        {/* The fourth way to size the frame, and the only one that is typed. It lives inside
+            this group so the four read as one control: the row decides what the frame is, and
+            "custom" is a choice like the other three, not a settings page. */}
+        <CustomViewportButton viewport={viewport} custom={custom} onApply={onApplyCustom} />
       </div>
 
       {/* The row used to carry two more spans — the current width ("full width" for the preset
