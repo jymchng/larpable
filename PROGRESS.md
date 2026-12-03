@@ -1,5 +1,37 @@
 # Progress
 
+## Done: mutation-checking the merged terminal search found a hang (2026-12-03)
+
+The request was to mutation-check the `clearDecorations`-on-empty path. That path was already
+well covered — dropping the guard, falling through to search with `""`, and dropping `trim()` from
+`isSearchable` each fail a named test. The interesting result came from a mutation I did not expect
+to matter.
+
+**What was already right.** Four of the five mutations in that region were caught: the empty-query
+clear, the whitespace-only trim, `isSearchable` always-false, and (from the earlier pass) the
+`incremental` option once it was pinned. Nothing needed changing there.
+
+**What was wrong.** Forcing `isSearchable` to return `true` produced *no test output at all* — the
+process sat for the full timeout and exited 124. That is not an inert mutation and not a weak test:
+`countMatches` scans with `indexOf(needle, at + needle.length)`, and for an empty needle `indexOf`
+always answers `at`, so `at` never advances. A synchronous infinite loop. In the app that means the
+whole tab hangs, and in the suite it means a timeout that names no failing test — strictly worse than
+a wrong count, because there is nothing to look at.
+
+**The fix, and why it is defensive rather than load-bearing.** `countMatches` now returns 0 when the
+needle is empty. While `isSearchable` is correct that branch is unreachable, so this is not a second
+implementation of the rule — it is a floor under the *next* edit to it. The comment says so, and says
+how it was found. With it in place the same mutation fails in 68 ms with four named failures.
+
+**Verified.** 63 tests across `terminal-search-ui`, `terminal-panel` and `terminal-search`; the
+mutation that used to hang now fails fast; 109 across the terminal suites. The `incremental`
+assertion added in `70c167e` still catches its mutation.
+
+**Still not verified live.** This change and `70c167e` are test-and-guard only, no rendering path was
+touched, so a Chromium pass would prove nothing new. The search feature itself was verified live in
+Chromium against the real guest when it shipped (`b966220`), which is recorded in
+`docs/prd-queue-status.md`.
+
 ## Done: 07 §18.5 — read console errors, detect failed requests (2026-12-03)
 
 **Why this could not be a DOM read.** Every other browser tool reads the preview frame's document,

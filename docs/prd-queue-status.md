@@ -117,8 +117,21 @@ Three decisions worth recording:
 The addon's API was checked in a real Chromium before writing against it (`findNext` returns a boolean,
 `findPrevious`/`clearDecorations` exist); jsdom cannot host a real xterm, which is why the suite mocks it.
 
-Verified: 21 tests in `tests/terminal-search.test.ts`, 12 in a new `tests/terminal-search-ui.test.tsx`, 132 across
-the six terminal suites. Mutation-checked: searching an empty query instead of clearing, counting from a constant,
+**Two gaps found later by mutation-checking the merged code (2026-12-03, commits `70c167e` and this one).**
+
+1. **`incremental: true` was never asserted.** Flipping it to `false` passed all 40 tests across
+   `terminal-panel` and `terminal-search-ui`, even though the implementation comment calls it the
+   thing that "makes the highlight follow the typing instead of only jumping when Enter is pressed" —
+   so the one option the feature's own documentation relied on was unverified. Now pinned.
+2. **A wrong `isSearchable` hung the runner instead of failing.** Forcing it to `true` produced no
+   failing test and no output at all: `countMatches` scanned with `indexOf("", n)`, which always
+   answers `n`, so the loop never advanced. A synchronous infinite loop is worse than a wrong number —
+   it takes the tab with it, and a timeout reports nothing to look at. `countMatches` now returns 0 on
+   an empty needle (unreachable while `isSearchable` is correct, so it is defence in depth), and the
+   mutation fails fast with four named failures.
+
+Verified: 22 tests in `tests/terminal-search.test.ts`, 15 in `tests/terminal-search-ui.test.tsx`, 109 across
+the terminal suites. Mutation-checked: searching an empty query instead of clearing, counting from a constant,
 and skipping the clear-on-close each fail a test. Live in Chromium against the real guest: the bar opens with the
 input focused, typing `error` over real output reported the true count, a nonsense query said `No matches for
 “zzzznope”`, and Escape from the input closed the bar with no page errors.

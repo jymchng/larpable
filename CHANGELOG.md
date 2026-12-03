@@ -4,6 +4,26 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — terminal search: two defects found by mutation-checking merged code
+
+Mutation-checking the already-shipped terminal search (`b966220`) turned up a missing assertion and
+a hang, not a cosmetic gap.
+
+### Fixed
+- **`countMatches` could loop forever on an empty needle.** `isSearchable` is supposed to prevent
+  that, but if it ever regresses the scan never advances (`indexOf("", n)` always answers `n`) and the
+  tab hangs synchronously — a timeout with no failing test to look at, which is worse than a wrong
+  number. `countMatches` now returns 0 for an empty needle, so a broken outer rule degrades to a
+  finite wrong answer instead of taking the page with it. Unreachable while `isSearchable` is
+  correct; it exists for the edit that breaks it.
+
+### Tests
+- **`incremental: true` was never asserted** — flipping it to `false` passed all 40 tests, even
+  though the implementation's own comment calls it what makes the highlight follow the typing. Now
+  pinned (`70c167e`).
+- A test for the empty-needle path, written so the mutation fails in 68 ms with four named failures
+  rather than hanging the runner.
+
 ## [Unreleased] — console and network capture for the preview
 
 PRD 07 §18.5: *read console errors*, *detect failed requests*. The other browser tools read the

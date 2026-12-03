@@ -50,6 +50,12 @@ export function isSearchable(query: string): boolean {
 export function countMatches(lines: readonly string[], query: string, options: SearchOptions = {}): number {
   if (!isSearchable(query)) return 0;
   const needle = options.caseSensitive === true ? query : query.toLowerCase();
+  // Defence in depth, and unreachable while `isSearchable` above is correct: an empty needle makes
+  // the `while` below loop forever (`indexOf("", n)` always answers `n`), and a synchronous hang
+  // takes the whole tab with it — worse than any wrong number. Found by mutation: forcing
+  // `isSearchable` to `true` did not fail a test, it hung the runner for the full timeout with no
+  // output. The guard costs one comparison and turns that future edit into a wrong-but-finite answer.
+  if (needle.length === 0) return 0;
   let total = 0;
   for (const line of lines) {
     const haystack = options.caseSensitive === true ? line : line.toLowerCase();

@@ -60,6 +60,20 @@ describe("countMatches", () => {
     expect(countMatches(LINES, "  ")).toBe(0);
   });
 
+  it("terminates on an empty needle instead of looping forever", () => {
+    // Found by mutation: making `isSearchable` return `true` did not fail a test — it hung the whole
+    // runner for the full timeout, because `indexOf("", n)` always answers `n` so the scan below
+    // never advances. A synchronous hang is worse than a wrong number: it takes the tab with it and
+    // a timeout reports no failing test to look at. This pins the inner guard that makes the
+    // failure mode a wrong answer instead.
+    //
+    // `isSearchable` is bypassed deliberately here: the point is what happens when the outer rule is
+    // wrong, which is exactly the state the mutation created.
+    expect(countMatches(["abc"], "")).toBe(0);
+    expect(countMatches(["abc"], "   ")).toBe(0);
+    expect(countMatches([], "")).toBe(0);
+  });
+
   it("is zero when nothing matches", () => {
     expect(countMatches(LINES, "warning")).toBe(0);
   });
