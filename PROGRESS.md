@@ -1,5 +1,22 @@
 # Progress
 
+## Done: header transparency + one boot toast (2026-12-03)
+
+- **Header transparent everywhere.** Already true in the DOM — neither the shell header
+  (`src/ui/app-shell.tsx`) nor the workspace's own (`src/ui/dashboard.tsx`, `absolute`, no
+  background) paints one; the dark band at the top of the landing page is `body`'s own colour
+  showing through. Measured in Chromium (390×844 and 1440×900, dark and light, 5 surfaces):
+  every header computes `background-color: rgba(0,0,0,0)`, `backdrop-filter: none`. Pinned by a
+  new test in `tests/chrome-polish.test.tsx`, mutation-checked by adding `bg-background` to the
+  header (fails) and removing it (passes).
+- **One boot toast, not a commentary.** `machineNotification` (`src/ui/notifications.ts`) built
+  its sentence from the boot stage, so a boot produced a stream of blue toasts: "boot: Booting
+  debian", "…: compile", "…: compiled", "…: worker", "…: download", "…: start", "shell:
+  Verifying shell execution", "runtime: Detecting JavaScript runtimes". Reproduced live in
+  Chromium before the change and confirmed after: exactly one info toast
+  (`Preparing systems…`) then one success ("Linux is ready."). The stage is still threaded
+  through for the debug popover; only the toast ignores it.
+
 PRD queue (in order): 05 connectors → 06 composer & explorer → 07 browser & port forwarding →
 08 terminal & process manager → 09 concurrent agents. All five are saved in `prds/`.
 

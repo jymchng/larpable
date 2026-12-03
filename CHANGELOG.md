@@ -233,6 +233,25 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Changed — one boot toast instead of a running commentary
+
+- **The boot's toasts are now a single, short sentence.** `src/ui/notifications.ts` used to
+  build the machine toast from the kernel's current stage, so starting Larpable read
+  "Starting the Linux machine: boot: Booting debian: compile", then "…: compiled", then
+  "…: worker", "…: download", "…: start", "shell: Verifying shell execution", and so on — each
+  one a new blue toast replacing the last. The toast is now `Preparing systems…`
+  (`BOOTING_MESSAGE`) for the whole boot, from first stage to the green "Linux is ready.". The
+  stage words are unchanged in the debug popover, where the details belong. Tests:
+  `tests/notifications.test.ts`, `tests/notification-dedup.test.tsx`, `tests/toast.test.ts`.
+
+### Verified — the header really is transparent
+
+- **No header bar paints a background, anywhere.** The shell header and the workspace's own
+  header both carry no background utility, so the page shows through them. This was already
+  true; it is now pinned by `tests/chrome-polish.test.tsx` (and was mutation-checked: adding
+  `bg-background` to the header fails it). Cross-checked in Chromium at 390×844 and 1440×900,
+  dark and light, across all five surfaces.
+
 ### Added — Editor settings, and two lines removed
 
 - **Settings → Editor** (`src/ui/settings-page.tsx`, `src/ui/editor-preferences.ts`): the

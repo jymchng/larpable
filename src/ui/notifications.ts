@@ -45,6 +45,15 @@ export interface Notification {
   tone: ToastTone;
 }
 
+/**
+ * What the toast says while the machine starts.
+ *
+ * Short on purpose: the user's only action is to wait, so the sentence names the activity rather
+ * than the kernel's internal stages. Exported so the test asserts the exact words the app shows
+ * instead of repeating a literal.
+ */
+export const BOOTING_MESSAGE = "Preparing systems…";
+
 export interface NotificationInput {
   environment: EnvironmentSnapshot;
   /** The boot's current stage word, when one is in flight (`use-environment.status`). */
@@ -82,11 +91,13 @@ function machineNotification(snapshot: EnvironmentSnapshot, stage: string | null
   switch (snapshot.status) {
     case "initializing":
     case "booting":
-      return {
-        id: "machine",
-        message: stage === null ? "Starting the Linux machine…" : `Starting the Linux machine: ${stage}`,
-        tone: "info",
-      };
+      // One short, unchanging sentence, deliberately ignoring `stage`. The stage is a chain of
+      // implementation words — "boot: Booting debian: compile", then "…: compiled", then
+      // "shell: Verifying shell execution" — and each one used to replace the last, so the user
+      // met a stream of nearly-identical blue toasts narrating the kernel's own internals.
+      // Nothing in that chain is actionable and none of it changes what the user can do (wait),
+      // so it stays available in the debug popover and the toast says only what is happening.
+      return { id: "machine", message: BOOTING_MESSAGE, tone: "info" };
     case "ready":
       // Green, and one line: the details (distro, CPUs, memory) are facts, and they are in the
       // debug popover where facts belong.

@@ -48,7 +48,7 @@ describe("raiseToast", () => {
 
   it("keeps a refreshed toast in its place in the stack", () => {
     const list = toasts(
-      { id: "machine", message: "Starting the Linux machine…" },
+      { id: "machine", message: "Preparing systems…" },
       install,
       { id: "machine", message: "Linux is ready.", tone: "success" },
     );

@@ -49,7 +49,8 @@ describe("the machine's state is announced once", () => {
       netlify: { kind: "unknown" },
     });
     expect(notes.map((note) => note.id)).toEqual(["machine"]);
-    expect(notes[0]?.message).toBe("Starting the Linux machine: compiled");
+    // One short sentence, whatever stage the boot reports: the stage chain is not the news.
+    expect(notes[0]?.message).toBe("Preparing systems…");
   });
 
   it("is not printed under the prompt box", () => {

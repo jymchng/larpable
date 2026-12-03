@@ -77,6 +77,33 @@ describe("the landing header rule", () => {
   });
 });
 
+describe("the header's background", () => {
+  it("is transparent on every surface, so the page shows through it", () => {
+    // The requirement is absolute ("on the landing page and anywhere else"), and it is met by
+    // *absence*: the header carries no background utility at all, so it inherits the page. That
+    // makes it easy to break by adding a `bg-*` for some unrelated reason, which is what this
+    // pins. Measured in Chromium as a cross-check: the header band and the page body render the
+    // same colour on all five surfaces in both themes.
+    // Settings renders its panel through a portal, which the server renderer rejects; the header
+    // it gets is the same shell header as every other surface, so the shell is checked once.
+    for (const surface of SURFACES) {
+      if (surface === "settings") continue;
+      // Only the header's *own* class attribute: a control inside it may paint a hover state,
+      // and that says nothing about the bar.
+      const header = headerFor(surface);
+      expect(header.className).not.toMatch(/\bbg-(?!none|transparent)[a-z]/);
+      expect(header.className).not.toContain("backdrop-blur");
+      expect(header.getAttribute("style")).toBeNull();
+    }
+    // And the shell header's source, for settings, which cannot be rendered statically.
+    const shellSource = readFileSync(join(process.cwd(), "src/ui/app-shell.tsx"), "utf8");
+    const shellHeader = shellSource.match(/<header[\s\S]*?className="([^"]*)"/)?.[1] ?? "";
+    expect(shellHeader).not.toBe("");
+    expect(shellHeader).not.toMatch(/\bbg-(?!none|transparent)[a-z]/);
+    expect(shellHeader).not.toContain("backdrop-blur");
+  });
+});
+
 describe("the live status line", () => {
   /** The rules and keyframes that make up the animation, up to the reduced-motion override. */
   function animationSource(): string {

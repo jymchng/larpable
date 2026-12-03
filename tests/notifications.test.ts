@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { INITIAL_ENVIRONMENT, type EnvironmentSnapshot } from "../src/env/status";
 import type { PreviewPhase } from "../src/preview/controller";
 import type { BuildStatus } from "../src/ui/build-state";
-import { notificationsFor, type NotificationInput } from "../src/ui/notifications";
+import { BOOTING_MESSAGE, notificationsFor, type NotificationInput } from "../src/ui/notifications";
 import type { AppPreviewState } from "../src/ui/use-app-preview";
 import type { NetlifyStatus } from "../src/ui/status-bar";
 
@@ -71,9 +71,14 @@ describe("the machine", () => {
     expect(only({ environment: machine("booting"), bootStage: "rooting…" })).toMatchObject({
       id: "machine",
       tone: "info",
-      message: "Starting the Linux machine: rooting…",
+      message: BOOTING_MESSAGE,
     });
-    expect(only({ environment: machine("initializing") }).message).toBe("Starting the Linux machine…");
+    // The stage is ignored on purpose: it is an implementation chain ("boot: Booting debian:
+    // compile", "shell: Verifying shell execution") and each step used to replace the last, so a
+    // boot narrated the kernel's internals through a series of near-identical blue toasts.
+    expect(only({ environment: machine("initializing") }).message).toBe(BOOTING_MESSAGE);
+    expect(only({ environment: machine("booting"), bootStage: "boot: Booting debian: compiled" }).message).toBe(BOOTING_MESSAGE);
+    expect(BOOTING_MESSAGE).toBe("Preparing systems…");
     expect(only({ environment: machine("ready") })).toMatchObject({
       tone: "success",
       message: "Linux is ready.",
