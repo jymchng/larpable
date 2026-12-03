@@ -44,7 +44,7 @@ import {
 } from "@/ui/surface";
 import { PreviewPane } from "@/ui/preview-pane";
 import { usePortBrowser } from "@/ui/port-browser";
-import { localUrlFor, newlyReadyHttpPort, PortNotice, PortsMenu } from "@/ui/ports-panel";
+import { localUrlFor, newlyReadyHttpPort, openPortInNewTab, PortNotice, PortsMenu } from "@/ui/ports-panel";
 import { useWorkspacePorts } from "@/ui/use-workspace-ports";
 import { SettingsPage } from "@/ui/settings-page";
 import { overallHealth } from "@/ui/status-summary";
@@ -264,6 +264,19 @@ export function App() {
       })();
     },
     [toast],
+  );
+  // PRD 07 §4.5: SIGTERM the port's process inside the guest (same `executeArgv` transport as
+  // discovery), then discovery re-polls so the row turns unavailable promptly.
+  const stopPortProcess = useCallback(
+    async (port: number, pid: string) => {
+      const result = await workspacePorts.stop(port, pid);
+      if (result.ok) {
+        toast.raise({ id: "port-stop", message: `Sent SIGTERM to process ${pid} on port ${String(port)}.`, tone: "success" });
+      } else {
+        toast.raise({ id: "port-stop", message: result.message, tone: "danger" });
+      }
+    },
+    [workspacePorts.stop, toast],
   );
 
   const distroQuery = useQuery(distroAssetsQueryOptions);
@@ -809,6 +822,15 @@ export function App() {
               ports={workspacePorts.ports}
               onOpen={(port) => openPort(port)}
               onCopy={copyPortUrl}
+              onOpenInNewTab={(port) => void openPortInNewTab(port)}
+              newTabUnavailableReason={
+                workspacePorts.gateway.kind === "ready"
+                  ? null
+                  : workspacePorts.gateway.kind === "failed"
+                    ? `The port gateway failed: ${workspacePorts.gateway.message}`
+                    : "The port gateway is not running yet"
+              }
+              onStop={stopPortProcess}
               unavailableReason={
                 environment.environment === null ? "Start the Linux machine to see the servers listening in it." : null
               }

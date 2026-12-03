@@ -100,6 +100,34 @@ describe("useWorkspacePorts", () => {
     expect(control.current!.gateway).toEqual({ kind: "failed", message: "no service worker" });
   });
 
+  it("stops a port's process with executeArgv (SIGTERM, argv) and re-polls discovery", async () => {
+    const executeArgv = vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+    const env = { guestConnect: vi.fn(), executeArgv } as unknown as ExecutionEnvironment;
+    let discovery: PortDiscovery | null = null;
+    const control: { current: WorkspacePortsControl | null } = { current: null };
+    function Probe({ e }: { e: ExecutionEnvironment | null }) {
+      control.current = useWorkspacePorts({
+        environment: e,
+        workspaceId: "w",
+        installGateway: (async () => ({ ok: false as const, message: "n/a" })) as unknown as typeof installPortGateway,
+        createDiscovery: (options) => {
+          discovery = fakeDiscovery(options, [{ ...ready, processId: "4242" }]);
+          return discovery;
+        },
+      });
+      return null;
+    }
+    root = createRoot(document.createElement("div"));
+    await act(async () => root!.render(<Probe e={env} />));
+    expect(await control.current!.stop(3000, "4242")).toEqual({ ok: true, port: 3000, pid: 4242 });
+    expect(executeArgv).toHaveBeenCalledWith("kill", ["-TERM", "4242"], expect.objectContaining({ timeoutMs: 5000 }));
+    expect(discovery!.refreshNow).toHaveBeenCalled();
+
+    await act(async () => root!.render(<Probe e={null} />));
+    expect((await control.current!.stop(3000, "4242")).ok).toBe(false);
+    expect(executeArgv).toHaveBeenCalledOnce();
+  });
+
   it("finds no connect on an environment without guestConnect", () => {
     expect(connectOf(null)).toBeNull();
     expect(connectOf({} as ExecutionEnvironment)).toBeNull();
