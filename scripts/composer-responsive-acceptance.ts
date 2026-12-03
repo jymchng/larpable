@@ -59,7 +59,13 @@ try {
     const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, isMobile: size.width < 600 });
     try {
       await page.goto(baseUrl, { waitUntil: "load" });
-      const nav = page.locator(size.width < 1024 ? "[data-testid=surface-tab-workspace]" : "[data-testid=sidebar-nav-workspace]").first();
+      // Below `lg` the sidebar is a sheet: open it from the header first.
+      if (size.width < 1024) {
+        const toggle = page.locator("[data-testid=shell-sidebar-toggle]").first();
+        await toggle.waitFor({ state: "visible", timeout: 30000 });
+        await toggle.click();
+      }
+      const nav = page.locator("[data-testid=sidebar-nav-workspace]:visible").first();
       await nav.waitFor({ state: "visible", timeout: 30000 });
       await nav.click();
       const input = page.locator("[data-testid=chat-input]").first();

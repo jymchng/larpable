@@ -266,24 +266,24 @@ try {
       );
       await shot(page, `${tag}-workspace-tools-build`);
 
-      // 7. The drawer (hamburger).
+      // 7. The sidebar sheet (the workspace's floating sidebar toggle).
       await page.locator("[data-testid=workspace-menu-toggle]").click();
       await page.waitForTimeout(350);
       const drawerOpen = await page.evaluate(
         () => document.querySelector("[data-testid=sheet][data-side=start]") !== null,
       );
-      expect(`${tag}: the hamburger opens the drawer`, drawerOpen === true);
-      await shot(page, `${tag}-workspace-drawer`);
+      expect(`${tag}: the sidebar toggle opens the sidebar sheet`, drawerOpen === true);
+      await shot(page, `${tag}-workspace-sidebar`);
 
-      // 8. Drawer navigates and closes in one press.
-      await page.locator("[data-testid=drawer-stage-agent]").click();
+      // 8. The sheet's Workspace segment navigates and closes in one press.
+      await page.locator("[data-testid=app-sidebar-sheet] [data-testid=sidebar-workspace-agent]").click();
       await page.waitForTimeout(300);
       const drawerClosed = await page.evaluate(
         () => document.querySelector("[data-testid=sheet]") === null,
       );
       const afterDrawer = await audit(page);
       expect(
-        `${tag}: drawer navigation closes the drawer and lands on the stage`,
+        `${tag}: sidebar navigation closes the sheet and lands on the stage`,
         drawerClosed && afterDrawer.stage === "agent",
       );
 

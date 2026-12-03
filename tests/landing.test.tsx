@@ -51,23 +51,26 @@ function landingProps(overrides: Partial<Parameters<typeof Landing>[0]> = {}) {
     onDraftChange: () => undefined,
     onSubmitPrompt: () => undefined,
     onCreateTemplate: () => undefined,
-    onOpenProject: () => undefined,
-    onRenameProject: () => undefined,
-    onRemoveProject: () => undefined,
-    projects: [],
     ...overrides,
   };
 }
 
 describe("Landing", () => {
-  it("greets, offers the composer, the suggestions, the templates and the projects", () => {
+  it("greets, offers the composer, the suggestions and the templates", () => {
     const html = renderToStaticMarkup(<Landing {...landingProps()} />);
     expect(html).toContain("What would you like to build today?");
     expect(html).toContain('data-testid="landing-composer-input"');
     expect(html).toContain('data-testid="suggested-prompts"');
     expect(html).toContain('data-testid="template-gallery"');
-    expect(html).toContain('data-testid="projects-empty"');
-    expect(html).toContain("No projects yet");
+  });
+
+  it("has no recent-projects section: the sidebar's Projects and the hero shortcut hand off to the directory", () => {
+    const html = renderToStaticMarkup(<Landing {...landingProps({ onViewAllProjects: () => undefined })} />);
+    expect(html).not.toContain("Recent projects");
+    expect(html).not.toContain('data-testid="recent-projects"');
+    expect(html).not.toContain('data-testid="projects-empty"');
+    expect(html).not.toContain('data-testid="landing-view-all-projects"');
+    expect(html).toContain('data-testid="hero-shortcut-projects"');
   });
 
   it("fills the composer from a suggestion without submitting it", () => {
@@ -90,33 +93,12 @@ describe("Landing", () => {
     expect(container!.querySelector('[data-testid="landing-composer-input"]')).not.toBeNull();
   });
 
-  it("renders real project metadata, newest first, capped at six", () => {
-    const projects = [
-      metadata("p1", "older", 1),
-      metadata("p2", "newer", 2),
-      metadata("p3", "middle", 3),
-    ];
-    const html = renderToStaticMarkup(<Landing {...landingProps({ projects })} />);
-    expect(html).toContain("older");
-    expect(html).toContain("3 files");
-    expect(html).toContain("Updated");
-    expect(html).not.toContain("4 files");
-  });
-
   it("shows why creation waits when the machine is not ready", () => {
     const html = renderToStaticMarkup(
       <Landing {...landingProps({ projectsUnavailable: true, readinessNotice: readinessNoticeFor({ machineStatus: "booting", supportOk: true, providerProblem: null }) })} />,
     );
-    expect(html).toContain("Available when Linux is ready");
     expect(html).toContain("Linux is starting");
     expect(html).toContain("your prompt is kept");
-  });
-
-  it("prints an action failure instead of swallowing it", () => {
-    const html = renderToStaticMarkup(
-      <Landing {...landingProps({ projects: [metadata("p1", "x")], projectsError: "A project name cannot contain a slash." })} />,
-    );
-    expect(html).toContain("A project name cannot contain a slash.");
   });
 
   it("offers early access to templates and projects from the hero", () => {

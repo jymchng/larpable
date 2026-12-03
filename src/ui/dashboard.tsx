@@ -8,7 +8,7 @@ import { IconButton } from "@/ui/components/icon-button";
 import { MIN_SPLIT, clampSplit, splitAfterKey, splitFromPointer } from "@/ui/split";
 import { DEFAULT_STAGE, type PaneStage } from "@/ui/stage";
 import { WorkspaceBottomNav } from "@/ui/workspace-nav";
-import { WorkspaceDrawer } from "@/ui/workspace-drawer";
+import type { WorkspaceNavState, WorkspaceTarget, WorkspaceToolsView } from "@/ui/app-sidebar";
 import { ToolsBackBar, ToolsMenu } from "@/ui/tools-menu";
 import type { InspectorTabKind } from "@/ui/preferences";
 import { useAppHeight, useSoftKeyboardOpen, viewportRoom } from "@/ui/use-app-height";
@@ -18,11 +18,6 @@ import { cn } from "@/lib/utils";
 export interface DashboardProps {
   version: string;
   environment: EnvironmentSnapshot;
-  /**
-   * Open Settings — the drawer's Settings row. One settings destination, one form (the
-   * shell's Settings sheet); the header no longer carries a cog for it.
-   */
-  onOpenSettings?: () => void;
   /**
    * The agent conversation. Injected for the same reason as the boot card: the dashboard
    * renders a transcript without owning a provider, a session or a guest.
@@ -82,36 +77,32 @@ export interface DashboardProps {
    */
   projects?: readonly ProjectMetadata[];
   activeProjectId?: string | null;
-  activeProjectName?: string | null;
   projectsBusy?: boolean;
   projectsUnavailable?: boolean;
   onOpenProject?: (id: string) => void;
-  /** Start a new project (the landing surface's composer, the one creation flow). */
-  onNewProject?: () => void;
-  /** The Projects directory — the canonical manager. */
-  onOpenProjects?: () => void;
-  /**
-   * The app's Home and Connectors surfaces. On a phone the workspace hides the shell's own
-   * header and surface switcher (one header bar, not three), so the drawer carries them.
-   */
+  /** The app's Home: the header's wordmark navigates there in place. */
   onOpenHome?: () => void;
-  onOpenConnectors?: () => void;
   /**
-   * Open the command palette. A phone has no keyboard shortcut, so the drawer lists it as a
-   * row (the header no longer carries a button for it; on the desktop `AppSidebar` does).
-   */
-  onOpenPalette?: () => void;
-  /**
-   * Collapse or expand the application sidebar (`AppSidebar`, `preferences.sidebarCollapsed`).
-   * When given, the header's sidebar toggle does this from `lg` up, and opens the workspace
-   * drawer below `lg` — see the header's comment for why the one control has two targets.
+   * Collapse or expand the application sidebar's desktop column (`AppSidebar`,
+   * `preferences.sidebarCollapsed`): the header's toggle from `lg` up.
    */
   onToggleSidebar?: () => void;
   /** Whether `AppSidebar` is collapsed, for the desktop toggle's state and label. */
   sidebarCollapsed?: boolean;
-  /** The appearance preference, for the drawer's theme rows. */
-  theme?: "light" | "dark";
-  onToggleTheme?: () => void;
+  /**
+   * Open the sidebar's sheet — the shell's one sidebar, below `lg` (the workspace hides the
+   * shell's header there, so this floating toggle is the way in).
+   */
+  onOpenSidebar?: () => void;
+  /** Whether that sheet is open, for the toggle's `aria-expanded`. */
+  sidebarOpen?: boolean;
+  /**
+   * Show one of the workspace's places — the sidebar's Workspace segment. A counter in `seq`
+   * so asking for the same place twice still acts (the `terminalRequest` pattern).
+   */
+  navigationRequest?: { target: WorkspaceTarget; seq: number } | null;
+  /** Reports the stage and the Tools view, so the sidebar can mark where the user is. */
+  onNavigationChange?: (state: WorkspaceNavState) => void;
   /** Whether the preview currently shows a published build (the nav's quiet dot). */
   previewReady?: boolean;
   /**
@@ -127,7 +118,7 @@ export interface DashboardProps {
 }
 
 /** What the Tools stage is showing: its launcher menu, or the tool the launcher opened. */
-type ToolsView = "menu" | "inspector" | "build";
+type ToolsView = WorkspaceToolsView;
 
 /**
  * The presentational shell. It takes every value it shows as a prop, so it renders
@@ -142,7 +133,6 @@ type ToolsView = "menu" | "inspector" | "build";
 export function Dashboard({
   version,
   environment,
-  onOpenSettings,
   chat,
   terminal,
   preview,
@@ -155,16 +145,13 @@ export function Dashboard({
   bottomPanelVisible = false,
   initialStage = DEFAULT_STAGE,
   terminalRequest = 0,
-  activeProjectName = null,
-  onNewProject,
-  onOpenProjects,
   onOpenHome,
-  onOpenConnectors,
-  onOpenPalette,
   onToggleSidebar,
   sidebarCollapsed = false,
-  theme = "dark",
-  onToggleTheme,
+  onOpenSidebar,
+  sidebarOpen = false,
+  navigationRequest = null,
+  onNavigationChange,
   previewReady = false,
   onInspectorTab,
   changesCount = 0,
@@ -183,10 +170,7 @@ export function Dashboard({
   // lives here and survives stage changes (the component is never unmounted), so the
   // user who left Changes to check the preview comes back to Changes.
   const [toolsView, setToolsView] = useState<ToolsView>("menu");
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const splitContainer = useRef<HTMLDivElement | null>(null);
-  // The drawer's focus return: its hamburger.
-  const menuAnchor = useRef<HTMLDivElement | null>(null);
   // Publishes `--app-height` (the visual viewport, keyboard included) for the shell to read.
   const visibleHeight = useAppHeight();
   // How much room the phone layout has (a landscape phone is `short`; one with the keyboard
@@ -248,6 +232,26 @@ export function Dashboard({
     setStage("tools");
   };
 
+  // The sidebar's Workspace segment asks for a place through `navigationRequest`; each new
+  // `seq` is one request, so the same place asked twice still lands.
+  const handledNavigation = useRef(navigationRequest?.seq ?? 0);
+  const navigateTo = useRef<(target: WorkspaceTarget) => void>(() => undefined);
+  navigateTo.current = (target) => {
+    if (target === "changes") openChanges();
+    else if (target === "build") openBuild();
+    else gotoStage(target);
+  };
+  useEffect(() => {
+    if (navigationRequest === null || navigationRequest.seq === handledNavigation.current) return;
+    handledNavigation.current = navigationRequest.seq;
+    navigateTo.current(navigationRequest.target);
+  }, [navigationRequest]);
+  const onNavigationChangeRef = useRef(onNavigationChange);
+  onNavigationChangeRef.current = onNavigationChange;
+  useEffect(() => {
+    onNavigationChangeRef.current?.({ stage, toolsView });
+  }, [stage, toolsView]);
+
   const startDrag = (event: { preventDefault(): void; clientX: number }) => {
     const element = splitContainer.current;
     if (element === null) return;
@@ -280,9 +284,9 @@ export function Dashboard({
       className="bg-background text-foreground relative flex min-h-0 flex-col overflow-x-clip"
     >
       {/*
-        On a phone this is the one header bar: the shell's own header and surface switcher
-        step aside on the workspace (`globals.css`, `[data-shell-chrome]`), and their
-        destinations live in the drawer. A short viewport compacts it; a tiny one (a landscape
+        On a phone this is the one header bar: the shell's own header steps aside on the
+        workspace (`globals.css`, `[data-shell-chrome]`); the sidebar sheet this header's
+        toggle opens carries every destination. A short viewport compacts it; a tiny one (a landscape
         phone with the keyboard up) puts it away while the user types, so the field and the
         conversation it answers keep the 176 px there are.
       */}
@@ -298,36 +302,33 @@ export function Dashboard({
         )}
       >
         {/*
-          The sidebar toggle. "The sidebar" is a different element per layout, so the one
-          control has two targets, split by CSS rather than by a measured breakpoint (both
-          buttons render; SSR and tests see both):
+          The sidebar toggle. There is one sidebar (`AppSidebar`), presented per layout, so
+          the one control has two targets, split by CSS rather than by a measured breakpoint
+          (both buttons render; SSR and tests see both):
 
-          - Below `lg` (phones, tablets) there is no `AppSidebar` — the shell hides it — so the
-            workspace's sidebar *is* the drawer: `workspace-menu-toggle` opens it, and the
-            drawer carries the palette, Settings and Login rows the header used to.
-          - From `lg` up the `AppSidebar` is on screen, so `workspace-sidebar-toggle` collapses
-            and expands it (the same verb as its own rail control and Ctrl+B). Nothing is lost
-            by not opening the drawer there: the sidebar carries the palette, Settings and
-            Login too, and the drawer's stage rows are a phone layout's navigation.
-
-          Without `onToggleSidebar` (a caller with no AppSidebar, e.g. a test) the drawer
-          toggle is the only one, at every size.
+          - Below `lg` the sidebar is the shell's start-side sheet, and the shell's own header
+            (which carries its toggle) steps aside in the workspace — so
+            `workspace-menu-toggle` opens that same sheet.
+          - From `lg` up the sidebar is the desktop column, so `workspace-sidebar-toggle`
+            collapses and expands it (the same verb as its own rail control and Ctrl+B).
         */}
-        <div ref={menuAnchor} className={cn("flex items-center", onToggleSidebar !== undefined && "lg:hidden")}>
-          <IconButton
-            testId="workspace-menu-toggle"
-            label="Toggle sidebar"
-            hint="Show the sidebar — destinations, project and app controls"
-            tone="nav"
-            aria-haspopup="dialog"
-            aria-expanded={drawerOpen}
-            // Opens only: while the drawer is up its backdrop covers this button, and a press
-            // there already dismisses — toggling here too would reopen it on the same click.
-            onClick={() => setDrawerOpen(true)}
-          >
-            {drawerOpen ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
-          </IconButton>
-        </div>
+        {onOpenSidebar !== undefined ? (
+          <div className="flex items-center lg:hidden">
+            <IconButton
+              testId="workspace-menu-toggle"
+              label="Toggle sidebar"
+              hint="Show the sidebar — destinations, workspace, project and app controls"
+              tone="nav"
+              aria-haspopup="dialog"
+              aria-expanded={sidebarOpen}
+              // Opens only: while the sheet is up its backdrop covers this button, and a press
+              // there already dismisses — toggling here too would reopen it on the same click.
+              onClick={onOpenSidebar}
+            >
+              {sidebarOpen ? <PanelLeftClose aria-hidden="true" /> : <PanelLeftOpen aria-hidden="true" />}
+            </IconButton>
+          </div>
+        ) : null}
         {onToggleSidebar !== undefined ? (
           <div className="hidden items-center lg:flex">
             <IconButton
@@ -363,8 +364,7 @@ export function Dashboard({
         </a>
 
         {/* The right edge: the inspector toggle (a desktop column, so desktop only). The
-            command palette and Settings moved into the sidebar — the drawer below `lg`,
-            `AppSidebar` from `lg` up — together with Login. */}
+            command palette, Settings and Login live in the sidebar (`AppSidebar`). */}
         <div className="relative ml-auto flex items-center">
           <span className="hidden lg:contents">{inspectorButton}</span>
         </div>
@@ -563,30 +563,6 @@ export function Dashboard({
         previewReady={previewReady}
         compact={room !== "roomy"}
         concealed={keyboardOpen}
-      />
-
-      {/*
-       * The drawer: the hamburger's full map of the workspace. Rendered here so its
-       * rows can drive this component's own stage state; presented by `Sheet`, which
-       * owns focus, escape, the backdrop and the safe areas.
-       */}
-      <WorkspaceDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        anchorRef={menuAnchor}
-        stage={stage}
-        toolsView={toolsView}
-        onStage={gotoStage}
-        onOpenChanges={openChanges}
-        onOpenBuild={openBuild}
-        onOpenSettings={onOpenSettings ?? (() => undefined)}
-        onNewProject={onNewProject ?? (() => undefined)}
-        onOpenProjects={onOpenProjects ?? (() => undefined)}
-        {...(onOpenHome !== undefined ? { onOpenHome } : {})}
-        {...(onOpenConnectors !== undefined ? { onOpenConnectors } : {})}
-        {...(onOpenPalette !== undefined ? { onOpenPalette } : {})}
-        activeProjectName={activeProjectName}
-        version={version}
       />
 
       {/*

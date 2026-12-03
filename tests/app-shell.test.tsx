@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AppShell, SurfaceSwitcher } from "../src/ui/app-shell";
+import { AppShell } from "../src/ui/app-shell";
 import type { SurfaceKind } from "../src/ui/surface";
 import { useKeyboardShortcuts } from "../src/ui/use-shortcuts";
 
@@ -37,65 +37,89 @@ function mount(node: React.ReactNode): void {
 }
 
 describe("AppShell", () => {
+  /** A stand-in sidebar: one row per presentation, so a test can tell the rail from the sheet. */
+  function probeSidebar(onSettings?: () => void) {
+    return (presentation: "rail" | "sheet", close: () => void) => (
+      <nav data-testid={`sidebar-probe-${presentation}`}>
+        <button
+          type="button"
+          data-testid={`probe-workspace-${presentation}`}
+          onClick={() => {
+            close();
+            probeNavigate?.("workspace");
+          }}
+        >
+          Workspace
+        </button>
+        <button
+          type="button"
+          data-testid={`probe-settings-${presentation}`}
+          onClick={() => {
+            close();
+            onSettings?.();
+          }}
+        >
+          Settings
+        </button>
+      </nav>
+    );
+  }
+  let probeNavigate: ((surface: SurfaceKind) => void) | undefined;
+
   function shell(surface: SurfaceKind, onNavigate: (surface: SurfaceKind) => void) {
+    probeNavigate = onNavigate;
     return (
       <AppShell
         surface={surface}
         onNavigate={onNavigate}
-        sidebar={<nav data-testid="sidebar-probe" />}
+        sidebar={probeSidebar(() => onNavigate("settings"))}
         landing={<div>landing-body</div>}
+        projects={<div>projects-body</div>}
         workspace={<div>workspace-body</div>}
         settings={<div>settings-body</div>}
-        status={<div>status-body</div>}
+        connectors={<div>connectors-body</div>}
       />
     );
   }
 
-  it("renders all three surfaces, naming the visible one", () => {
+  it("renders all the surfaces, naming the visible one", () => {
     const html = renderToStaticMarkup(shell("workspace", () => undefined));
     expect(html).toContain('data-surface="workspace"');
     expect(html).toContain('data-surface-pane="landing"');
     expect(html).toContain('data-surface-pane="workspace"');
     expect(html).toContain('data-surface-pane="settings"');
-    // All three stay mounted — that is the whole point (§7.8).
+    // All of them stay mounted — that is the whole point (§7.8).
     expect(html).toContain("landing-body");
     expect(html).toContain("workspace-body");
     expect(html).not.toContain("settings-body");
   });
 
-  it("has no Login or Settings button in its header: both moved into the sidebar", () => {
+  it("renders the one sidebar as the desktop column, and no switcher strip or header shortcuts", () => {
+    const html = renderToStaticMarkup(shell("landing", () => undefined));
+    expect(html).toContain('data-testid="sidebar-probe-rail"');
+    // The sheet copy exists only while the sheet is open.
+    expect(html).not.toContain('data-testid="sidebar-probe-sheet"');
+    expect(html).not.toContain("surface-switcher");
+    expect(html).not.toContain("surface-tab-");
+    expect(html).not.toContain('data-testid="header-connectors"');
+  });
+
+  it("has no Login, Settings or Connectors button in its header: all of them live in the sidebar", () => {
     mount(shell("landing", vi.fn()));
     const header = container!.querySelector("header")!;
     expect(header.querySelector('button[aria-label="Login"]')).toBeNull();
     expect(header.querySelector('button[aria-label="Settings"]')).toBeNull();
+    expect(header.querySelector('button[aria-label="Connectors"]')).toBeNull();
+    // The only button is the sidebar toggle.
+    expect(Array.from(header.querySelectorAll("button")).map((button) => button.dataset["testid"])).toEqual([
+      "shell-sidebar-toggle",
+    ]);
   });
 
-  it("opens the phone sidebar from a below-lg sidebar toggle, and a row reaches Settings", () => {
+  it("opens the sidebar sheet from the below-lg toggle, and a row reaches Settings", () => {
     function Shell() {
       const [current, setCurrent] = useState<SurfaceKind>("landing");
-      return (
-        <AppShell
-          surface={current}
-          onNavigate={setCurrent}
-          sidebar={<nav data-testid="sidebar-probe" />}
-          landing={<div>landing-body</div>}
-          projects={<div>projects-body</div>}
-          workspace={<div>workspace-body</div>}
-          settings={<div>settings-body</div>}
-          phoneSidebar={(close) => (
-            <button
-              type="button"
-              data-testid="phone-settings"
-              onClick={() => {
-                close();
-                setCurrent("settings");
-              }}
-            >
-              Settings
-            </button>
-          )}
-        />
-      );
+      return shell(current, setCurrent);
     }
     mount(<Shell />);
     const toggle = container!.querySelector<HTMLButtonElement>('[data-testid="shell-sidebar-toggle"]')!;
@@ -112,8 +136,9 @@ describe("AppShell", () => {
     const menu = document.querySelector('[data-testid="sheet"]');
     expect(menu?.getAttribute("data-side")).toBe("start");
     expect(menu?.textContent).toContain("Menu");
+    expect(menu?.querySelector('[data-testid="sidebar-probe-sheet"]')).not.toBeNull();
 
-    act(() => (document.querySelector('[data-testid="phone-settings"]') as HTMLButtonElement).click());
+    act(() => (document.querySelector('[data-testid="probe-settings-sheet"]') as HTMLButtonElement).click());
     const sheets = document.querySelectorAll('[data-testid="sheet"]');
     expect(sheets).toHaveLength(1);
     expect(sheets[0]?.textContent).toContain("settings-body");
@@ -124,8 +149,58 @@ describe("AppShell", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
-  it("renders no sidebar toggle without a phone sidebar", () => {
-    const html = renderToStaticMarkup(shell("landing", () => undefined));
+  it("lets the caller own the sheet's open state, so another toggle opens the same sheet", () => {
+    const changes: boolean[] = [];
+    function Shell() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" data-testid="other-toggle" onClick={() => setOpen(true)}>
+            Other
+          </button>
+          <AppShell
+            surface="workspace"
+            onNavigate={() => undefined}
+            sidebar={probeSidebar()}
+            sidebarSheetOpen={open}
+            onSidebarSheetOpenChange={(next) => {
+              changes.push(next);
+              setOpen(next);
+            }}
+            landing={null}
+            projects={null}
+            workspace={null}
+            settings={null}
+          />
+        </>
+      );
+    }
+    mount(<Shell />);
+    const other = container!.querySelector<HTMLButtonElement>('[data-testid="other-toggle"]')!;
+    act(() => other.focus());
+    act(() => other.click());
+    expect(document.querySelector('[data-testid="sidebar-probe-sheet"]')).not.toBeNull();
+    expect(
+      container!.querySelector('[data-testid="shell-sidebar-toggle"]')?.getAttribute("aria-expanded"),
+    ).toBe("true");
+    act(() => (document.querySelector('[data-testid="probe-workspace-sheet"]') as HTMLButtonElement).click());
+    expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
+    expect(changes).toEqual([false]);
+    // Focus returns to whichever toggle opened the sheet.
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("renders no sidebar toggle without a sidebar", () => {
+    const html = renderToStaticMarkup(
+      <AppShell
+        surface="landing"
+        onNavigate={() => undefined}
+        landing={null}
+        projects={null}
+        workspace={null}
+        settings={null}
+      />,
+    );
     expect(html).not.toContain('data-testid="shell-sidebar-toggle"');
   });
 
@@ -143,7 +218,7 @@ describe("AppShell", () => {
     mount(<Shell />);
     expect(container!.querySelector('[data-surface="landing"]')).not.toBeNull();
     act(() => {
-      (container!.querySelector('[data-testid="surface-tab-workspace"]') as HTMLButtonElement).click();
+      (container!.querySelector('[data-testid="probe-workspace-rail"]') as HTMLButtonElement).click();
     });
     // The attribute moved; the bodies are still there.
     expect(container!.querySelector('[data-surface="workspace"]')).not.toBeNull();
@@ -155,22 +230,11 @@ describe("AppShell", () => {
   it("opens Settings when the parent surface changes and returns to the previous surface on close", () => {
     function Shell() {
       const [current, setCurrent] = useState<SurfaceKind>("landing");
-      return (
-        <AppShell
-          surface={current}
-          onNavigate={setCurrent}
-          sidebar={<button type="button" onClick={() => setCurrent("settings")}>Desktop Settings</button>}
-          landing={<div>landing-body</div>}
-          projects={<div>projects-body</div>}
-          workspace={<div>workspace-body</div>}
-          settings={<div>settings-body</div>}
-          status={<div>status-body</div>}
-        />
-      );
+      return shell(current, setCurrent);
     }
     mount(<Shell />);
     act(() => {
-      (container!.querySelector("button") as HTMLButtonElement).click();
+      (container!.querySelector('[data-testid="probe-settings-rail"]') as HTMLButtonElement).click();
     });
     expect(container!.querySelector('[data-surface="settings"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="sheet"]')).not.toBeNull();
@@ -180,16 +244,6 @@ describe("AppShell", () => {
     });
     expect(container!.querySelector('[data-surface="landing"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="sheet"]')).toBeNull();
-  });
-
-  it("shows Projects and Workspace without a Home or Settings entry", () => {
-    const html = renderToStaticMarkup(<SurfaceSwitcher surface="workspace" onNavigate={() => undefined} />);
-    expect(html).not.toContain('data-testid="surface-tab-landing"');
-    expect(html).toContain('data-testid="surface-tab-projects"');
-    expect(html).toContain('data-testid="surface-tab-workspace"');
-    expect(html).not.toContain('data-testid="surface-tab-settings"');
-    expect((html.match(/data-testid="surface-tab-/g) ?? [])).toHaveLength(2);
-    expect(html).toMatch(/data-testid="surface-tab-workspace"[^>]*aria-pressed="true"/);
   });
 });
 

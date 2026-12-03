@@ -3,7 +3,7 @@
  * The phone layout's chrome rules (mobile-friendliness pass): one header bar in the
  * workspace, the bottom bar stepping aside while the keyboard is up, the Tools item lit on the
  * terminal stage, no doubled inspector tab bar on the Files stage, a touch way to the command
- * palette and the app destinations in the drawer, and a transcript that keeps its newest
+ * palette and the app destinations in the one sidebar's sheet, and a transcript that keeps its newest
  * message in view. The rectangles themselves are measured in Chromium by the Playwright
  * audit; these assert the markup and the decisions that produce them.
  */
@@ -21,7 +21,7 @@ import { isScrolledToBottom } from "../src/ui/chat-panel";
 import { Dashboard } from "../src/ui/dashboard";
 import { InspectorPanel } from "../src/ui/inspector-panel";
 import { isTextEntry, keyboardShrink, viewportRoom } from "../src/ui/use-app-height";
-import { WorkspaceDrawer } from "../src/ui/workspace-drawer";
+import { AppSidebar } from "../src/ui/app-sidebar";
 import { WorkspaceBottomNav, navItemForStage } from "../src/ui/workspace-nav";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -159,30 +159,29 @@ describe("the bottom bar on a phone", () => {
 });
 
 describe("the workspace header on a phone", () => {
-  it("reaches the command palette through the sidebar drawer, and is measured for the toast offset", () => {
+  it("opens the shell's sidebar sheet, and is measured for the toast offset", () => {
     let opened = 0;
     mount(
       <Dashboard
         version="1.0.0"
         environment={INITIAL_ENVIRONMENT}
-        onOpenPalette={() => {
+        onOpenSidebar={() => {
           opened += 1;
         }}
       />,
     );
     const header = document.querySelector("[data-testid=workspace-header]");
     expect(header?.hasAttribute("data-top-chrome")).toBe(true);
-    // The header carries no palette button any more: the drawer's row is the thumb's way in.
+    // The header carries no palette button any more: the sidebar's row is the thumb's way in.
     expect(document.querySelector("[data-testid=palette-toggle]")).toBeNull();
     act(() => document.querySelector<HTMLButtonElement>("[data-testid=workspace-menu-toggle]")!.click());
-    act(() => document.querySelector<HTMLButtonElement>("[data-testid=drawer-open-palette]")!.click());
     expect(opened).toBe(1);
+    // The workspace renders no sheet of its own: the one sidebar is the shell's.
+    expect(document.querySelector("[data-testid=sheet]")).toBeNull();
   });
 
-  it("has no palette or settings button in the header, even when both can be opened", () => {
-    const html = renderToStaticMarkup(
-      <Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} onOpenPalette={noop} onOpenSettings={noop} />,
-    );
+  it("has no palette or settings button in the header", () => {
+    const html = renderToStaticMarkup(<Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} onOpenSidebar={noop} />);
     expect(html).not.toContain('data-testid="palette-toggle"');
     expect(html).not.toContain('data-testid="settings-toggle"');
   });
@@ -193,7 +192,7 @@ describe("the shell's own chrome", () => {
     <AppShell
       surface={surface}
       onNavigate={noop}
-      sidebar={null}
+      sidebar={() => null}
       landing={<input data-testid="landing-field" />}
       projects={null}
       workspace={null}
@@ -201,15 +200,16 @@ describe("the shell's own chrome", () => {
     />
   );
 
-  it("marks the header and switcher as shell chrome the workspace hides on a phone", () => {
+  it("marks the header as shell chrome the workspace hides on a phone, with no switcher strip", () => {
     const html = renderToStaticMarkup(shell("workspace"));
     expect(html).toMatch(/<header data-shell-chrome="" data-top-chrome=""/);
-    expect(html).toMatch(/data-testid="surface-switcher" data-shell-chrome="" data-top-chrome=""/);
+    expect(html).not.toContain("surface-switcher");
+    expect(html.match(/data-shell-chrome=""/g) ?? []).toHaveLength(1);
     // The home link is a 44 px row on a phone, not a 24 px line of text.
     expect(html).toMatch(/aria-label="Larpable home" class="[^"]*max-lg:min-h-11/);
   });
 
-  it("says when the keyboard is up, so the switcher can step aside", () => {
+  it("says when the keyboard is up, for the stylesheet", () => {
     const viewport = fakeViewport(740);
     mount(shell("landing"));
     const frame = () => document.querySelector("[data-testid=app-frame]");
@@ -224,7 +224,7 @@ describe("the shell's own chrome", () => {
   it("carries the phone rules in the stylesheet", () => {
     const css = readFileSync(join(__dirname, "../src/ui/globals.css"), "utf8");
     expect(css).toContain('[data-surface="workspace"] [data-shell-chrome]');
-    expect(css).toContain('[data-keyboard="true"] [data-testid="surface-switcher"]');
+    expect(css).not.toContain("surface-switcher");
     expect(css).toMatch(/\[data-stage\] > \[data-pane\] \{\s*flex: 1 1 0%;\s*min-height: 0;/);
     expect(css).toContain("var(--top-chrome");
   });
@@ -247,32 +247,31 @@ describe("the inspector's tab bar on a phone", () => {
   });
 });
 
-describe("the workspace drawer's app destinations", () => {
-  it("lists Home, Connectors and the command palette, each closing the drawer first", () => {
+describe("the sidebar sheet's app destinations", () => {
+  it("lists Home, Connectors, Projects and the command palette, each closing the sheet first", () => {
     const calls: string[] = [];
     mount(
-      <WorkspaceDrawer
-        open
-        onClose={() => calls.push("close")}
-        stage="agent"
-        toolsView="menu"
-        onStage={noop}
-        onOpenChanges={noop}
-        onOpenBuild={noop}
-        onOpenSettings={noop}
+      <AppSidebar
+        presentation="sheet"
+        collapsed={false}
+        onToggleCollapsed={noop}
+        surface="workspace"
+        onDismiss={() => calls.push("close")}
+        onNavigate={(target) => calls.push(target)}
         onNewProject={noop}
-        onOpenProjects={noop}
-        onOpenHome={() => calls.push("home")}
-        onOpenConnectors={() => calls.push("connectors")}
+        onOpenSettings={noop}
+        onWorkspaceTarget={noop}
         onOpenPalette={() => calls.push("palette")}
-        activeProjectName={null}
+        theme="dark"
+        onToggleTheme={noop}
         version="1.0.0"
       />,
     );
     for (const [id, verb] of [
-      ["drawer-open-home", "home"],
-      ["drawer-open-connectors", "connectors"],
-      ["drawer-open-palette", "palette"],
+      ["sidebar-nav-landing", "landing"],
+      ["sidebar-nav-connectors", "connectors"],
+      ["sidebar-nav-projects", "projects"],
+      ["sidebar-open-palette", "palette"],
     ] as const) {
       const row = document.querySelector<HTMLButtonElement>(`[data-testid=${id}]`);
       expect(row).not.toBeNull();

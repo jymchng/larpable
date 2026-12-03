@@ -11,7 +11,7 @@ import { distroAssetsQueryOptions } from "@/env/queries";
 import { applySupportSimulation, detectSupport } from "@/env/support";
 import { settingsProblem } from "@/llm/settings";
 import { AppShell } from "@/ui/app-shell";
-import { AppSidebar } from "@/ui/app-sidebar";
+import { AppSidebar, type WorkspaceNavState, type WorkspaceTarget } from "@/ui/app-sidebar";
 import { BottomPanel, BuildOutputView } from "@/ui/bottom-panel";
 import { ChangeExplorer, deriveChanges } from "@/ui/change-explorer";
 import { ChatPanel } from "@/ui/chat-panel";
@@ -505,7 +505,7 @@ export function App() {
   );
 
   // Projects newest-first, the one order every project surface shares (§5.3): the
-  // landing page's curated section, the Projects directory, the sidebar's recent rows.
+  // Projects directory and the workspace's project selector.
   const sortedProjects = useMemo(
     () => [...projects.state.projects].sort((a, b) => b.updatedAt - a.updatedAt),
     [projects.state.projects],
@@ -674,14 +674,8 @@ export function App() {
       onSubmitPrompt={createFromPrompt}
       composer={landingComposer}
       onCreateTemplate={createFromTemplate}
-      onOpenProject={openProjectFromList}
-      onRenameProject={renameProjectFromLists}
-      onRemoveProject={removeProjectFromLists}
       onViewAllProjects={() => setSurface("projects")}
-      projects={sortedProjects}
-      projectsBusy={projects.busy}
       projectsUnavailable={!machineReady}
-      projectsError={projects.error}
       readinessNotice={readinessNotice}
       onOpenDiagnostics={navigateToDiagnostics}
       onOpenProviderSettings={() => navigateToSettings("ai")}
@@ -691,7 +685,7 @@ export function App() {
 
   // ---------------------------------------------------------------------------
   // The Projects directory: the one canonical project manager (§5.2). The landing
-  // page's cards and the sidebar's recent rows read the same store; this page owns CRUD.
+  // hero shortcut and the sidebar's Projects row hand off here; this page owns CRUD.
   // ---------------------------------------------------------------------------
   const projectsPage = (
     <ProjectsPage
@@ -719,37 +713,45 @@ export function App() {
   const workspaceChangesCount = deriveChanges(chat.state.entries).length;
   const workspaceBuildLabel =
     build.status.kind === "none" ? null : build.status.kind === "running" ? "building" : build.status.kind;
-  // The command palette's open state. Declared before the workspace, whose drawer opens it
-  // (a phone has no shortcut keys); the sidebar opens it too.
+  // The command palette's open state; the sidebar's App segment opens it too.
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // The one sidebar's sheet (below `lg`): the shell header's toggle and the workspace's
+  // floating toggle both open it, so its state lives here, above both.
+  const [sidebarSheetOpen, setSidebarSheetOpen] = useState(false);
+  // The sidebar's Workspace segment drives the workspace's places through a request, and
+  // reads the workspace's current stage back for its `aria-current`.
+  const [workspaceNavigationRequest, setWorkspaceNavigationRequest] = useState<{ target: WorkspaceTarget; seq: number } | null>(null);
+  const [workspaceNav, setWorkspaceNav] = useState<WorkspaceNavState>({ stage: initialStage, toolsView: "menu" });
+  const openWorkspaceTarget = (target: WorkspaceTarget) => {
+    setSurface("workspace");
+    // On the desktop every pane is on screen; Build output lives in the bottom panel, so the
+    // jump opens it (Files and Changes open the inspector through `onInspectorTab`).
+    if (target === "build" && !preferences.bottomPanelOpen) updatePreferences({ bottomPanelOpen: true });
+    setWorkspaceNavigationRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }));
+  };
   const workspace = (
     <Dashboard
       version={__APP_VERSION__}
       environment={environment.snapshot}
       initialStage={initialStage}
       terminalRequest={terminalRequest}
-      onOpenSettings={() => navigateToSettings("ai")}
       splitOverride={preset?.chatBasis}
       // The workspace as a place: project context, appearance, and the utilities the
       // mobile header cannot carry. Every value is the same one the other surfaces read.
       projects={sortedProjects}
       activeProjectId={projects.state.active?.id ?? null}
-      activeProjectName={activeProjectName}
       projectsBusy={projects.busy}
       projectsUnavailable={!machineReady}
       onOpenProject={openProjectFromList}
-      onNewProject={() => setSurface("landing")}
-      onOpenProjects={() => setSurface("projects")}
       onOpenHome={() => setSurface("landing")}
-      onOpenConnectors={() => openConnectors()}
-      onOpenPalette={() => setPaletteOpen(true)}
-      // The header's sidebar toggle: the AppSidebar from `lg` up, the drawer below it.
+      // The header's sidebar toggle: the desktop column from `lg` up, the sheet below it —
+      // the same `AppSidebar` either way.
       onToggleSidebar={() => updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed })}
       sidebarCollapsed={preferences.sidebarCollapsed}
-      theme={preferences.theme}
-      onToggleTheme={() =>
-        updatePreferences({ theme: preferences.theme === "dark" ? "light" : "dark" })
-      }
+      onOpenSidebar={() => setSidebarSheetOpen(true)}
+      sidebarOpen={sidebarSheetOpen}
+      navigationRequest={workspaceNavigationRequest}
+      onNavigationChange={setWorkspaceNav}
       onInspectorTab={(tab) => updatePreferences({ inspectorOpen: true, inspectorTab: tab })}
       changesCount={workspaceChangesCount}
       buildLabel={workspaceBuildLabel}
@@ -1046,35 +1048,25 @@ export function App() {
   );
 
   // ---------------------------------------------------------------------------
-  // The shell: sidebar left, one surface right, switcher strip on a phone.
+  // The shell: the one sidebar (desktop column, or the sheet below `lg`), one surface right.
   // ---------------------------------------------------------------------------
-  // One sidebar, two presentations: the desktop rail, and the phone's sheet (the shell
-  // header's sidebar toggle), whose rows close the sheet before they act.
-  const renderSidebar = (presentation: "rail" | "sheet", close: () => void = () => undefined) => (
+  const renderSidebar = (presentation: "rail" | "sheet", close: () => void) => (
     <AppSidebar
       presentation={presentation}
+      onDismiss={close}
       collapsed={preferences.sidebarCollapsed}
       onToggleCollapsed={() => updatePreferences({ sidebarCollapsed: !preferences.sidebarCollapsed })}
       surface={surface}
       onNavigate={(target) => {
-        close();
         if (target === "templates") navigateToTemplates();
         else setSurface(target);
       }}
-      onOpenPalette={() => {
-        close();
-        setPaletteOpen(true);
-      }}
-      onNewProject={() => {
-        close();
-        setSurface("landing");
-      }}
-      onOpenProject={(id) => {
-        close();
-        openProjectFromList(id);
-      }}
-      projects={sortedProjects}
-      activeProjectId={projects.state.active?.id ?? null}
+      onOpenSettings={() => setSurface("settings")}
+      onOpenPalette={() => setPaletteOpen(true)}
+      onNewProject={() => setSurface("landing")}
+      onWorkspaceTarget={openWorkspaceTarget}
+      workspaceNav={workspaceNav}
+      activeProjectName={activeProjectName}
       projectsUnavailable={!machineReady}
       theme={preferences.theme}
       onToggleTheme={() =>
@@ -1084,7 +1076,6 @@ export function App() {
       helpUrl="https://github.com/jymchng/larpable#readme"
     />
   );
-  const sidebar = renderSidebar("rail");
 
   return (
     <WorkspaceServiceContext.Provider value={workspaceService}>
@@ -1093,13 +1084,14 @@ export function App() {
       <AppShell
         surface={surface}
         onNavigate={setSurface}
-        sidebar={sidebar}
+        sidebar={renderSidebar}
+        sidebarSheetOpen={sidebarSheetOpen}
+        onSidebarSheetOpenChange={setSidebarSheetOpen}
         landing={landing}
         projects={projectsPage}
         workspace={workspace}
         settings={settingsPage}
         connectors={connectorsPage}
-        phoneSidebar={(close) => renderSidebar("sheet", close)}
       />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
       {/* Outside the shell, not inside it: the toast stack is `fixed`, and a `fixed` child of a

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
- * The workspace header's sidebar toggle and the controls that moved off the header.
+ * The workspace header's sidebar toggles, and the one sidebar they open.
  *
- * The header used to end in a command-palette button and a settings cog, and the shell
- * header carried Login and Settings. All of them now live in the sidebar: the workspace
- * drawer below `lg` (which the folder-turned-sidebar-toggle opens), `AppSidebar` from `lg`
- * up (which the same header slot collapses). jsdom has no media queries, so the breakpoint
- * split is pinned through its classes; the presses are real.
+ * The header used to end in a command-palette button and a settings cog, and the workspace had
+ * its own drawer. All of that now lives in the one `AppSidebar`: below `lg` the workspace's
+ * floating toggle opens the shell's sidebar sheet (the same sheet the shell header's toggle
+ * opens on every other surface); from `lg` up the other toggle collapses the desktop column.
+ * jsdom has no media queries, so the breakpoint split is pinned through its classes; the
+ * presses are real.
  */
 
 import { act, useState } from "react";
@@ -16,9 +17,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { INITIAL_ENVIRONMENT } from "../src/env/status";
 import { AppShell } from "../src/ui/app-shell";
+import { AppSidebar, type WorkspaceNavState, type WorkspaceTarget } from "../src/ui/app-sidebar";
 import { Dashboard } from "../src/ui/dashboard";
 import type { SurfaceKind } from "../src/ui/surface";
-import { WorkspaceDrawer } from "../src/ui/workspace-drawer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,14 +47,68 @@ const noop = () => undefined;
 const byTestId = <T extends Element = HTMLButtonElement>(id: string): T | null =>
   document.querySelector<T>(`[data-testid="${id}"]`);
 
+/**
+ * App's wiring in miniature: the shell, the one sidebar (rail and sheet), and the workspace,
+ * with the sheet's open state and the workspace's navigation lifted above both.
+ */
+function Wired({ initial = "workspace" }: { initial?: SurfaceKind }) {
+  const [surface, setSurface] = useState<SurfaceKind>(initial);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [request, setRequest] = useState<{ target: WorkspaceTarget; seq: number } | null>(null);
+  const [nav, setNav] = useState<WorkspaceNavState>({ stage: "agent", toolsView: "menu" });
+  return (
+    <AppShell
+      surface={surface}
+      onNavigate={setSurface}
+      sidebarSheetOpen={sheetOpen}
+      onSidebarSheetOpenChange={setSheetOpen}
+      sidebar={(presentation, close) => (
+        <AppSidebar
+          presentation={presentation}
+          onDismiss={close}
+          collapsed={collapsed}
+          onToggleCollapsed={() => setCollapsed((value) => !value)}
+          surface={surface}
+          onNavigate={(target) => setSurface(target === "templates" ? "landing" : target)}
+          onNewProject={() => setSurface("landing")}
+          onOpenSettings={() => setSurface("settings")}
+          onWorkspaceTarget={(target) => {
+            setSurface("workspace");
+            setRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }));
+          }}
+          workspaceNav={nav}
+          theme="dark"
+          onToggleTheme={noop}
+          version="1.0.0"
+        />
+      )}
+      landing={<div>landing-body</div>}
+      projects={<div>projects-body</div>}
+      settings={<div>settings-body</div>}
+      workspace={
+        <Dashboard
+          version="1.0.0"
+          environment={INITIAL_ENVIRONMENT}
+          sidebarCollapsed={collapsed}
+          onToggleSidebar={() => setCollapsed((value) => !value)}
+          onOpenSidebar={() => setSheetOpen(true)}
+          sidebarOpen={sheetOpen}
+          navigationRequest={request}
+          onNavigationChange={setNav}
+        />
+      }
+    />
+  );
+}
+
 describe("the workspace header", () => {
   it("ends with the inspector toggle only: no palette, no settings cog", () => {
     const html = renderToStaticMarkup(
       <Dashboard
         version="1.0.0"
         environment={INITIAL_ENVIRONMENT}
-        onOpenPalette={noop}
-        onOpenSettings={noop}
+        onOpenSidebar={noop}
         inspectorButton={<button type="button" data-testid="inspector-toggle" />}
       />,
     );
@@ -62,24 +117,8 @@ describe("the workspace header", () => {
     expect(html).toContain('data-testid="inspector-toggle"');
   });
 
-  it("turns the folder into a sidebar toggle that opens the drawer", () => {
-    mount(<Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} />);
-    const toggle = byTestId("workspace-menu-toggle")!;
-    expect(toggle.getAttribute("aria-label")).toBe("Toggle sidebar");
-    expect(toggle.title).toMatch(/^Show the sidebar/);
-    expect(toggle.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-left");
-    expect(toggle.querySelector(".lucide-folder")).toBeNull();
-    // Without an AppSidebar to collapse it is the drawer's trigger at every size.
-    expect(toggle.parentElement?.className).not.toContain("lg:hidden");
-    expect(byTestId("workspace-sidebar-toggle")).toBeNull();
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-
-    act(() => toggle.click());
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(byTestId<HTMLElement>("sheet")?.getAttribute("data-side")).toBe("start");
-  });
-
-  it("opens the drawer below lg and collapses the AppSidebar from lg up", () => {
+  it("splits the toggle by breakpoint: the sheet below lg, the column's collapse from lg up", () => {
+    let opened = 0;
     function Harness() {
       const [collapsed, setCollapsed] = useState(false);
       return (
@@ -88,14 +127,20 @@ describe("the workspace header", () => {
           environment={INITIAL_ENVIRONMENT}
           sidebarCollapsed={collapsed}
           onToggleSidebar={() => setCollapsed((value) => !value)}
+          onOpenSidebar={() => {
+            opened += 1;
+          }}
         />
       );
     }
     mount(<Harness />);
-    const drawerToggle = byTestId("workspace-menu-toggle")!;
+    const sheetToggle = byTestId("workspace-menu-toggle")!;
     const desktopToggle = byTestId("workspace-sidebar-toggle")!;
+    expect(sheetToggle.getAttribute("aria-label")).toBe("Toggle sidebar");
+    expect(sheetToggle.title).toMatch(/^Show the sidebar/);
+    expect(sheetToggle.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-left");
     // The breakpoint split, by CSS: one control per layout, never both on screen.
-    expect(drawerToggle.parentElement?.className).toContain("lg:hidden");
+    expect(sheetToggle.parentElement?.className).toContain("lg:hidden");
     expect(desktopToggle.parentElement?.className).toContain("hidden");
     expect(desktopToggle.parentElement?.className).toContain("lg:flex");
 
@@ -106,95 +151,74 @@ describe("the workspace header", () => {
     act(() => desktopToggle.click());
     expect(desktopToggle.getAttribute("aria-expanded")).toBe("false");
     expect(desktopToggle.title).toBe("Show the sidebar (Ctrl+B)");
-    // Collapsing the AppSidebar is not opening the drawer.
+    // Collapsing the column is not opening the sheet.
+    expect(opened).toBe(0);
+
+    act(() => sheetToggle.click());
+    expect(opened).toBe(1);
+  });
+
+  it("renders neither toggle without a sidebar to open", () => {
+    const html = renderToStaticMarkup(<Dashboard version="1.0.0" environment={INITIAL_ENVIRONMENT} />);
+    expect(html).not.toContain('data-testid="workspace-menu-toggle"');
+    expect(html).not.toContain('data-testid="workspace-sidebar-toggle"');
+  });
+});
+
+describe("one sidebar, every surface", () => {
+  it("opens the same sidebar sheet from the workspace's toggle as from the shell header's", () => {
+    mount(<Wired />);
+    const workspaceToggle = byTestId("workspace-menu-toggle")!;
+    expect(workspaceToggle.getAttribute("aria-expanded")).toBe("false");
+    act(() => workspaceToggle.focus());
+    act(() => workspaceToggle.click());
+    expect(workspaceToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(byTestId("shell-sidebar-toggle")!.getAttribute("aria-expanded")).toBe("true");
+    const sheets = document.querySelectorAll('[data-testid="sheet"]');
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]?.querySelector('[data-testid="app-sidebar-sheet"]')).not.toBeNull();
+    // One component, one set of segments: the sheet is the desktop column's twin.
+    const segments = (root: Element) =>
+      Array.from(root.querySelectorAll<HTMLElement>("[data-testid^=sidebar-segment-]"), (node) => node.dataset["testid"]);
+    expect(segments(sheets[0]!)).toEqual(segments(byTestId<HTMLElement>("app-sidebar")!));
+
+    // The Workspace segment drives the workspace: it lands on the stage and closes the sheet,
+    // and focus returns to the toggle that opened it.
+    act(() => sheets[0]!.querySelector<HTMLButtonElement>('[data-testid="sidebar-workspace-preview"]')!.click());
     expect(byTestId("sheet")).toBeNull();
+    expect(byTestId<HTMLElement>("main-panes")?.dataset["stage"]).toBe("preview");
+    expect(document.activeElement).toBe(workspaceToggle);
 
-    act(() => drawerToggle.click());
-    expect(byTestId<HTMLElement>("sheet")?.getAttribute("data-side")).toBe("start");
-  });
-});
-
-describe("the drawer's app controls", () => {
-  function drawer(calls: string[]): React.ReactNode {
-    return (
-      <WorkspaceDrawer
-        open
-        onClose={() => calls.push("close")}
-        stage="agent"
-        toolsView="menu"
-        onStage={noop}
-        onOpenChanges={noop}
-        onOpenBuild={noop}
-        onOpenSettings={() => calls.push("settings")}
-        onNewProject={noop}
-        onOpenProjects={noop}
-        onOpenPalette={() => calls.push("palette")}
-        activeProjectName={null}
-        version="1.0.0"
-      />
-    );
-  }
-
-  it("lists the palette with its chord, Settings, and an inert Login with the reason", () => {
-    const calls: string[] = [];
-    mount(drawer(calls));
-    const palette = byTestId("drawer-open-palette")!;
-    expect(palette.textContent).toContain("Command palette");
-    expect(palette.querySelector("kbd")?.textContent).toBe("Ctrl+K");
-    act(() => palette.click());
-    expect(calls).toEqual(["close", "palette"]);
-
-    act(() => byTestId("drawer-open-settings")!.click());
-    expect(calls.slice(-2)).toEqual(["close", "settings"]);
-
-    const login = byTestId("drawer-login")!;
-    expect(login.textContent).toContain("Login");
-    expect(login.disabled).toBe(true);
-    expect(login.title).toMatch(/not available/);
-    act(() => login.click());
-    expect(calls).toHaveLength(4);
+    // Reopened, the sheet marks where the user is.
+    act(() => workspaceToggle.click());
+    expect(
+      document.querySelector('[data-testid="app-sidebar-sheet"] [data-testid="sidebar-workspace-preview"]')?.getAttribute("aria-current"),
+    ).toBe("location");
   });
 
-  it("renders the same rows whatever the breakpoint: none of them is hidden by a class", () => {
-    mount(drawer([]));
-    for (const id of ["drawer-open-palette", "drawer-open-settings", "drawer-login"]) {
-      let node: Element | null = byTestId(id);
-      expect(node).not.toBeNull();
-      while (node !== null && node !== document.body) {
-        expect(node.getAttribute("class") ?? "").not.toMatch(/(^|\s)(lg:hidden|hidden|max-lg:hidden)(\s|$)/);
-        node = node.parentElement;
-      }
-    }
+  it("is the same sidebar on the landing page: the header's toggle opens it, and it reaches the workspace", () => {
+    mount(<Wired initial="landing" />);
+    const shellToggle = byTestId("shell-sidebar-toggle")!;
+    act(() => shellToggle.click());
+    const sheet = byTestId<HTMLElement>("app-sidebar-sheet")!;
+    expect(sheet).not.toBeNull();
+    expect(sheet.querySelector('[data-testid="sidebar-nav-landing"]')?.getAttribute("aria-current")).toBe("page");
+    act(() => sheet.querySelector<HTMLButtonElement>('[data-testid="sidebar-workspace-files"]')!.click());
+    expect(byTestId<HTMLElement>("app-frame")?.dataset["surface"]).toBe("workspace");
+    expect(byTestId<HTMLElement>("main-panes")?.dataset["stage"]).toBe("files");
+    expect(byTestId("sheet")).toBeNull();
   });
-});
 
-describe("Settings opened from the workspace drawer", () => {
-  it("opens the shell's Settings sheet and returns focus to the sidebar toggle on close", () => {
-    function Shell() {
-      const [surface, setSurface] = useState<SurfaceKind>("workspace");
-      return (
-        <AppShell
-          surface={surface}
-          onNavigate={setSurface}
-          sidebar={null}
-          landing={null}
-          projects={null}
-          settings={<div>settings-body</div>}
-          workspace={
-            <Dashboard
-              version="1.0.0"
-              environment={INITIAL_ENVIRONMENT}
-              onOpenSettings={() => setSurface("settings")}
-            />
-          }
-        />
-      );
-    }
-    mount(<Shell />);
+  it("opens Settings from the sheet and returns focus to the workspace's toggle on close", () => {
+    mount(<Wired />);
     const toggle = byTestId("workspace-menu-toggle")!;
     act(() => toggle.focus());
     act(() => toggle.click());
-    act(() => byTestId("drawer-open-settings")!.click());
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="app-sidebar-sheet"] [data-testid="sidebar-nav-settings"]')!
+        .click(),
+    );
 
     const sheets = document.querySelectorAll('[data-testid="sheet"]');
     expect(sheets).toHaveLength(1);

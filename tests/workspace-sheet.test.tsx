@@ -11,13 +11,14 @@
  * overflow claims belong to `scripts/mobile-acceptance.ts` in a real Chromium.
  */
 
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Sheet } from "../src/ui/components/sheet";
-import { WorkspaceDrawer } from "../src/ui/workspace-drawer";
-import type { PaneStage } from "../src/ui/stage";
+import { INITIAL_ENVIRONMENT } from "../src/env/status";
+import type { WorkspaceTarget } from "../src/ui/app-sidebar";
+import { Dashboard } from "../src/ui/dashboard";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -151,85 +152,58 @@ describe("the bottom sheet", () => {
   });
 });
 
-describe("the workspace drawer", () => {
-  const noop = () => undefined;
-
-  function drawer(overrides: Partial<Parameters<typeof WorkspaceDrawer>[0]> = {}): React.ReactNode {
+describe("the sidebar's Workspace segment driving the workspace", () => {
+  function Harness({ reports }: { reports: string[] }) {
+    const [request, setRequest] = useState<{ target: WorkspaceTarget; seq: number } | null>(null);
     return (
-      <WorkspaceDrawer
-        open
-        onClose={noop}
-        stage="agent"
-        toolsView="menu"
-        onStage={noop}
-        onOpenChanges={noop}
-        onOpenBuild={noop}
-        onOpenStatus={noop}
-        onOpenSettings={noop}
-        onNewProject={noop}
-        onOpenProjects={noop}
-        activeProjectName="my-site"
-        version="9.9.9"
-        {...overrides}
-      />
+      <>
+        {(["preview", "changes", "build", "terminal", "files"] as const).map((target) => (
+          <button
+            key={target}
+            type="button"
+            data-testid={`ask-${target}`}
+            onClick={() => setRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }))}
+          />
+        ))}
+        <Dashboard
+          version="1.0.0"
+          environment={INITIAL_ENVIRONMENT}
+          navigationRequest={request}
+          onNavigationChange={(nav) => reports.push(`${nav.stage}/${nav.toolsView}`)}
+        />
+      </>
     );
   }
 
-  it("names the workspace destinations, the project context and the app destinations", () => {
-    mount(drawer());
+  const panes = () => document.querySelector<HTMLElement>("[data-testid=main-panes]")!;
+  const ask = (target: string) =>
+    act(() => document.querySelector<HTMLButtonElement>(`[data-testid=ask-${target}]`)!.click());
 
-    for (const row of [
-      "drawer-stage-agent",
-      "drawer-stage-preview",
-      "drawer-stage-files",
-      "drawer-stage-terminal",
-      "drawer-open-changes",
-      "drawer-open-build",
-      "drawer-new-project",
-      "drawer-open-projects",
-      "drawer-open-settings",
-      "drawer-login",
-    ]) {
-      expect(document.querySelector(`[data-testid=${JSON.stringify(row)}]`)).not.toBeNull();
-    }
-    expect(document.querySelector("[data-testid=drawer-project]")?.textContent).toContain("my-site");
-    expect(document.querySelector('[data-testid="drawer-toggle-theme"]')).toBeNull();
+  it("moves the stage per request and reports where it landed", () => {
+    const reports: string[] = [];
+    mount(<Harness reports={reports} />);
+    expect(reports).toEqual(["agent/menu"]);
+    ask("preview");
+    expect(panes().dataset["stage"]).toBe("preview");
+    // Changes and Build output are the Tools stage's two tools, not stages of their own.
+    ask("changes");
+    expect(panes().dataset["stage"]).toBe("tools");
+    expect(panes().dataset["toolsView"]).toBe("inspector");
+    ask("build");
+    expect(panes().dataset["toolsView"]).toBe("build");
+    ask("terminal");
+    expect(panes().dataset["stage"]).toBe("terminal");
+    expect(reports).toEqual(["agent/menu", "preview/menu", "tools/inspector", "tools/build", "terminal/build"]);
   });
 
-  it("marks the stage the workspace is on", () => {
-    mount(drawer({ stage: "files" as PaneStage }));
-    const files = document.querySelector('[data-testid=drawer-stage-files]');
-    expect(files?.getAttribute("data-selected")).toBe("true");
-    const agent = document.querySelector('[data-testid=drawer-stage-agent]');
-    expect(agent?.getAttribute("data-selected")).toBe("false");
-  });
-
-  it("navigates and closes in one press", () => {
-    const stages: PaneStage[] = [];
-    let closed = false;
-    mount(
-      drawer({
-        onStage: (stage) => stages.push(stage),
-        onClose: () => {
-          closed = true;
-        },
-      }),
-    );
-
-    act(() => {
-      document.querySelector<HTMLButtonElement>('[data-testid=drawer-stage-preview]')?.click();
-    });
-    expect(stages).toEqual(["preview"]);
-    expect(closed).toBe(true);
-  });
-
-  it("routes Changes through the tools view, not a stage of its own", () => {
-    let changesOpened = false;
-    mount(drawer({ onOpenChanges: () => { changesOpened = true; } }));
-
-    act(() => {
-      document.querySelector<HTMLButtonElement>('[data-testid=drawer-open-changes]')?.click();
-    });
-    expect(changesOpened).toBe(true);
+  it("acts on the same place asked twice (a new request, not a new target)", () => {
+    mount(<Harness reports={[]} />);
+    ask("files");
+    expect(panes().dataset["stage"]).toBe("files");
+    // The user moves on from the bottom bar; asking for Files again still lands there.
+    act(() => document.querySelector<HTMLButtonElement>("[data-testid=nav-tab-preview]")!.click());
+    expect(panes().dataset["stage"]).toBe("preview");
+    ask("files");
+    expect(panes().dataset["stage"]).toBe("files");
   });
 });

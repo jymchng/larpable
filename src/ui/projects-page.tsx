@@ -4,24 +4,23 @@
  * Before this page the app answered "where do I manage my projects?" three ways: the
  * landing page's cards (with rename and delete), the sidebar's recent rows (open only),
  * and a retired project-switcher component that no surface mounted. The IA remediation
- * makes this page the primary destination — every project, with search, two viewing
- * densities and the manager's own actions — while the sidebar's recent rows stay a
- * navigation shortcut and the landing page keeps a curated recent section. All three read
- * the same store, in the same order, through the same card and row components, so a rename
- * or a delete is visible in every one of them the moment it happens.
+ * makes this page the one destination — every project, with search, two viewing
+ * densities and the manager's own actions. The sidebar's Projects row and the landing's
+ * hero shortcut hand off here; neither keeps a second, recent-projects copy of the list.
  *
  * What this page deliberately does *not* do: re-implement project CRUD. Opening, renaming
  * and deleting call the same callbacks the landing page receives from `App`; this module
  * adds presentation (search, grid/list, metadata) and nothing else.
  */
 
-import { LayoutGrid, List, Search, X } from "lucide-react";
+import { LayoutGrid, List, Plus, Search, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { ProjectMetadata } from "@/projects/store";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
 import { Input } from "@/ui/components/input";
+import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
 import { ProjectCard } from "@/ui/project-card";
 import { relativeTime } from "@/ui/project-time";
 import { frameworkLabelForTemplate } from "@/ui/templates";
@@ -88,9 +87,22 @@ export function ProjectsPage({
             </p>
           </div>
           {onNewProject !== undefined ? (
-            <Button variant="secondary" data-testid="projects-new" onClick={onNewProject}>
-              New project
-            </Button>
+            // A compact `+`: the page's one creation action, named for a screen reader and
+            // described by a tooltip for the eye — the same control the sidebar's Projects
+            // row carries.
+            <span className={TOOLTIP_ANCHOR}>
+              <IconButton
+                testId="projects-new"
+                label="New project"
+                hint={null}
+                tone="run"
+                onClick={onNewProject}
+                className="border"
+              >
+                <Plus aria-hidden="true" />
+              </IconButton>
+              <Tooltip id="projects-new-tip" align="end">New project</Tooltip>
+            </span>
           ) : null}
         </div>
 

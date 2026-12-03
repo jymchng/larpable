@@ -383,17 +383,11 @@
   }
 
   /*
-   * One header bar in the workspace. The workspace has its own header (drawer, project,
-   * palette, settings), so the shell's header and surface switcher step aside there — three
-   * stacked bars were ~160 px of a 390 px landscape screen. Their destinations are the
-   * drawer's "App" rows.
+   * One header bar in the workspace. The workspace has its own floating header (sidebar
+   * toggle, wordmark), so the shell's header steps aside there — stacked bars were ~160 px
+   * of a 390 px landscape screen. The workspace's toggle opens the same sidebar sheet.
    */
   [data-surface="workspace"] [data-shell-chrome] {
-    display: none;
-  }
-
-  /* While the keyboard is up the switcher yields its row to the field being typed in. */
-  [data-keyboard="true"] [data-testid="surface-switcher"] {
     display: none;
   }
 }

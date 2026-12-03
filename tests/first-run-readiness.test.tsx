@@ -107,10 +107,6 @@ describe("the landing's readiness notice", () => {
       onDraftChange: () => undefined,
       onSubmitPrompt: () => undefined,
       onCreateTemplate: () => undefined,
-      onOpenProject: () => undefined,
-      onRenameProject: () => undefined,
-      onRemoveProject: () => undefined,
-      projects: [],
       projectsUnavailable: true,
     };
   }
