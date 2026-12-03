@@ -53,6 +53,7 @@ import {
 import type { ProcessRegistry } from "@/agent/tools/processes";
 import type { ShellOptions, TerminalSession } from "@/env/execution";
 import { scanTerminalCwd } from "@/ports/terminal-cwd";
+import { createOutputIdleWatcher, type OutputIdleWatcher } from "@/ui/terminal-activity";
 import { countMatches, describeMatches, isSearchable } from "@/ui/terminal-search";
 import { trackTerminalProcess } from "@/ui/terminal-process";
 import { IconButton } from "@/ui/components/icon-button";
@@ -130,6 +131,14 @@ export interface TerminalPanelProps {
    * way to know what the caller can open.
    */
   onOpenPath?: (path: string) => void;
+  /**
+   * Called when a command's output in any tab goes quiet, i.e. a command has probably finished
+   * (PRD 08 §8, "refresh Explorer state after relevant filesystem changes").
+   *
+   * A hint, not a fact: the pty is a byte stream and cannot say what ran. The caller decides
+   * whether reconciling the workspace is worth doing, and should debounce it.
+   */
+  onCommandFinished?: () => void;
   /**
    * The process registry, so a shell opened here appears in the process manager (PRD 08 §6).
    *
@@ -243,6 +252,7 @@ export function TerminalPanel({
   onOpenLocalUrl,
   onOpenCwd,
   onOpenPath,
+  onCommandFinished,
   processes,
 }: TerminalPanelProps) {
   const [tabs, setTabs] = useState<ShellTab[]>([]);
@@ -290,6 +300,10 @@ export function TerminalPanel({
   openLocalUrlRef.current = onOpenLocalUrl;
   const openPathRef = useRef(onOpenPath);
   openPathRef.current = onOpenPath;
+  // Read at fire time inside `ShellTab`'s reader loop, so a caller that changes identity does not
+  // tear down and re-open every pty.
+  const commandFinishedRef = useRef(onCommandFinished);
+  commandFinishedRef.current = onCommandFinished;
 
   const applyModifiers = useCallback((next: ModifierState) => {
     modifiersRef.current = next;
@@ -1014,6 +1028,7 @@ export function TerminalPanel({
             modifiersRef={modifiersRef}
             openLocalUrlRef={openLocalUrlRef}
             openPathRef={openPathRef}
+            commandFinishedRef={commandFinishedRef}
             fontSize={fontSize}
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
@@ -1056,6 +1071,8 @@ interface ShellTabProps {
   openLocalUrlRef: { current: ((target: LocalUrlTarget) => void) | undefined };
   /** The panel's `onOpenPath`, latest value; undefined means printed paths stay plain text. */
   openPathRef: { current: ((path: string) => void) | undefined };
+  /** The panel's `onCommandFinished`, latest value; undefined means nothing to tell. */
+  commandFinishedRef: { current: (() => void) | undefined };
   /**
    * The text size at mount. Only read here: changes arrive through `setFontSize` on the handle,
    * so this changing identity must *not* re-run the effect — that would close and re-open the pty
@@ -1096,6 +1113,7 @@ function ShellTab({
   modifiersRef,
   openLocalUrlRef,
   openPathRef,
+  commandFinishedRef,
   fontSize,
   onConsumeModifiers,
   onStatus,
@@ -1148,6 +1166,8 @@ function ShellTab({
     let links: { dispose: () => void } | null = null;
     /** Ends this session's row in the process manager; null until the pty exists. */
     let finishTracked: ((exitCode?: number | null) => void) | null = null;
+    /** Watches for the output going quiet; null until the pty exists. */
+    let idleWatcher: OutputIdleWatcher | null = null;
 
     // The transcript is buffered and flushed on a timer, so a command that prints
     // thousands of lines costs a handful of renders instead of thousands. The buffer
@@ -1310,6 +1330,13 @@ function ShellTab({
 
         const reader = session.output.getReader();
         const decoder = new TextDecoder();
+        // PRD 08 §8: a command's output going quiet is the only signal this layer has that it
+        // finished, so the Explorer can be relisted. The watcher is per-tab, because two shells can
+        // be running two commands and each one finishing is its own event.
+        idleWatcher = createOutputIdleWatcher({
+          onIdle: () => commandFinishedRef.current?.(),
+        });
+        const idle = idleWatcher;
         /** An escape split across two reads, carried into the next one. */
         let cwdCarry = "";
         for (;;) {
@@ -1325,12 +1352,14 @@ function ShellTab({
           cwdCarry = scan.carry ?? "";
           const reported = scan.matches[scan.matches.length - 1];
           if (reported !== undefined) onCwd(tab.id, reported.path);
+          idle.note(text);
           terminal.write(text);
           transcriptBuffer.push(text);
         }
 
         const tail = decoder.decode();
         if (tail.length > 0) {
+          idle.note(tail);
           terminal.write(tail);
           transcriptBuffer.push(tail);
         }
@@ -1363,6 +1392,9 @@ function ShellTab({
 
     return () => {
       disposed = true;
+      // Covers exit, error and unmount alike: a pending quiet-period timer must not fire on behalf
+      // of a shell that is gone, which is why this is here rather than on the happy path.
+      idleWatcher?.stop();
       transcriptBuffer.dispose();
       observer?.disconnect();
       onData?.dispose();

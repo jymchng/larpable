@@ -233,6 +233,16 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — the Explorer follows the terminal (PRD 08 §8)
+
+- A file created by a command in the terminal appears in the Explorer without a manual refresh.
+  The trigger is a command's output going quiet (`src/ui/terminal-activity.ts`): nothing at this
+  layer knows what ran, since the pty is a byte stream and `ls` and `rm -rf src` are identical from
+  there, so "quiet after real output" is the only honest signal. A build printing thousands of
+  chunks reconciles once, when it stops, and the echo of typing at the prompt does not reconcile at
+  all. `App.tsx` reconciles immediately instead of waiting for the five-second timer, and the
+  watcher is stopped with the pty so a timer cannot fire on behalf of a shell that is gone.
+
 ### Added — the agent can use the preview, and the user keeps control (PRD 07 §9.1 / §9.3)
 
 - **Mutating browser tools**: `browser_click`, `browser_type` and `browser_navigate`, alongside the

@@ -103,6 +103,30 @@ function fakeSession(): {
 }
 
 /**
+ * A session whose output the test drives.
+ *
+ * Needed for the §8 command-finished hint: the behaviour is "a burst of output goes quiet", which
+ * cannot be observed at all from a stream that never emits.
+ */
+function controllableSession(): {
+  session: ReturnType<typeof fakeSession>;
+  emit: (text: string) => void;
+} {
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const output = new ReadableStream<Uint8Array>({
+    start(next) {
+      controller = next;
+    },
+  });
+  return {
+    session: { ...fakeSession(), output },
+    emit: (text: string) => {
+      controller?.enqueue(new TextEncoder().encode(text));
+    },
+  };
+}
+
+/**
  * Mount the real panel against a fake pty, and let its async open path finish.
  *
  * The panel loads xterm and its fit addon through dynamic `import()`s, and the *first* mount in a
@@ -115,6 +139,7 @@ async function mountPanel(
   storedSize?: number,
   session?: () => unknown,
   onOpenCwd?: (cwd: string) => void,
+  onCommandFinished?: () => void,
 ): Promise<{ openShell: ReturnType<typeof vi.fn> }> {
   created.length = 0;
   const openShell = vi.fn(async () => (session?.() ?? fakeSession()) as never);
@@ -130,7 +155,13 @@ async function mountPanel(
     window.localStorage.clear();
     if (storedSize !== undefined) setTerminalFontSize(storedSize);
     root!.render(
-      <TerminalPanel ready cwd="/workspace" openShell={openShell} onOpenCwd={onOpenCwd} />,
+      <TerminalPanel
+        ready
+        cwd="/workspace"
+        openShell={openShell}
+        onOpenCwd={onOpenCwd}
+        {...(onCommandFinished === undefined ? {} : { onCommandFinished })}
+      />,
     );
   });
   // The shell's effect awaits two dynamic imports, then the pty. A fixed sleep is a guess: on a
@@ -476,5 +507,57 @@ describe("restart a terminal (PRD 08 §5.2)", () => {
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect(container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent).toBe("build");
+  });
+});
+
+describe("a command finishing (PRD 08 §8)", () => {
+  it("tells the caller when a command's output goes quiet, so the Explorer can be relisted", async () => {
+    const { session, emit } = controllableSession();
+    const onCommandFinished = vi.fn();
+    await mountPanel(undefined, () => session, undefined, onCommandFinished);
+
+    await act(async () => {
+      emit("src/App.tsx\nsrc/main.ts\n");
+    });
+    expect(onCommandFinished).not.toHaveBeenCalled();
+
+    // The quiet period is real time here: the watcher lives inside the pty reader loop, so the
+    // only honest way to observe it is to wait past its threshold.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    expect(onCommandFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not relist for the echo of typing at the prompt", async () => {
+    const { session, emit } = controllableSession();
+    const onCommandFinished = vi.fn();
+    await mountPanel(undefined, () => session, undefined, onCommandFinished);
+
+    for (const key of ["l", "s", "\r"]) {
+      await act(async () => {
+        emit(key);
+      });
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    expect(onCommandFinished).not.toHaveBeenCalled();
+  });
+
+  it("does not fire after the pane unmounts", async () => {
+    // A pending quiet timer must not reconcile on behalf of a shell that is gone.
+    const { session, emit } = controllableSession();
+    const onCommandFinished = vi.fn();
+    await mountPanel(undefined, () => session, undefined, onCommandFinished);
+
+    await act(async () => {
+      emit("a whole command's output\n");
+    });
+    act(() => root?.unmount());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    expect(onCommandFinished).not.toHaveBeenCalled();
   });
 });

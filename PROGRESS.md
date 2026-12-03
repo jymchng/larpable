@@ -1,5 +1,38 @@
 # Progress
 
+## Done: 08 §8 — the Explorer follows the terminal (2026-12-03)
+
+**Done as far as this layer can honestly go.** §8 asks to "detect files created or modified by commands" and "refresh
+Explorer state after relevant filesystem changes". The first half is not literally possible here, and pretending
+otherwise would have been the defect: the pty is a byte stream, and `ls`, `npm run build` and `rm -rf src` are
+indistinguishable from it. So the trigger is **output going quiet** (`src/ui/terminal-activity.ts`), which is the only
+signal available, and the module says so in its header rather than leaving the next reader to guess.
+
+Two decisions shaped the module:
+
+- **Once per quiet period, not once per chunk.** A build emits thousands of chunks; relisting on each would hammer the
+  workspace service through the whole build and help nobody.
+- **A keystroke's echo is not activity.** Typing `l` then `s` produces output, and relisting per character would churn
+  the tree while the user types. Printable characters are counted and escape-only redraws are ignored; the threshold is
+  below a command's output and above an echo.
+
+`App.tsx` calls `reconcileNow` (which coalesces with an in-flight run) instead of waiting for the existing five-second
+timer. The watcher is stopped in the effect's cleanup, so a pending timer cannot fire on behalf of a pty that has ended,
+errored or unmounted.
+
+**Verified.** 12 module tests, 3 integration tests against the real panel and a test-driven pty stream, 283 tests across
+the terminal/explorer suites. Every guard mutation-checked: fire-per-chunk, ignore the keystroke threshold, never invoke
+the callback, and skip the cleanup `stop()` — all four caught by a specific test.
+
+**Live, and this is the part that mattered.** My first live check "passed" and was not evidence: I gave the command
+4 s and the tree updated — but the existing reconciliation timer fires every 5 s, so that result was explainable
+without my change at all. Worse, surface switching may itself relist. I replaced it with an A/B: with the periodic
+timer disabled *and* `onCommandFinished` stubbed out, the file **never appeared** in 12 s; with only
+`onCommandFinished` live, it appeared in ~3.6 s. That is the measurement that shows the wiring carries the behaviour.
+A test that passes for a reason other than the change is worth less than no test, because it stops you looking.
+
+Still absent in 08 P5: "copy file paths into the terminal", and process reconnection after a runtime disconnect.
+
 ## Done: 07 P3 custom viewport sizes, and 08 §8 terminal path links (2026-12-03)
 
 **07 P3 — done.** Custom width/height in the device toolbar, delegated to a subagent and reviewed before merge

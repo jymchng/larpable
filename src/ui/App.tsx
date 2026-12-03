@@ -200,7 +200,9 @@ export function App() {
   // attachments and the agent's change attribution. Unkernel owns the files; this is the API.
   const workspaceService = useMemo(() => createWorkspaceService(environment.environment), [environment.environment]);
   // External changes (terminal, builds, dev servers) surface as `observed` events (§6.12).
-  useReconciliation(workspaceService);
+  // The timer catches them within five seconds; `reconcileNow` is what makes a terminal command show
+  // up in the Explorer as soon as it finishes rather than up to five seconds later (PRD 08 §8).
+  const reconciliation = useReconciliation(workspaceService);
   // How the Composer, the Explorer and the chat ask each other for things (§7.4).
   const workspaceIntents = useMemo(() => createWorkspaceIntents(), []);
   // The page the agent may inspect (PRD 07 §9.1). A ref because the pane replaces the frame on
@@ -920,6 +922,13 @@ export function App() {
           onOpenPath={(path) => {
             setSurface("workspace");
             workspaceIntents.dispatch({ type: "openFile", path });
+          }}
+          // PRD 08 §8: a command's output going quiet means it has probably finished, so the
+          // Explorer is relisted now instead of waiting for the five-second timer. `reconcileNow`
+          // coalesces with a reconciliation already in flight, and never rejects, so a burst of
+          // shells finishing at once costs one run.
+          onCommandFinished={() => {
+            void reconciliation.reconcileNow();
           }}
         />
       }
