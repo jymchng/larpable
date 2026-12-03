@@ -344,6 +344,28 @@ describe("SettingsPage: collapsible sections", () => {
   });
 });
 
+describe("SettingsPage: no horizontal scroll", () => {
+  it("keeps the disclosure headings inside the page on a phone", () => {
+    // The heading row is deliberately full-bleed inside a section (`-mx-1` plus
+    // `w-[calc(100%+0.5rem)]`), which needs the section body's padding to bleed into. Below
+    // `lg` that body is `max-lg:p-0`, so on a phone the row sat 4 px past the page on each
+    // side and made the Settings sheet a horizontal scroller (374 against 370, moved by a
+    // sideways gesture). The bleed is cancelled where there is no padding.
+    mount(<SettingsPage {...pageProps()} />);
+    const html = container!.innerHTML;
+    const rows = [...container!.querySelectorAll("button.-mx-1")];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      // Both halves of the contract: the desktop bleed stays, the phone bleed goes.
+      expect(row.className).toContain("-mx-1");
+      expect(row.className).toContain("w-[calc(100%+0.5rem)]");
+      expect(row.className).toContain("max-lg:mx-0");
+      expect(row.className).toContain("max-lg:w-full");
+    }
+    expect(html.length).toBeGreaterThan(0);
+  });
+});
+
 describe("SettingsPage: the Editor section", () => {
   /** The editor prop Settings needs to render live controls rather than the fallback note. */
   function editorProp(overrides: Partial<Parameters<typeof SettingsPage>[0]["editor"]> = {}) {

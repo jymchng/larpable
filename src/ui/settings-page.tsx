@@ -715,10 +715,20 @@ function useSectionDisclosure(section: SettingsSection | null): SectionDisclosur
   };
 }
 
-/** A disclosure heading's button: the whole row is the target, 44 px of hit area on a phone. */
+/**
+ * A disclosure heading's button: the whole row is the target, 44 px of hit area on a phone.
+ *
+ * The negative margin plus the extra width make the row full-bleed inside a section, which
+ * relies on the section's body having padding to bleed *into*. Below `lg` that body is
+ * `max-lg:p-0` (a phone should not pay three nested borders for width), so there was nothing to
+ * absorb it: the row sat 4 px past the page on both sides and made the Settings sheet a
+ * horizontal scroller — `scrollWidth 374` against `clientWidth 370`, which a sideways gesture
+ * moved. Cancelling the bleed where there is no padding removes it at the source rather than
+ * hiding it.
+ */
 const DISCLOSURE_BUTTON = cn(
   TOUCH_TARGET_BLOCK,
-  "-mx-1 flex w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
+  "-mx-1 flex w-[calc(100%+0.5rem)] max-lg:mx-0 max-lg:w-full items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none",
 );
 
 function DisclosureChevron({ expanded }: { expanded: boolean }): ReactNode {

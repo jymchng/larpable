@@ -633,3 +633,29 @@ collapsed).
 **Tests:** `tests/app-sidebar.test.tsx` gains "aligns the help tooltip inward in the sheet and
 outward on the rail", mutation-checked (forcing `align="start"` fails it). 18 pass there, 57
 across the four sheet/sidebar suites.
+
+### The audit's answer, and the one case it missed
+
+The audit subagent swept every `overflow-x: auto|scroll` box on all five surfaces at three
+widths plus the desktop rail, and found **no other horizontal scroller of the Menu's class** — the
+Menu sheet now measures 303/303 with 24 wheel points moving nothing. It also confirmed the cause
+independently (hiding `sidebar-help-tip` alone took the body from 451 to 303; the other two bubbles
+changed nothing) and flagged that the rail would become the same bug if
+`app-sidebar.tsx:238`'s `overflow-x: hidden` were ever dropped — which is exactly why the
+rail-vs-sheet alignment is now pinned by a test rather than left implicit.
+
+It dismissed one finding as "not a scroller", and there it was wrong: **Settings at 390 px did
+scroll**, 4 px, on a real wheel gesture (it had measured the state *after* my uncommitted fix, so
+its 370/370 was correct but not the pre-fix truth). Cause traced by hiding children until the
+scroll width collapsed: the disclosure heading is deliberately full-bleed
+(`-mx-1` + `w-[calc(100%+0.5rem)]`) to bleed into its section body's padding — but below `lg`
+that body is `max-lg:p-0`, so on a phone there was no padding to bleed into and the row sat 4 px
+past the page on each side (`scrollWidth 374` against `clientWidth 370`).
+
+`max-lg:mx-0 max-lg:w-full` cancels the bleed exactly where there is no padding, removing the
+overflow at source. Verified 370/370 with clipping untouched at 390, 768 and 1440, wheel moving
+nothing. Test mutation-checked.
+
+**Final sweep:** 20 cases (4 surfaces x 5 widths from 360 to 1440, menu sheet opened where it
+exists) each driven with horizontal wheel gestures at four points — **0 scrolling**, window and
+document included. 111 tests pass across the six related suites.
