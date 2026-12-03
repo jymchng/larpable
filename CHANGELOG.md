@@ -4,6 +4,25 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — console/network capture now reaches published builds and dev servers
+
+### Fixed
+- **Capture was injected on one of three serving paths.** `SHIM_TAGS` went in at `port-route.ts`
+  only, so `browser_console` and `browser_network` reported nothing against a **published build**
+  (`src/preview/routing.ts` `previewBody`) or a **proxied dev server**
+  (`src/preview/app-preview.ts` `serveAppRequest`) — and a dev server is exactly where a user hits a
+  console error. Both paths now inject the shim.
+- **Injected before rebasing, not after.** The tag's `src` is absolute
+  (`/__preview__/capture-shim.js`); `rebaseDocument` is what moves an absolute path under the
+  preview prefix. Injected after rebasing, the tag asks the host origin for a file the build does not
+  contain and 404s in the frame — found by a test, not in review.
+- **`Content-Length` now describes the served bytes.** `previewBody` returns a longer document than
+  the file it came from, and two proxy tests caught the header still reporting the source length,
+  which would truncate the document in the frame.
+
+A silent failure that returns an empty list is the kind that hides itself, so all three are pinned by
+tests (`tests/preview-body-shim.test.ts`, `tests/preview-app-shim.test.ts`) and mutation-checked.
+
 ## [Unreleased] — gateway diagnostics (PRD 07 §17)
 
 ### Added

@@ -1,5 +1,38 @@
 # Progress
 
+## Fixed: capture never reached two of the three serving paths (2026-12-03)
+
+A research report from an earlier session flagged, almost in passing, that `html-inject.ts` runs only
+on the port-route path. I checked it against what I actually shipped in `ccbea63` and it was still
+true: `SHIM_TAGS` went in at `port-route.ts` alone.
+
+That left two holes, and both are worse than a missing feature because **they fail silently**:
+
+- **published builds** (`src/preview/routing.ts` `previewBody`) — rebased, never injected.
+- **proxied dev servers** (`src/preview/app-preview.ts` `serveAppRequest`) — the Vite/Next/Express
+  path, which is *exactly* where a user hits a console error and asks the agent to read it.
+
+`browser_console` answered with an empty list rather than an error, so nothing anywhere looked wrong.
+
+**Two bugs found while fixing it, both by tests rather than review:**
+
+1. I first injected *after* rebasing. The tag's `src` is absolute, so it stayed at
+   `/__preview__/capture-shim.js` — the host origin, not the build — and the frame would 404 the shim
+   while the page still worked. The test asserting the tag's URL is inside the build caught it.
+2. `Content-Length` was still computed from the source file, so the now-longer document would be
+   truncated in the frame. Two pre-existing proxy tests failed, which is what they were for; both now
+   assert the header equals the bytes actually served instead of a hardcoded source length.
+
+**Verified.** 14 new tests across the two paths; three mutations each caught (injecting after
+rebasing, dropping the injection, injecting into scripts). One mutation initially **survived** —
+injecting into JS modules — because my assertion only checked for the tag; tightened to assert the
+module body is otherwise untouched apart from rebasing, and it now fails. 934 across the preview and
+gateway suites.
+
+**Limitation, stated:** the `port-route` path and these two are now all covered, but capture is still
+per-document-load. A single-page app that navigates client-side keeps its first shim, which is fine,
+and a full reload re-injects.
+
 ## Done: gateway diagnostics, §17 (2026-12-03)
 
 §17 asks for nine facts and then states the point of them: *"Make it possible to diagnose why a

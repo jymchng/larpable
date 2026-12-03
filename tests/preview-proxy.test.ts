@@ -195,7 +195,14 @@ describe("servePreviewRequest", () => {
     );
     expect(answer?.status).toBe(200);
     expect(answer?.body.byteLength).toBe(0);
-    expect(answer?.headers["content-length"]).toBe(String(encoder.encode("<!doctype html><div id=root></div>").length));
+    // The length must describe what is actually served, not what the build file contained: a
+    // published document carries the capture shim (PRD 07 §18.5), so the served bytes are longer
+    // than the source. A `Content-Length` copied from the source truncates the document in the frame.
+    const get = await servePreviewRequest(
+      { url: `${PREVIEW_PREFIX}/b-7/index.html`, method: "GET" },
+      { build: spaBuild(), transport: tableTransport(spaTable()) },
+    );
+    expect(answer?.headers["content-length"]).toBe(String(get?.body.byteLength));
   });
 
   it("is read-only", async () => {
@@ -314,7 +321,9 @@ describe("collectPreviewSnapshot", () => {
     expect(snapshot.files.every((file) => file.headers["x-larpable-build"] === "b-1")).toBe(true);
     const html = snapshot.files.find((file) => file.path === "/index.html");
     expect(html?.headers["content-type"]).toBe("text/html; charset=utf-8");
-    expect(html?.headers["content-length"]).toBe(String("<html></html>".length));
+    // As above: the served bytes include the injected capture shim, so the header must match the
+    // body rather than the source file.
+    expect(html?.headers["content-length"]).toBe(String(html?.body.byteLength));
   });
 
   it("asks for the manifest once, then one request per file", async () => {

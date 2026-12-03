@@ -29,6 +29,7 @@
  * *server* app is a proxy, not a deployment (documented in `docs/preview.md`).
  */
 
+import { CAPTURE_SHIM_TAG, injectIntoDocument } from "../gateway/html-inject";
 import {
   PREVIEW_DOCUMENT_HEADERS,
   cacheControlFor,
@@ -163,8 +164,16 @@ export async function serveAppRequest(
       // Not text after all: serve the bytes as they came rather than half-rewriting them.
       return { status: answer.status, headers, body };
     }
+    // PRD 07 §18.5: a proxied app's document gets the capture shim for the same reason a build's
+    // does, or `browser_console`/`browser_network` report nothing against a dev server — the case
+    // this path exists for. Injected BEFORE rebasing: the tag's `src` is absolute, and
+    // `rebaseDocument` is what moves it under the preview prefix. Injected after, the frame would
+    // ask the host origin for a file the previewed app does not serve.
+    const withShim = isDocument
+      ? new TextDecoder().decode(injectIntoDocument(new TextEncoder().encode(decoded), CAPTURE_SHIM_TAG))
+      : decoded;
     const rewritten = isDocument
-      ? rebaseDocument(decoded, base)
+      ? rebaseDocument(withShim, base)
       : isStylesheet
         ? rebaseStylesheet(decoded, base)
         : rebaseModule(decoded, base);

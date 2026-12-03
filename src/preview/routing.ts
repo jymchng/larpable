@@ -22,6 +22,8 @@
  * a wrong type is refused by the browser's module loader.
  */
 
+import { CAPTURE_SHIM_TAG, injectIntoDocument } from "../gateway/html-inject";
+
 /** Where preview URLs live. A prefix, so the app's own routes are never shadowed. */
 export const PREVIEW_PREFIX = "/__preview__";
 
@@ -525,6 +527,13 @@ export function previewBody(path: string, body: Uint8Array, buildId: string): Ui
     return body;
   }
 
-  const rewritten = isDocument ? rebaseDocument(text, base) : rebaseStylesheet(text, base);
-  return new TextEncoder().encode(rewritten);
+  if (!isDocument) return new TextEncoder().encode(rebaseStylesheet(text, base));
+  // PRD 07 §18.5: a published build's document needs the capture shim exactly as a port preview's
+  // does, or `browser_console`/`browser_network` silently report nothing the moment the user stops
+  // looking at a dev server and looks at a build. Injected BEFORE rebasing — the tag's `src` is
+  // absolute (`/__preview__/capture-shim.js`), and `rebaseDocument` is what turns an absolute path
+  // into one inside the build. Injected after, the tag would ask the app's root for a file the
+  // build does not contain, and the shim would 404 in the frame with nothing to show for it.
+  const injected = new TextDecoder().decode(injectIntoDocument(new TextEncoder().encode(text), CAPTURE_SHIM_TAG));
+  return new TextEncoder().encode(rebaseDocument(injected, base));
 }
