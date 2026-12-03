@@ -199,16 +199,23 @@ type ChunkState = "size" | "data" | "data-crlf" | "trailer" | "done";
  * Incremental `Transfer-Encoding: chunked` decoder.
  *
  * `push(bytes)` returns the body bytes decoded from them (possibly none). `done` turns true after
- * the last chunk and its trailer section; bytes after that are ignored (`Connection: close`).
+ * the last chunk and its trailer section; bytes after that are not body: they are counted in
+ * `trailing` (a keep-alive client must not reuse a connection that has any).
  */
 export class ChunkedDecoder {
   #state: ChunkState = "size";
   #line = "";
   #remaining = 0;
   #sawCr = false;
+  #trailing = 0;
 
   get done(): boolean {
     return this.#state === "done";
+  }
+
+  /** Bytes pushed after the end of the chunked body. */
+  get trailing(): number {
+    return this.#trailing;
   }
 
   push(bytes: Uint8Array): Uint8Array[] {
@@ -260,6 +267,7 @@ export class ChunkedDecoder {
           break;
       }
     }
+    if (this.#state === "done") this.#trailing += bytes.length - i;
     return out;
   }
 
