@@ -94,6 +94,27 @@ Verified: 141/141 across chat and settings tests; surface.test.ts's 4 failures a
 `bun run acceptance:workspace` 49 passed, 0 failed, 2 n/a (phone-only step) at desktop, tablet, phone;
 step 7 opens a file link from inside a collapsed tool group.
 
+## UI and agent changes (2026-12-03, batch 2)
+
+- Settings: every section and tool category collapsed by default; expanded choices persisted
+  (`larpable.settings-expanded.v1`); deep-linked sections still open.
+- Composer placeholder smaller than the typed text (input stays 16px on phones).
+- "Working on your website" activity list removed (screen-reader announcer kept).
+- Header: folder button → sidebar toggle (drawer below `lg`, AppSidebar collapse at `lg`+);
+  command palette, Settings and Login (disabled — no accounts yet) moved out of both headers into
+  the workspace drawer and the AppSidebar; phones get a Menu sheet on non-workspace surfaces.
+- Agent keeps working in the background: freeze-aware timeouts (`src/lib/awake-timer.ts`), a
+  provider stream lost while hidden resumes on return without re-running finished tools, a shared
+  Web Lock held during a turn, "✓ Done" title marker. iOS still suspends background pages
+  entirely — there the turn resumes on return.
+- PRD 07 gateway: service worker caps request bodies (413 before buffering) and cancels port
+  requests at any stage; HTTP/1.1 keep-alive reuse per guest port (`src/gateway/pool.ts`; measured
+  on the guest: median 99 ms → 6 ms per request).
+- Preview origin isolation: designed (docs/preview-origin-plan.md), deferred by the user.
+Verified: full suite 3247 passed, 23 failed — all pre-existing (surface, debug-popover,
+first-run-readiness, landing, status-dot, dashboard-regions; workspace-sheet now fixed).
+Not yet run in a real browser: the header/sidebar change and background resume.
+
 ## In progress: PRD 07 — Browser & port forwarding
 
 **Phase 1 done (2026-12-03): typing `localhost:3000` renders a real Bun server running in the
