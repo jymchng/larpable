@@ -233,6 +233,16 @@ toast per event; a mobile Tools stage. No execution architecture changed.
 
 ## [Unreleased]
 
+### Added — search within the terminal's output (PRD 08 §5.1)
+
+- A search bar in the terminal pane: toggle it open, type, and matches highlight as you type
+  (`@xterm/addon-search`). Case-sensitivity toggle, previous/next stepping, and a live count
+  (`src/ui/terminal-search.ts` for the rules). An empty query **clears** the highlights rather than
+  searching — handed `""` the addon matches everywhere, which paints the entire scrollback and
+  makes the log unreadable. Closing the bar always clears the highlights, and the query is kept for
+  when you reopen it on the same word. The count is computed from the pane's transcript mirror, so
+  it reports how many matches *exist* rather than how many are in the viewport.
+
 ### Added — restart a terminal (PRD 08 §5.2)
 
 - **Restart** in the tab strip: ends that tab's shell and starts a fresh one *in the same tab*, keeping its

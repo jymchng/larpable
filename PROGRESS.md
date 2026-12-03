@@ -1,5 +1,25 @@
 # Progress
 
+## Done: PRD 08 §5.1 — search within the terminal's output (2026-12-03)
+
+This closes P2: with font size, tab rename, live cwd, open-cwd and tab restart already in, search was the last
+item on that list.
+
+- `@xterm/addon-search` 0.16.0 installed. `src/ui/terminal-search.ts`: pure rules (searchable, `countMatches`,
+  `findResults`, `describeMatches`) with the counting edge cases pinned — several matches on one line, no
+  self-overlap, no match across a line boundary.
+- `terminal-panel.tsx`: a search bar beside the directory — toggle, incremental input, case toggle, prev/next, live
+  count, Escape to close. Loaded eagerly with xterm because a lazily loaded addon would swallow the first search.
+- An empty query clears (the addon matches everywhere on `""`); the count reads the transcript mirror rather than
+  the addon's viewport; closing always clears the highlights.
+
+Verified: 21 pure tests + 12 UI tests; 132 across the six terminal suites; mutation-checked on three paths (search
+empty instead of clear, constant count, no clear-on-close). Live in Chromium against the real guest: real output
+searched, true count, honest "No matches", Escape closed the bar, no page errors.
+
+Next in the queue: the process manager still does not see terminal-started processes, and PRD 07 P5 (mutating
+browser tools) is blocked on §9.3 interaction arbitration.
+
 ## Done: PRD 08 §5.2 — restart a terminal (2026-12-03)
 
 - `ShellTab` gained an optional `generation`; `restartTab` bumps it and changes nothing else (same id, label and

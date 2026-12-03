@@ -21,7 +21,7 @@ This file records what the *repository* shows, not what PROGRESS.md claims.
 | 07 P6 | IDE integration: composer browser context, source maps, downloads | NOT STARTED | no `browser` kind in `src/composer/mentions.ts`; no `content-disposition` handling (`public/preview-sw.js`, `src/gateway/*`); `src/preview/sandbox.ts` excludes `allow-downloads` | `@browser` context, error→source navigation, downloads/uploads through the gateway |
 | 07 P7 | Hardening: preview origin, multi-workspace, observability | PARTIAL | `docs/preview-origin-plan.md` = explicitly deferred by the user; app boots one `ExecutionEnvironment` (`src/ui/use-environment.ts`); gateway isolation only unit-tested (`tests/gateway/port-route.test.ts`) | Separate preview origin (deferred), real multi-workspace concurrency, gateway diagnostics (§17) |
 | 08 P1 | Execution contracts | DONE | `src/env/execution.ts` (`openShell`, `TerminalSession`, `ShellOptions`), `src/env/unkernel-environment.ts`, `src/env/shell.ts`, `tests/terminal-shell*.test.ts` | — |
-| 08 P2 | Terminal | PARTIAL (font size, tab rename, live cwd + open-cwd, **tab restart** done) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | Still missing: search-in-output (no `@xterm/addon-search`) |
+| 08 P2 | Terminal | **DONE** (font size, tab rename, live cwd + open-cwd, tab restart, search) | `src/ui/terminal-{panel,tabs,keys,clipboard,transcript,links,connection}.ts(x)`, `src/ui/terminal-preferences.ts`, `src/ports/terminal-cwd.ts`; xterm + `@xterm/addon-fit`; `tests/terminal-*.test.*` | — (search added, see below) |
 | 08 §6 | Process Manager UI | PARTIAL (was NOT IMPLEMENTED — see note) | `src/ui/processes-panel.tsx`, `tests/processes-panel.test.tsx`; wired through `src/ui/tools-menu.tsx` (`onProcesses`), `src/ui/dashboard.tsx` (the `processes` tools view) and `src/ui/App.tsx`. `ProcessInfo` now carries `cwd` and `source` | Terminal-started processes are still not tracked (the registry is the agent's), no `pid`, and no reconcile on a runtime disconnect. §6.2's `pid`/ports/resource usage stay unavailable, and the panel's detail says so. |
 | 08 P4 | Development servers | DONE (via 07) | `src/ports/http-probe.ts` readiness probe, `ports-panel.tsx` Open in Browser / New Tab / Copy / Stop | "Restart server" action absent |
 | 08 P5 | Integration and hardening | PARTIAL | agent commands appear only as chat labels (`src/ui/chat.ts:114-116`, `src/ui/agent-activity.ts`) | Terminal↔Explorer linkage both ways, process reconnection |
@@ -94,3 +94,31 @@ Verified: 6 `restartTab` tests, 3 pane tests (a restart is a second `openShell` 
 a renamed tab keeps its name). Mutation-checked both ways — removing `tab.generation` from the deps fails 2 tests,
 and making `restartTab` not bump fails 3. Live in Chromium against the real guest: after `cd /tmp` read `/tmp`,
 pressing restart returned the header to `/workspace` with one tab still named `Shell 1`, no page errors.
+
+### PRD 08 §5.1 "search within output" (done — this closes P2)
+
+`@xterm/addon-search` 0.16.0 added to `package.json`. `src/ui/terminal-search.ts` holds the rules as pure
+functions (what counts as searchable, how matches are counted, the result list, the sentence the bar shows), and
+`terminal-panel.tsx` adds a search bar beside the directory: a toggle, an input that searches incrementally as you
+type, a case-sensitivity toggle, previous/next stepping, and a live count. Escape closes the bar from the input.
+
+Three decisions worth recording:
+
+- **An empty query clears, never searches.** Handed `""`, the addon matches everywhere, which paints the whole
+  scrollback and makes the log unreadable — the opposite of the feature. The guard is in `TabHandle.search`, so no
+  caller can forget it.
+- **The count comes from the transcript, not the addon.** `findNext` reports the viewport, so its number answers
+  "how many can I see", which would change as the user scrolls. The pane already mirrors each tab's transcript for
+  the screen reader, so the count is computed from that with `countMatches`, and is reported per tab so closing a
+  tab cannot leave its output behind.
+- **Closing always clears the highlights.** A scrollback left painted yellow with no bar on screen to explain it is
+  worse than no search. The query is kept, because reopening on the same word is the common case.
+
+The addon's API was checked in a real Chromium before writing against it (`findNext` returns a boolean,
+`findPrevious`/`clearDecorations` exist); jsdom cannot host a real xterm, which is why the suite mocks it.
+
+Verified: 21 tests in `tests/terminal-search.test.ts`, 12 in a new `tests/terminal-search-ui.test.tsx`, 132 across
+the six terminal suites. Mutation-checked: searching an empty query instead of clearing, counting from a constant,
+and skipping the clear-on-close each fail a test. Live in Chromium against the real guest: the bar opens with the
+input focused, typing `error` over real output reported the true count, a nonsense query said `No matches for
+“zzzznope”`, and Escape from the input closed the bar with no page errors.

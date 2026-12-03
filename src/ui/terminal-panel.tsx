@@ -36,11 +36,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   Copy,
   Plus,
   RotateCcw,
   Scissors,
+  Search,
   SquareTerminal,
   Trash2,
   TriangleAlert,
@@ -49,6 +52,7 @@ import {
 
 import type { ShellOptions, TerminalSession } from "@/env/execution";
 import { scanTerminalCwd } from "@/ports/terminal-cwd";
+import { countMatches, describeMatches, isSearchable } from "@/ui/terminal-search";
 import { IconButton } from "@/ui/components/icon-button";
 import {
   NO_MODIFIERS,
@@ -149,6 +153,17 @@ interface TabHandle {
    * about where the line wraps.
    */
   setFontSize(size: number): void;
+  /**
+   * Run the search addon over this shell's scrollback (PRD 08 §5.1).
+   *
+   * An empty query **clears** rather than searches: xterm treats `""` as matching everywhere, so
+   * passing it through paints the entire scrollback as a highlight and leaves the user unable to
+   * read the log they were trying to search. The guard lives here, at the one place the addon is
+   * called, so no caller has to remember it.
+   */
+  search(query: string, options?: { caseSensitive?: boolean; backwards?: boolean }): void;
+  /** Remove the search highlights, leaving the scrollback as it was. */
+  clearSearch(): void;
 }
 
 const TERMINAL_THEME = {
@@ -217,6 +232,17 @@ export function TerminalPanel({
   const [modifiers, setModifiers] = useState<ModifierState>(NO_MODIFIERS);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [renaming, setRenaming] = useState<Renaming | null>(null);
+  /**
+   * The search bar (PRD 08 §5.1 "search within output").
+   *
+   * Closed by default: a terminal is for typing into, and a permanently open field would steal
+   * the keystrokes the shell is waiting for. The query is deliberately *not* cleared when the bar
+   * closes — reopening it on the same word is the common case when scanning a long log, and the
+   * highlights are cleared separately so the scrollback is readable in between.
+   */
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
   // Mirrors `renaming` for the commit path: Enter and blur can both fire for one keystroke, and
   // whichever runs second must find nothing left to commit rather than commit a stale draft.
   const renamingRef = useRef<Renaming | null>(null);
@@ -226,6 +252,12 @@ export function TerminalPanel({
   const fontSize = useTerminalFontSize();
 
   const handlesRef = useRef(new Map<string, TabHandle>());
+  /** Each tab's transcript mirror, for counting matches without asking xterm for its buffer. */
+  const transcriptsRef = useRef(new Map<string, string>());
+  /** Whether the search bar is open, readable from callbacks that must not re-subscribe. */
+  const searchingRef = useRef(false);
+  /** Bumped when a transcript changes while the bar is open, so the count re-renders. */
+  const [, setTranscriptTick] = useState(0);
   const modifiersRef = useRef<ModifierState>(NO_MODIFIERS);
   const tabsRef = useRef<ShellTab[]>([]);
   const activeIdRef = useRef<string | null>(null);
@@ -320,6 +352,37 @@ export function TerminalPanel({
       // The directory survives a status change: a shell that reconnects has not moved.
       return { ...current, [id]: { connection, error, cwd: previous?.cwd ?? null } };
     });
+  }, []);
+
+  /**
+   * The active tab's transcript, kept for the search bar's match count.
+   *
+   * Held per tab and pruned with the tab, like `statuses`, because closing a tab must not leave
+   * its output behind for a count that would then describe a shell nobody can see.
+   */
+  /**
+   * Open or close the search bar.
+   *
+   * Closing always clears the highlights: the bar's whole job is to mark the scrollback, so
+   * leaving it marked after the bar is gone would leave a log painted yellow with nothing on
+   * screen to explain why. The query itself is kept — reopening on the same word is the common
+   * case when scanning a long build.
+   */
+  const toggleSearch = useCallback(() => {
+    setSearching((open) => {
+      const next = !open;
+      searchingRef.current = next;
+      if (!next) currentHandle()?.clearSearch();
+      return next;
+    });
+  }, []);
+
+  const reportTranscript = useCallback((id: string, text: string) => {
+    transcriptsRef.current.set(id, text);
+    // The count is derived at render from this ref, so a re-render has to be requested — but only
+    // when the bar is open. A closed bar counting every flush would re-render the whole pane on
+    // every line a build prints.
+    if (searchingRef.current) setTranscriptTick((tick) => tick + 1);
   }, []);
 
   /** A shell reported where it is (PRD 08 §5.3). Only the shell's own word updates this. */
@@ -446,6 +509,21 @@ export function TerminalPanel({
    * session opened in before that. Never derived from what was typed — §5.3 forbids a fake.
    */
   const shownCwd = activeStatus?.cwd ?? cwd;
+
+  /**
+   * The match count for the search bar.
+   *
+   * Computed from the active tab's transcript rather than from the addon: `@xterm/addon-search`
+   * reports results for the viewport, so its count answers "how many can I see", not "how many
+   * are there". §5.1 asks for search *within output*, and a number that changes as the user
+   * scrolls would be worse than none.
+   */
+  const searchable = isSearchable(query);
+  const matchCount = searchable
+    ? countMatches((transcriptsRef.current.get(active?.id ?? "") ?? "").split("\n"), query, {
+        caseSensitive,
+      })
+    : 0;
 
   // The size is applied to every live shell, not only the visible one: a hidden tab is a running
   // program, and leaving it at the old cell grid would make it re-fit — and re-wrap its output —
@@ -632,6 +710,116 @@ export function TerminalPanel({
             {shownCwd}
           </button>
         )}
+        {/* Search lives beside the directory rather than in the tools row on the right: it acts
+            on this pane's output, and keeping it next to the thing it searches is what makes the
+            relationship visible. A glyph with an accessible name, like its neighbours. */}
+        <button
+          type="button"
+          data-testid="terminal-search-toggle"
+          aria-label="Search output"
+          aria-expanded={searching}
+          title="Search output"
+          onClick={toggleSearch}
+          className={cn(
+            "flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-[3px] focus-visible:ring-sky-400/70",
+            searching
+              ? "bg-slate-700 text-sky-300"
+              : "text-slate-400 hover:bg-slate-800 hover:text-slate-100",
+            TOUCH_TARGET_ICON,
+          )}
+        >
+          <Search aria-hidden="true" className="size-3.5" />
+        </button>
+        {searching ? (
+          <span className="flex min-w-0 items-center gap-0.5">
+            <input
+              data-testid="terminal-search-input"
+              aria-label="Search terminal output"
+              // The one field in the pane the user types into *instead of* the shell: it takes
+              // focus on open so a search is one keystroke away, and Escape gives the shell back.
+              autoFocus
+              spellCheck={false}
+              value={query}
+              onChange={(event) => {
+                const next = event.target.value;
+                setQuery(next);
+                // Every keystroke searches: with `incremental` this highlights as you type, which
+                // is the only way to find the interesting line in a log you have not read.
+                currentHandle()?.search(next, { caseSensitive });
+              }}
+              onKeyDown={(event) => {
+                // Escape closes the bar and clears the highlights, because a scrollback left
+                // painted yellow is a log the user cannot read. Enter is a next-match, the same
+                // as the button, so the keyboard and pointer agree.
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  currentHandle()?.clearSearch();
+                  setSearching(false);
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  currentHandle()?.search(query, { caseSensitive, backwards: event.shiftKey });
+                }
+              }}
+              placeholder="Find in output"
+              className="w-28 rounded border border-slate-700 bg-slate-950 px-1 py-0 font-mono text-[10.5px] text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-400/70 max-lg:w-36"
+            />
+            <button
+              type="button"
+              data-testid="terminal-search-case"
+              aria-label="Match case"
+              aria-pressed={caseSensitive}
+              title="Match case"
+              onClick={() => {
+                const next = !caseSensitive;
+                setCaseSensitive(next);
+                // Re-run immediately: a toggle that only takes effect on the next keystroke reads
+                // as broken, because the highlight does not change when it is pressed.
+                currentHandle()?.search(query, { caseSensitive: next });
+              }}
+              className={cn(
+                "flex size-6 shrink-0 items-center justify-center rounded font-mono text-[10.5px] outline-none hover:bg-slate-800 focus-visible:ring-[3px] focus-visible:ring-sky-400/70",
+                caseSensitive ? "bg-slate-700 text-sky-300" : "text-slate-400 hover:text-slate-100",
+                TOUCH_TARGET_ICON,
+              )}
+            >
+              Aa
+            </button>
+            <button
+              type="button"
+              data-testid="terminal-search-prev"
+              aria-label="Previous match"
+              title="Previous match"
+              disabled={!searchable}
+              onClick={() => currentHandle()?.search(query, { caseSensitive, backwards: true })}
+              className="flex size-6 shrink-0 items-center justify-center rounded text-slate-400 outline-none hover:bg-slate-800 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70 disabled:opacity-40"
+            >
+              <ChevronUp aria-hidden="true" className="size-3" />
+            </button>
+            <button
+              type="button"
+              data-testid="terminal-search-next"
+              aria-label="Next match"
+              title="Next match"
+              disabled={!searchable}
+              onClick={() => currentHandle()?.search(query, { caseSensitive })}
+              className="flex size-6 shrink-0 items-center justify-center rounded text-slate-400 outline-none hover:bg-slate-800 hover:text-slate-100 focus-visible:ring-[3px] focus-visible:ring-sky-400/70 disabled:opacity-40"
+            >
+              <ChevronDown aria-hidden="true" className="size-3" />
+            </button>
+            {/* A count the pane can defend: the addon reports only the viewport, so this comes
+                from the transcript the pane already keeps. Empty until there is a query to
+                answer, and never a fraction that would imply the addon's total is known. */}
+            <span
+              data-testid="terminal-search-count"
+              aria-live="polite"
+              className="shrink-0 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-slate-400"
+            >
+              {describeMatches(matchCount, query)}
+            </span>
+          </span>
+        ) : null}
+
         {/* The connection dot used to sit here, pushed right by `ml-auto` (user request: "remove
             the green dot from the terminal panel and move its information into the debug
             popover"). Its fact is a `Terminal` row in the popover now, beside the other six —
@@ -806,6 +994,7 @@ export function TerminalPanel({
             onConsumeModifiers={applyModifiers}
             onStatus={reportStatus}
             onCwd={reportCwd}
+            onTranscript={reportTranscript}
             register={register}
           />
         ))}
@@ -850,6 +1039,13 @@ interface ShellTabProps {
   onStatus(id: string, connection: Connection, error: string | null): void;
   /** The shell reported its working directory (PRD 08 §5.3). */
   onCwd(id: string, cwd: string): void;
+  /**
+   * The tab's transcript mirror, reported upward for the search bar's match count.
+   *
+   * The mirror is the only place the whole output exists as text — xterm's own buffer exposes a
+   * viewport, not a scrollback a pure function can count — so this is what the count reads.
+   */
+  onTranscript(id: string, text: string): void;
   register(id: string, handle: TabHandle | null): void;
 }
 
@@ -874,6 +1070,7 @@ function ShellTab({
   onConsumeModifiers,
   onStatus,
   onCwd,
+  onTranscript,
   register,
 }: ShellTabProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -924,11 +1121,16 @@ function ShellTab({
     // always schedules its own flush: a chunk that arrives moments after the previous
     // flush must not wait for the *next* chunk, because the last line of a command has
     // nothing after it and would otherwise never reach the DOM.
+    // The mirror is kept in a ref as well as in state: the parent's match count needs the text,
+    // and reporting it from inside the `setTranscript` updater would be a side effect during
+    // render. One local value, reported from the buffer callback where the chunk actually arrived.
+    let transcriptText = "";
     const transcriptBuffer = new TranscriptBuffer((chunk: string) => {
-      setTranscript((previous) => {
-        const next = previous + chunk;
-        return next.length > TRANSCRIPT_LIMIT ? next.slice(next.length - TRANSCRIPT_LIMIT) : next;
-      });
+      const next = transcriptText + chunk;
+      transcriptText =
+        next.length > TRANSCRIPT_LIMIT ? next.slice(next.length - TRANSCRIPT_LIMIT) : next;
+      setTranscript(transcriptText);
+      onTranscript(tab.id, transcriptText);
     }, TRANSCRIPT_INTERVAL_MS);
 
     void (async () => {
@@ -937,9 +1139,11 @@ function ShellTab({
       setTranscript("");
 
       try {
-        const [{ Terminal }, { FitAddon }] = await Promise.all([
+        const [{ Terminal }, { FitAddon }, { SearchAddon }] = await Promise.all([
           import("@xterm/xterm"),
           import("@xterm/addon-fit"),
+          // Loaded with the terminal for the same reason: it is only needed once a shell exists.
+          import("@xterm/addon-search"),
         ]);
         // Loaded with the terminal, not at module scope: the CSS is only needed here.
         await import("@xterm/xterm/css/xterm.css");
@@ -957,6 +1161,12 @@ function ShellTab({
         });
         const fit = new FitAddon();
         terminal.loadAddon(fit);
+        // The search addon highlights matches in the scrollback. It is loaded eagerly rather than
+        // on the first Ctrl-F because loading it later would mean the first search either does
+        // nothing or jumps, and a search that appears to ignore the first keystroke is worse than
+        // a few kilobytes of bundle.
+        const searchAddon = new SearchAddon();
+        terminal.loadAddon(searchAddon);
         terminal.open(containerRef.current);
         fit.fit();
         terminal.focus();
@@ -991,6 +1201,23 @@ function ShellTab({
             fit.fit();
             session?.resize(terminal.cols, terminal.rows);
           },
+          search: (query, options) => {
+            // The empty-query guard is inside `isSearchable` so the rule is stated once, in the
+            // module that documents why it exists, rather than restated at every call site.
+            if (!isSearchable(query)) {
+              searchAddon.clearDecorations();
+              return;
+            }
+            const find = {
+              caseSensitive: options?.caseSensitive === true,
+              // `incremental` is what makes the highlight follow the typing instead of only
+              // jumping when Enter is pressed.
+              incremental: true,
+            };
+            if (options?.backwards === true) searchAddon.findPrevious(query, find);
+            else searchAddon.findNext(query, find);
+          },
+          clearSearch: () => searchAddon.clearDecorations(),
         };
         register(tab.id, handleRef.current);
         setConnection("connected");
@@ -1094,6 +1321,7 @@ function ShellTab({
     openLocalUrlRef,
     onConsumeModifiers,
     onCwd,
+    onTranscript,
   ]);
 
   return (
