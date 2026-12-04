@@ -1,5 +1,29 @@
 # Progress
 
+## PRD 09 §11: verified against its own harness, not its report (2026-12-03)
+
+The §11 subagent's final report claimed 28 mutations tried, 28 caught, and named three fixes made during
+that pass. All three were already in the commit I cherry-picked (`40a0897`), and `git diff` between my tree
+and the branch tip is empty, so nothing was merged stale.
+
+What I did **not** take on trust: it committed its mutation harness (`scripts/prd11-mutations.ts`), so the
+claim is reproducible. I ran it:
+
+```
+28/28 caught; survivors: 0
+```
+
+The tree was clean afterwards (no leftover mutation), which is the failure mode a self-mutating script
+risks.
+
+**The most interesting claim in the report is that `clean` is unreachable**, and it is true:
+`detectConflicts` unconditionally pushes `merge-conflicts` and `conflicting-commits` into `notPerformed`,
+because both need the commit graph / `git merge-tree` and cannot be decided from file lists. So
+`conflictFreeVerdict` can return only `conflicts` or `incomplete`. The module therefore **never certifies a
+conflict-free integration** — and a test asserts that rather than glossing it. That is the right design:
+a verdict of `clean` from a check that skipped the two hardest questions would be the plausible lie this
+repo keeps having to remove.
+
 ## PRD 09: the honest status is "decision logic, unwired" (2026-12-03)
 
 The §12/§13 subagent's final report closed with a sentence I had treated as a footnote and should have
