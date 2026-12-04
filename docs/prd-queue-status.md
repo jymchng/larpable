@@ -15,6 +15,14 @@
 > and two entries in the list named files that do not exist (`surface.test.tsx`,
 > `composer/uploads.test.ts`). Nothing was deleted to get here: every stale suite was retargeted at
 > what actually shipped, because the intent is what a later refactor would silently undo.
+>
+> **Audit closed 2026-12-03, verified at `cca03ef`.** The independent audit was measured at `effb7b7`
+> and raised exactly two contradictions, both of which were already resolved by commits immediately
+> after it: the `composer/uploads` flake (its `settle(20)` sleep replaced by a `waitFor` poll in
+> `cf4df61` — now **5/5 green**, re-run for this note rather than assumed), and the commit attribution,
+> which the audit confirmed matches what this file already records (`git log -S` on
+> `"Open diagnostics in Settings"` and `const pageSize` both return `175fac6`). The audit found no new
+> product bug.
 
 Verified 2026-12-03 by direct code search plus these runs:
 `vitest run tests/gateway tests/preview-service-worker.test.ts tests/browser-tabs.test.ts` → 532 passed;
