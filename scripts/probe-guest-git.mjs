@@ -8,8 +8,13 @@
  * is an admission that nobody looked. This looks.
  *
  * It matters because the answer changes the work: if git is present, §8 is ordinary implementation; if
- * it is absent, §8 needs a package installed into the image first, which is a different task with a
- * different owner.
+ * it is absent, §8 needs a package installed first, which is a different task with a different owner.
+ *
+ * **This probe answers only "is a git binary in the image".** It answers NO, and that is why it returns 1.
+ * It must NOT be read as "git cannot be used in the guest" — see the correction at the end of
+ * `docs/evidence/guest-git.md`: the real app's guest is online and `probe-git-install-progress.mjs`
+ * installs git at runtime in about five minutes. An absence of a binary is not an absence of a capability,
+ * and this file's exit code means only the narrow thing it measured.
  *
  * ## What it checks
  *

@@ -1,5 +1,40 @@
 # Progress
 
+## Corrected: the guest CAN install git, so PRD 09 §8 is not blocked (2026-12-03)
+
+I closed the previous session saying §8 was "blocked on a distro change" because the probe found
+`git: not found`. That was an inference from an adjacent measurement, and it was **wrong in the way this
+repo keeps being wrong**: `PROGRESS.md` had said for months that the guest has `apt` and passwordless sudo,
+and those facts sat next to the "no git" conclusion without anyone combining them.
+
+Getting to the truth took three more wrong answers before a right one, and all four failures share a shape:
+
+1. `probe-guest-apt.mjs` ran apt, got `Temporary failure resolving 'deb.debian.org'`, and concluded "not
+   installable". It passed `network: "direct"` — the Node-only backend — while the app uses `"wisp"`. It
+   measured a configuration **no user runs**. Deleted.
+2. A `"wisp"` version from Node still failed: the real connectivity is a **Wisp proxy**
+   (`wss://wisp.mercurywork.shop/`) that the browser connects to and a bare kernel does not. Deleted.
+3. The first live probe reported `ONLINE` *and* `OFFLINE` at once — `timeout … && … || …` runs the `||` arm
+   when `timeout` is killed. A **vacuous pass**, the same defect as the blank-page header probe.
+4. Then the marker matched the terminal's **echo of the typed command**, which contains the marker
+   literally. Built from a variable, it finally measured one thing.
+
+Result: **the guest is online in the real app** (`probe-live-guest-network.mjs`, `_OK=true _NO=false`), and
+`probe-git-install-progress.mjs` **installs git in ~5 minutes**, polling the log so slow is distinguishable
+from stalled:
+
+```
+t=0.6m 372B → t=5.2m 5403B (growing) → t=7.6m (unchanged, because it FINISHED) → git IS installed
+```
+
+My own "stalled" heuristic fired on a log that had stopped growing *because the work was done* — a stalled
+log and a completed install are indistinguishable unless you also check for the binary, which the probe
+does.
+
+**So §8 is a bootstrap step, not an image rebuild.** What remains is a product choice: install git lazily
+on first worktree use (~5 min, once) or bake it into the image so it is instant. That is the user's call,
+not mine, and it is now the only thing standing between the repo and §8.
+
 ## PRD 09 §11: integration that refuses to merge on completion alone (2026-12-03)
 
 Delegated (branch `feat/prd11-integration`, commit `40a0897`), reviewed and mutation-checked by me, merged
