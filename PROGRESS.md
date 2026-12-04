@@ -1,5 +1,32 @@
 # Progress
 
+## PRD 07 P6: the error→source click-through exists now (2026-12-04)
+
+I had reported this blocked. That was wrong, and the error was worth naming: I said "there is no console
+panel to click from", which is a description of missing work, not a blocker. The panel is built.
+
+`src/ui/console-panel.tsx` + `console-panel-model.ts` is a **Console** inspector tab. A row the build's
+source map located opens that file at the mapped line via the existing `openFile` intent; a row it did not
+locate shows its generated location and is `disabled`, with the reason in its title. `assets/app.js:1:88123`
+is readable and inert. Opening `src/index.tsx` as a best guess is the plausible lie this repo keeps having
+to remove, so the refusal is a tested branch, not a comment.
+
+**The live app found a real bug no unit test could have.** The panel read `captureBridge.console()` during
+render; the bridge is fed by `window` message events, which React never observes, so the panel froze at its
+first render. Measured in Chromium against the real guest: five minutes of "The page has logged nothing
+since it was opened" while the page logged. The buffer was correct throughout — the absence of a
+notification made a working buffer indistinguishable from an empty one. `CaptureBridge` now has
+`subscribe`, 7 tests, 5 mutations, all caught.
+
+Two mutations survive in the panel and are recorded rather than hidden: keying rows by content (a no-op for
+React on an ordered list) and dropping the level word. The second exposed a genuinely weak assertion —
+`toContain("warn")` passed off `data-level="warn"` — now fixed by stripping tags before matching.
+
+**Not claimed:** the end-to-end run against a live guest. The build in this environment sat in "installing
+dependencies" for minutes, so the probe (`scripts/probe-console-live.mjs`) is running in the background.
+Until it reports `ROWS > 0`, the wiring is unit-verified only. When it reports `BLOCKED` it exits 2 —
+"could not look" is a distinct result from "it is broken", which is exit 1.
+
 ## PRD 09 §11: verified against its own harness, not its report (2026-12-03)
 
 The §11 subagent's final report claimed 28 mutations tried, 28 caught, and named three fixes made during
