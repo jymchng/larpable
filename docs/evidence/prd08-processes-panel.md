@@ -140,3 +140,46 @@ The first two runs of the probe reported `rowCount: 0` and would have supported 
 An empty list is the one result that looks identical for a broken panel, an unopened shell and a
 guest that never started. It is worth a `BOOT_shells` line before any conclusion about rows.
 
+
+## The appearance review, and what it got right (2026-12-04, later)
+
+An independent design-language review of `processes-panel.tsx` raised twelve defects. They were
+claims about specific colour pairs, class merges and aria relationships, so each was measured
+before being acted on. `scripts/probe-process-contrast.mjs` reuses the contrast engine's own
+oklch→sRGB path and composites every foreground over the row's real ground (`bg-card/40` over
+`--background`), printing the pairs rather than asserting them:
+
+| pair (over the row ground)        | light | dark |
+| --------------------------------- | ----- | ---- |
+| `--success` as text               | 3.75  | 8.32 |
+| `--success-text` (used now)       | 5.98  | 8.32 |
+| `--warning` as text               | 3.16  | 10.17 |
+| `--warning-text` (used now)       | 5.86  | 10.17 |
+| `--muted-foreground` at 1.0       | 5.59  | 6.72 |
+| `--muted-foreground` at 0.75 (`d-readout`) | 3.30 | 4.23 |
+| separator at 0.375 effective      | 1.71  | 1.91 |
+| `--foreground` (the command)      | 16.51 | 16.98 |
+
+Two of the review's findings were **not** limited to where it said. The indicator-hue-as-text
+defect also covered the dropped-output warning and the error paragraph, which the review did not
+list; a guard that asserts "no `text-(success|warning|destructive)` in the file" is what found them,
+and it is the guard that stays. Conversely one of its claims was overstated and is not recorded as a
+defect: the armed button's hover, the armed row's `aria-controls` and the divergent switches were
+all real, but the review's own claim that `d-readout` is *only* used as decoration is what made it
+wrong here rather than the role itself.
+
+The one finding that did not survive checking: the review said the panel's `pre` could not scroll
+sideways. It could, on an unbroken token, because `whitespace-pre-wrap` does not break a URL; the
+repo already has `[overflow-wrap:anywhere]` for exactly this in `toast.tsx`.
+
+### Guards, and the ones that lied
+
+Every fix is pinned in `tests/processes-panel-defects.test.tsx` and every test was mutation-checked
+by reverting the fix (M13–M20 all observed failing). One guard **survived** its mutation: the state
+table test asserted the source contained `STATE_LOOK[state].tone`, which stayed true even when a
+line above it overrode the answer for `running`. It was rewritten to assert the five return values
+directly. This is the second time in this task a source-grep guard proved weaker than it looked, so
+the rule now is: a guard on behaviour asserts values, never text; a guard on structure names each
+distinct form it accepts.
+
+Full repository suite after these changes: **4313 passed, 8 skipped, 0 failed** (253 files).
