@@ -81,6 +81,35 @@ import {
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/**
+ * Poll until `condition` holds, yielding to the real event loop between attempts.
+ *
+ * Used instead of a fixed sleep wherever the test needs "the panel has processed this". A sleep is a
+ * claim about how long the work takes, and this file learned that the hard way: under a loaded
+ * machine the 30 ms after an output chunk was not enough for React to consume it, so the assertion
+ * ran against the previous render and reported a *wrong directory* — a red test that says the
+ * product is broken when the test is. Polling for the outcome instead makes the budget generous and
+ * the failure message truthful.
+ *
+ * Returns whether it held; callers that require it assert on the value so the diff shows the real
+ * one rather than a bare "timed out".
+ */
+async function waitFor(condition: () => boolean, timeoutMs = 5000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (condition()) return true;
+    if (Date.now() > deadline) return false;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
+/** The text the panel has handed to the (mocked) terminal, in order. */
+function terminalText(): string {
+  return created.map((record) => record.writes.join("")).join("");
+}
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
@@ -207,9 +236,9 @@ async function mountPanel(
     });
     if (created.length > 0 && container.querySelector('[data-testid="terminal-screen"]') !== null) break;
   }
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  });
+  // The pending-settle sleep that used to sit here is gone: every test below needs the tab strip
+  // to exist, which is an observable state, so wait for that instead of for a duration.
+  await waitFor(() => container !== null && container.querySelector('[data-testid="terminal-tab-shell-1"]') !== null);
   return { openShell, update };
 }
 
@@ -390,7 +419,13 @@ describe("TerminalPanel: renaming a tab", () => {
 });
 
 describe("working directory (PRD 08 §5.3)", () => {
-  /** A session whose output the test can push into, chunk by chunk. */
+  /**
+   * A session whose output the test can push into, chunk by chunk.
+   *
+   * `push` enqueues a chunk and then waits until the panel has actually written it to the terminal,
+   * which is the observable proof that the reader loop consumed it (the panel scans for the OSC 7
+   * escape and then calls `terminal.write`). The previous version slept 30 ms and hoped.
+   */
   function streamedSession(): {
     session: Record<string, unknown>;
     push: (text: string) => Promise<void>;
@@ -403,10 +438,12 @@ describe("working directory (PRD 08 §5.3)", () => {
     });
     const encoder = new TextEncoder();
     const push = async (text: string) => {
+      const seen = terminalText();
       await act(async () => {
         controller?.enqueue(encoder.encode(text));
-        await new Promise((resolve) => setTimeout(resolve, 30));
       });
+      const consumed = await waitFor(() => terminalText().length > seen.length);
+      expect(consumed, `the panel never consumed the chunk ${JSON.stringify(text)}`).toBe(true);
     };
     return {
       session: { ...fakeSession(), output },
@@ -415,6 +452,18 @@ describe("working directory (PRD 08 §5.3)", () => {
   }
 
   const shownCwd = () => container!.querySelector('[data-testid="terminal-cwd"]')?.textContent;
+
+  /**
+   * Assert the displayed directory, giving React a generous budget to get there first.
+   *
+   * The assertion still runs against the real value, so a genuine regression prints the directory
+   * it actually showed — polling does not hide the difference, it just stops a busy machine from
+   * inventing one.
+   */
+  async function expectCwd(expected: string): Promise<void> {
+    await waitFor(() => shownCwd() === expected);
+    expect(shownCwd()).toBe(expected);
+  }
 
   it("shows the directory the session opened in before the shell reports one", async () => {
     // A fact, not a guess: `/workspace` is where `openShell` was told to start.
@@ -426,10 +475,10 @@ describe("working directory (PRD 08 §5.3)", () => {
     const { session, push } = streamedSession();
     await mountPanel(undefined, () => session);
     await push("\u001b]7;file://localhost/workspace/src\u0007$ ");
-    expect(shownCwd()).toBe("/workspace/src");
+    await expectCwd("/workspace/src");
     // A second report moves the display: the shell said it, so the pane shows it.
     await push("\u001b]7;file://localhost/workspace/tests\u0007$ ");
-    expect(shownCwd()).toBe("/workspace/tests");
+    await expectCwd("/workspace/tests");
   });
 
   it("reads a report split across two reads rather than waiting for the next cd", async () => {
@@ -438,9 +487,13 @@ describe("working directory (PRD 08 §5.3)", () => {
     const { session, push } = streamedSession();
     await mountPanel(undefined, () => session);
     await push("output\r\n\u001b]7;file://localhost/work");
+    // The carry is incomplete, so nothing may have moved yet. Give React its chance to move it if
+    // it were going to, then assert it did not — a bare assertion here would also pass on a panel
+    // that had not processed the chunk at all.
+    await waitFor(() => shownCwd() === "/workspace/lib", 250);
     expect(shownCwd()).toBe("/workspace");
     await push("space/lib\u0007$ ");
-    expect(shownCwd()).toBe("/workspace/lib");
+    await expectCwd("/workspace/lib");
   });
 
   it("does not move when the output never reports a directory", async () => {
@@ -448,6 +501,8 @@ describe("working directory (PRD 08 §5.3)", () => {
     const { session, push } = streamedSession();
     await mountPanel(undefined, () => session);
     await push("$ cd /etc && pwd\r\n/etc\r\n$ ");
+    // Same reasoning as above: wait out the chance for a wrong move before asserting the right one.
+    await waitFor(() => shownCwd() !== "/workspace", 250);
     expect(shownCwd()).toBe("/workspace");
   });
 });
@@ -464,10 +519,13 @@ describe("open the directory in the Explorer (PRD 08 §5.3)", () => {
     });
     const opened: string[] = [];
     await mountPanel(undefined, () => ({ ...fakeSession(), output }), (cwd) => opened.push(cwd));
+    const before = terminalText();
     await act(async () => {
       controller?.enqueue(new TextEncoder().encode("\u001b]7;file://localhost/workspace/src\u0007$ "));
-      await new Promise((resolve) => setTimeout(resolve, 40));
     });
+    // Wait for the panel to consume the chunk, and for the cwd control to read the new directory.
+    await waitFor(() => terminalText().length > before.length);
+    await waitFor(() => container!.querySelector('[data-testid="terminal-cwd"]')?.textContent === "/workspace/src");
     act(() => {
       container!.querySelector<HTMLButtonElement>('[data-testid="terminal-cwd"]')!.click();
     });
@@ -493,10 +551,12 @@ describe("restart a terminal (PRD 08 §5.2)", () => {
 
     await act(async () => {
       restartButton("shell-1")!.click();
-      await new Promise((resolve) => setTimeout(resolve, 300));
     });
-
-    // A second `openShell` is the restart: the effect re-ran on the bumped generation.
+    // A second `openShell` is the restart: the effect re-ran on the bumped generation. Wait for the
+    // call rather than for a duration, then give any *third* call a chance to appear so the
+    // assertion below still fails if the pane restarts twice.
+    expect(await waitFor(() => openShell.mock.calls.length >= 2)).toBe(true);
+    await waitFor(() => openShell.mock.calls.length > 2, 300);
     expect(openShell).toHaveBeenCalledTimes(2);
     // The same tab is still there, with its name and position — a restart is a new process,
     // not a new tab.
@@ -508,20 +568,21 @@ describe("restart a terminal (PRD 08 §5.2)", () => {
     const { openShell } = await mountPanel();
     await act(async () => {
       container!.querySelector<HTMLButtonElement>('[data-testid="terminal-new-shell"]')!.click();
-      await new Promise((resolve) => setTimeout(resolve, 300));
     });
-    expect(openShell).toHaveBeenCalledTimes(2);
+    expect(await waitFor(() => openShell.mock.calls.length >= 2)).toBe(true);
+    expect(await waitFor(() => tab("shell-2") !== null)).toBe(true);
 
     await act(async () => {
       restartButton("shell-2")!.click();
-      await new Promise((resolve) => setTimeout(resolve, 300));
     });
+    expect(await waitFor(() => openShell.mock.calls.length >= 3)).toBe(true);
+    await waitFor(() => openShell.mock.calls.length > 3, 300);
     // One more open, not two: pressing shell-2's restart must not restart shell-1 as well.
     expect(openShell).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the tab's name when it had been renamed", async () => {
-    await mountPanel();
+    const { openShell } = await mountPanel();
     act(() => {
       container!
         .querySelector('[data-testid="terminal-tab-shell-1"]')!
@@ -533,8 +594,9 @@ describe("restart a terminal (PRD 08 §5.2)", () => {
 
     await act(async () => {
       restartButton("shell-1")!.click();
-      await new Promise((resolve) => setTimeout(resolve, 300));
     });
+    await waitFor(() => openShell.mock.calls.length >= 2);
+    await waitFor(() => container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent === "build", 500);
     expect(container!.querySelector('[data-testid="terminal-tab-shell-1"]')?.textContent).toBe("build");
   });
 });
