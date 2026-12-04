@@ -1,5 +1,48 @@
 # Progress
 
+## The Processes tab: an appearance review, checked rather than merged (2026-12-04, later)
+
+An independent design-language review of `processes-panel.tsx` raised twelve defects. They all
+turned out to be real, with one exception, and two were narrower than the review thought. Each was
+measured before being acted on:
+
+- **The armed Stop button's icon vanished on hover** — 1.19:1 dark. `IconButton`'s `stop` tone
+  carries `hover:text-destructive`, and `twMerge` does not treat that as conflicting with
+  `text-destructive-foreground` (different variant groups), so both survived and hover won. Proven
+  by printing the merged class list from the DOM; the fix is one added class, verified the same way.
+- **Indicator hues were used as 11 px text** — 3.75:1 (`success`) and 3.16:1 (`warning`) on the light
+  row ground, both under 4.5. The `--success-text` / `--warning-text` twins exist for this and
+  measure 5.98 / 5.86. Two *more* places the review missed (the dropped-output warning, the error
+  paragraph) were found by a guard that asserts the whole file, not the sites the review listed.
+- **Content set in `d-readout`** — a 10 px `opacity: 0.75` role that everything else in the repo keeps
+  `aria-hidden` as decoration; 3.30:1 light. Now `d-eyebrow`, same voice at 11 px, 5.59:1.
+- **A destructive card tint**, forbidden by the house style and measuring ~1.05:1 for the fill, so it
+  bought no signal either. The border alone carries it now, at full strength.
+- **The confirm sentence named a control that no longer existed** — "press Stop again" while the
+  button had renamed itself "Confirm stopping …". The name stays `Stop`; the sentence now reaches the
+  button via `aria-describedby` instead of being announced twice.
+- **`aria-controls` disappeared while the disclosure was closed** — the relationship went away exactly
+  when it was the only evidence the panel existed.
+- **`subject` truncated to 40 chars**, so two commands sharing a 39-char prefix produced byte-identical
+  labels on every button in both rows.
+- **Two independent switches** under a comment claiming they were one; `noImplicitReturns` is off, so
+  a new state would have compiled and returned `undefined`. One `Record<ProcessState, …>` feeds both.
+- Plus a dead `group/row`, an unused `useCallback`, one separator glyph drawn two ways (both ~1.7:1),
+  and a `pre` that scrolled sideways on an unbroken token.
+
+Measured pairs are in `docs/evidence/prd08-processes-panel.md`; `scripts/probe-process-contrast.mjs`
+reproduces them with the repo's own oklch→sRGB engine.
+
+**A guard lied, and that is the useful part.** `tests/processes-panel-defects.test.tsx` pins every
+fix, and all eight were mutation-checked (M13–M20 observed failing). One survived its mutation: the
+state-table test asserted the source *contained* `STATE_LOOK[state].tone`, which stayed true even
+when a line above overrode the answer for `running`. Rewritten to assert the five return values.
+Second time in this task a source-grep guard proved weaker than it looked, so: a behavioural guard
+asserts values; a structural guard names each distinct form it accepts.
+
+**Verified:** full repository suite **4313 passed, 8 skipped, 0 failed** (253 files).
+**State:** `fix/processes-panel` at `98e6d38`, pushed; `main` untouched, waiting on how to land it.
+
 ## The Processes tab: it was not ugly, it was unreachable (2026-12-04)
 
 The report was "the Processes tab is fucking ugly". It was — 10 px labels, a command nobody could
