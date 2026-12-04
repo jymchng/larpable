@@ -225,7 +225,12 @@ describe("the shell's own chrome", () => {
     const css = readFileSync(join(__dirname, "../src/ui/globals.css"), "utf8");
     expect(css).toContain('[data-surface="workspace"] [data-shell-chrome]');
     expect(css).not.toContain("surface-switcher");
-    expect(css).toMatch(/\[data-stage\] > \[data-pane\] \{\s*flex: 1 1 0%;\s*min-height: 0;/);
+    // The fill rule names both levels a pane can sit at: directly under the stage, and inside the
+    // panes' row (the side-by-side panes, with the bottom band as the row's sibling underneath).
+    // Either selector alone leaves half the panes unsized on a phone.
+    expect(css).toMatch(
+      /\[data-stage\] > \[data-pane\],\s*\[data-stage\] > \[data-testid="panes-row"\] > \[data-pane\] \{\s*flex: 1 1 0%;\s*min-height: 0;/,
+    );
     expect(css).toContain("var(--top-chrome");
   });
 });

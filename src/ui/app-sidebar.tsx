@@ -32,6 +32,7 @@
  */
 
 import {
+  Boxes,
   Command,
   ExternalLink,
   FolderKanban,
@@ -88,8 +89,8 @@ export const SIDEBAR_NAV: readonly SidebarNavItem[] = [
   { kind: "connectors", label: SURFACE_LABEL.connectors, hint: SURFACE_HINT.connectors },
 ];
 
-/** A place inside the workspace: a pane stage, or one of the Tools stage's two tools. */
-export type WorkspaceTarget = PaneStage | "changes" | "build";
+/** A place inside the workspace: a pane stage, or one of the Tools stage's views. */
+export type WorkspaceTarget = PaneStage | "changes" | "build" | "processes";
 
 /** What the Tools stage is showing: its launcher, or the tool the launcher opened. */
 export type WorkspaceToolsView = "menu" | "inspector" | "build" | "processes";
@@ -116,12 +117,14 @@ export const SIDEBAR_WORKSPACE: readonly WorkspaceItem[] = [
   { target: "tools", label: STAGE_LABEL.tools, hint: STAGE_HINT.tools, icon: STAGE_ICON.tools },
   { target: "changes", label: "Changes", hint: "Files the agent created, edited or deleted", icon: ListChecks },
   { target: "build", label: "Build output", hint: "Status, history and the log of the last build", icon: Hammer },
+  { target: "processes", label: "Processes", hint: "Commands running in the guest, and what they printed", icon: Boxes },
 ];
 
 /** Is `target` the place the workspace is showing right now? One answer per state. */
 export function isCurrentWorkspaceTarget(target: WorkspaceTarget, nav: WorkspaceNavState): boolean {
   if (target === "changes") return nav.stage === "tools" && nav.toolsView === "inspector";
   if (target === "build") return nav.stage === "tools" && nav.toolsView === "build";
+  if (target === "processes") return nav.stage === "tools" && nav.toolsView === "processes";
   if (target === "tools") return nav.stage === "tools" && nav.toolsView === "menu";
   return nav.stage === target;
 }

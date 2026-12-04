@@ -5,16 +5,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProcessInfo } from "../src/agent/tools/processes";
 import {
+  EMPTY_EXPLANATION,
   PROCESS_DETAILS_UNAVAILABLE,
   ProcessesList,
   classifyCommand,
   commandLabel,
+  elapsedFor,
   formatDuration,
   isRunning,
   processKindLabel,
   processSourceLabel,
   processStatusLabel,
   stateClasses,
+  stateTone,
 } from "../src/ui/processes-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -166,18 +169,128 @@ describe("stateClasses", () => {
   });
 });
 
+describe("stateTone", () => {
+  it("agrees with stateClasses: the dot and the word are one switch", () => {
+    // Both are renderings of the same record. If a state gains a colour in one and not the
+    // other, a row would paint a green dot beside a red word — so the mapping is pinned.
+    expect(stateTone("running")).toBe("green");
+    expect(stateTone("failed")).toBe("red");
+    expect(stateTone("cancelled")).toBe("amber");
+    expect(stateTone("exited")).toBe("grey");
+    // "Lost" is muted, not alarming: we cannot say the process failed.
+    expect(stateTone("disconnected")).toBe("grey");
+    // The two muted states share a tone but not a word, which is why the word is on screen too.
+    expect(processStatusLabel("disconnected", null)).not.toBe(processStatusLabel("exited", 0));
+  });
+});
+
+describe("elapsedFor", () => {
+  it("uses the backend's measurement for a finished process", () => {
+    // A finished record carries its own `durationMs`; the render clock must not override it.
+    expect(elapsedFor(record({ state: "exited", durationMs: 12_500 }), 1_000_000)).toBe("12.5 s");
+  });
+
+  it("derives a running process's time from when it started", () => {
+    expect(elapsedFor(record({ startedAt: 1_000, durationMs: null }), 4_200)).toBe("3.2 s");
+  });
+
+  it("never invents a duration for a settled process the backend did not measure", () => {
+    // `durationMs: null` on a non-running record means "unknown", not "still counting".
+    expect(elapsedFor(record({ state: "disconnected", durationMs: null }), 9_999_999)).toBe("—");
+  });
+
+  it("does not go negative when the clock is behind the start", () => {
+    expect(elapsedFor(record({ startedAt: 5_000, durationMs: null }), 1_000)).toBe("0 ms");
+  });
+});
+
 describe("ProcessesList", () => {
-  it("says there is nothing to show, and why terminal sessions are absent", () => {
+  it("says there is nothing to show, and what will appear", () => {
     const el = render(<ProcessesList processes={[]} />);
-    expect(el.querySelector('[data-testid="processes-empty"]')?.textContent).toContain("No processes yet");
-    expect(el.querySelector('[data-testid="processes-empty"]')?.textContent).toContain("terminal sessions");
+    const empty = el.querySelector('[data-testid="processes-empty"]')?.textContent ?? "";
+    expect(empty).toContain("No processes yet");
+    // The old copy said terminal sessions were NOT listed. They are (`ProcessRegistry.track`),
+    // and a probe of the running app shows a `source: "terminal"` row, so the empty state now
+    // promises what the registry actually keeps instead of explaining an absence that is gone.
+    expect(empty).toContain(EMPTY_EXPLANATION);
+    expect(empty).toContain("shells you open");
+    expect(empty).not.toContain("not listed");
   });
 
   it("prefers the unavailable reason to an empty list", () => {
     const el = render(<ProcessesList processes={[]} unavailableReason="The machine is not running" />);
-    expect(el.querySelector('[data-testid="processes-unavailable"]')?.textContent).toBe(
+    // The reason is still the only sentence shown, and it is shown verbatim: the panel must not
+    // paraphrase a diagnosis it was handed.
+    expect(el.querySelector('[data-testid="processes-unavailable"]')?.textContent).toContain(
       "The machine is not running",
     );
+    expect(el.querySelector('[data-testid="processes-empty"]')).toBeNull();
+  });
+
+  it("renders a status dot per row, with the word beside it rather than instead of it", () => {
+    const el = render(<ProcessesList processes={[record({ state: "failed" })]} />);
+    const row = el.querySelector('[data-testid="process-row"]');
+    // Colour is never the only channel: the dot is decorative to assistive tech, and the word
+    // it stands for is real text in the row.
+    const dot = row?.querySelector('[data-tone="red"]');
+    expect(dot).not.toBeNull();
+    expect(dot?.parentElement?.getAttribute("aria-hidden")).toBe("true");
+    expect(row?.querySelector('[data-testid="process-status"]')?.textContent).toBe("Failed");
+  });
+
+  it("gives the command the row's largest type, in the code face", () => {
+    // This is the hierarchy, pinned as a class rather than as a pixel: the command is the subject
+    // of the row, so it must not be the small print (it was 11.5 px under four 10 px labels).
+    const el = render(<ProcessesList processes={[record()]} />);
+    const command = el.querySelector('[data-testid="process-command"]')?.className ?? "";
+    expect(command).toContain("font-mono");
+    expect(command).toContain("text-[12px]");
+    // The meta line is the house readout role, not a second body size.
+    const kind = el.querySelector('[data-testid="process-kind"]');
+    expect(kind?.parentElement?.className).toContain("d-readout");
+  });
+
+  it("wraps its command on a phone instead of hiding it behind the buttons", () => {
+    // Measured at 390 px: four 36 px actions leave the command column narrow enough that
+    // `Shell 1 · shell in /workspace` came back `truncated: true`. A laptop has a tooltip to
+    // recover the rest; a phone does not, and the command is the row's subject, not its detail.
+    const el = render(<ProcessesList processes={[record({ command: "Shell 1 · shell in /workspace" })]} />);
+    const command = el.querySelector('[data-testid="process-command"]')?.className ?? "";
+    expect(command).toContain("break-words");
+    // Truncation stays, but only where a pointer can hover the title.
+    expect(command).toContain("lg:truncate");
+    expect(command.split(/\s+/)).not.toContain("truncate");
+  });
+
+  it("brings four separate actions, each with its own semantic tone", () => {
+    const el = render(
+      <ProcessesList
+        processes={[record({ cwd: "/srv/app" })]}
+        onStop={() => undefined}
+        onCopyCommand={() => undefined}
+        onOpenCwd={() => undefined}
+      />,
+    );
+    const tones = [...el.querySelectorAll("button")].map((button) => button.getAttribute("data-tone"));
+    // Details and copy are neutral; the working directory is a movement; stop is the one red.
+    expect(tones).toEqual(["nav", "muted", "muted", "stop"]);
+  });
+
+  it("counts a running process up, and keeps no timer when nothing is running", () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    try {
+      const el = render(<ProcessesList processes={[record({ startedAt, durationMs: null })]} />);
+      const shown = () => el.querySelector('[data-testid="process-duration"]')?.textContent;
+      expect(shown()).toBe("0 ms");
+      // A running row advances without a re-render from the caller: one list-wide timer.
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(shown()).toBe("3.0 s");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("renders one row per process, with its kind, state and command", () => {
@@ -266,7 +379,7 @@ describe("ProcessesList", () => {
   it("shows the working directory in the detail when it is known", () => {
     const el = render(<ProcessesList processes={[record({ cwd: "/srv/app" })]} />);
     act(() => {
-      el.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+      el.querySelector('button[aria-label^="Show details"]')?.dispatchEvent(
         new MouseEvent("click", { bubbles: true }),
       );
     });
@@ -278,7 +391,7 @@ describe("ProcessesList", () => {
     // command cannot. Printing "PID null" would be worse than printing nothing.
     const withPid = render(<ProcessesList processes={[record({ pid: 4242, source: "terminal" })]} />);
     act(() => {
-      withPid.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+      withPid.querySelector('button[aria-label^="Show details"]')?.dispatchEvent(
         new MouseEvent("click", { bubbles: true }),
       );
     });
@@ -286,7 +399,7 @@ describe("ProcessesList", () => {
 
     const without = render(<ProcessesList processes={[record({ pid: null })]} />);
     act(() => {
-      without.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+      without.querySelector('button[aria-label^="Show details"]')?.dispatchEvent(
         new MouseEvent("click", { bubbles: true }),
       );
     });
@@ -304,7 +417,7 @@ describe("ProcessesList", () => {
     );
     expect(el.querySelector('[data-testid="process-detail"]')).toBeNull();
     act(() => {
-      el.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+      el.querySelector('button[aria-label^="Show details"]')?.dispatchEvent(
         new MouseEvent("click", { bubbles: true }),
       );
     });

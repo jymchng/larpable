@@ -1,5 +1,54 @@
 # Progress
 
+## The Processes tab: it was not ugly, it was unreachable (2026-12-04)
+
+The report was "the Processes tab is fucking ugly". It was — 10 px labels, a command nobody could
+pick out of four same-weight lines, four 32 px buttons flush to the row edge — but the ugliness was
+the *fourth* problem. Three defects put it out of reach, and fixing the paint on a panel nobody can
+open would have been decoration. Measurements in `docs/evidence/prd08-processes-panel.md`.
+
+1. **No route on a laptop.** `SIDEBAR_WORKSPACE` did not list Processes, `WorkspaceTarget` had no
+   `processes` member, and `navigateTo` fell through to `gotoStage("processes")`. The only control
+   that offered the row was the Tools menu, which is `lg:hidden`. A 1500 px window had **no** way
+   to reach the panel — that is why it "looked fine" in the sources and never appeared.
+2. **The band was a column.** The bottom region was a child of `main-panes`, whose desktop
+   direction was `lg:flex-row`, so "bottom" meant "third column": `w:369 h:240 x:1131`, and with it
+   open the preview pane measured **`w:0`**. It is now a sibling of a new `panes-row`
+   (`w:1284 h:160 x:216 y:790` — the row's width, starting where the row ends) and the preview
+   keeps `w:636`.
+3. **A phone could never see it.** The stage allow-list re-showed the bottom region for
+   `build` only, so Tools → Processes painted a full-height blank. The `processes` view now
+   re-shows it the same way, and every allow-list rule names both DOM levels explicitly rather
+   than degrading to a descendant selector.
+
+Then the paint: the command is the row's subject and the largest type in it (12 px JetBrains Mono),
+the meta line is the house `.d-readout`, status is a dot **and** the word, actions are `IconButton`s
+on the Ports panel's own tones, and the list keeps one 1 s clock so a running duration advances
+instead of freezing at its first render. The empty state also stopped claiming terminal sessions
+are untracked — they are (`ProcessRegistry.track`), so the old copy was simply false.
+
+**Two probes lied to me first, and both lies looked like the product.** Run 1 typed into a terminal
+it had never opened (no shell tab → nothing tracked → `rowCount: 0`). Run 2 hit a **403** on
+`/@fs/…/unkernel.wasm`: this worktree symlinks `node_modules` from the main checkout, so the file
+sits outside Vite's `server.fs` root and the machine never booted. `scripts/probe-boot-status.mjs`
+(console output) is what found the second. An empty list is the one result identical for a broken
+panel, an unopened shell and a guest that never started, so the probe now prints `BOOT_shells`
+before it measures anything.
+
+**Found by measurement, not by reading:** at 390 px the row's *own subject* was truncated
+(`truncatedCommand: true`) so that four icon buttons could fit — and a phone has no hover to
+recover the rest. The command now wraps below `lg` and truncates only where a tooltip exists;
+re-measured `false`.
+
+Suites: `processes-panel` 33, `processes-reachability` 7 (new), plus the ten affected suites,
+**140 passed**. Every new guard was mutation-checked (M1–M9), including a real one I did not write:
+`mobile-chrome` failed because my CSS grouped a second selector into the fill rule, and the fix was
+to make the assertion name both levels, then prove it fails when the twin is dropped.
+
+**Still not proven:** that any of this holds outside Chromium, and that the 10–15 rem band height is
+comfortable at every laptop height. The first needs a second engine, the second needs a person
+looking at it.
+
 ## PRD 07 P6: four defects found behind "unit-verified only" (2026-12-05)
 
 The note below was wrong twice: the build never stalled, and the click-through was not merely

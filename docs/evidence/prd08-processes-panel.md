@@ -1,0 +1,101 @@
+# The Processes view: what was broken, measured
+
+The report was "the Processes tab is fucking ugly". It was, but the ugliness was the *last* of
+four problems, and the first three made the fourth hard to see: the view was unreachable from a
+laptop, the phone's allow-list never re-showed it, and where it did appear it was a 369 px column
+squeezed beside the panes with the preview crushed to 0 px. A restyle of a panel nobody can open
+is decoration.
+
+Every number below was read out of a live page with `getBoundingClientRect` / `getComputedStyle`
+by `scripts/probe-processes-layout.mjs` and `scripts/measure-processes.mjs`. Nothing here is a
+claim about what the CSS should do.
+
+## What was measured before the fix
+
+| measurement | before | why it was wrong |
+| --- | --- | --- |
+| desktop, sidebar has a Processes row? | **no row** | `SIDEBAR_WORKSPACE` listed six places; Processes was not one |
+| desktop, `navigateTo("processes")` | fell through to `gotoStage("processes")` | `WorkspaceTarget` had no `processes` member |
+| desktop, the band's box | `w:369 h:240 x:1131 y:0` | the band was a **column of the panes' row**, not a band under it |
+| desktop, preview pane with Build/Processes open | `w:0` | the band's `shrink-0` column took the width the preview needed |
+| phone (390x844), panel painted after Tools → Processes | `w:0 h:0`, `bottom-panel-region` `display:none` | the allow-list re-showed the region for `build` only |
+| row type | command `12px`, meta `10px`, status `11px`, four 32 px buttons at a 34 px pitch ending 0 px from the row edge | one grey block; the command was not the row's subject |
+| running row's duration | frozen at its first render | `durationMs` is null while a record runs, and the derived value was never re-read |
+
+The last two rows come from the earlier `scripts/measure-processes.mjs` run, which forced the
+`bottomPanelOpen` preference because the panel had no reachable route to force it through. The
+"after" numbers for the row come from `scripts/probe-processes-layout.mjs`, which clicks the route
+a person clicks.
+
+## What changed
+
+1. **Layout** (`src/ui/dashboard.tsx`): `main-panes` is a column at every width, and the
+   side-by-side panes moved into a `data-testid="panes-row"` row. The bottom region is that row's
+   **sibling**, so it spans the workspace width and sits under the panes. At `lg` it is a
+   10–15 rem band; below `lg` it is a stage pane again.
+2. **Reachability** (`app-sidebar.tsx`, `App.tsx`, `dashboard.tsx`): `WorkspaceTarget` gained
+   `"processes"`, the sidebar lists it with the same icon-and-hint treatment as Build output,
+   `isCurrentWorkspaceTarget` marks it, `navigateTo` routes it, and `openWorkspaceTarget` opens
+   the band for it exactly as it does for Build.
+3. **The phone** (`globals.css`): every stage allow-list rule gained an explicit
+   `[data-stage] > [data-testid="panes-row"] > [data-pane=…]` twin — deliberately **not** a
+   loosened descendant selector, which is what would re-expose a nested `data-pane` — and the
+   `processes` Tools view re-shows the bottom region the way `build` does.
+4. **The row** (`processes-panel.tsx`): the command is the row's subject and the largest type in
+   it, set in JetBrains Mono; the meta line is the house `.d-readout` role with tabular figures;
+   status is a dot **and** the word (colour is never the only channel); actions are
+   `IconButton`s on the Ports panel's own tones; the output tail sits on `bg-muted/40`; and the
+   list keeps **one** 1 s clock while anything is running, so a live duration advances.
+5. **The empty state** stopped claiming terminal sessions are not tracked. They are
+   (`ProcessRegistry.track`), so the old copy was simply false.
+
+## The evidence files
+
+- `processes-desktop-1500.png`, `processes-phone-390.png`, `processes-narrow-900.png` —
+  the three widths, taken by the probe after it clicked the route a user clicks.
+- The probe's stdout is reproduced in `PROGRESS.md`'s entry for this work, numbers and all.
+
+## What is and is not proven
+
+Proven in a browser (Chromium, one booted guest, rows in the registry), numbers in
+`/tmp/probe-layout3-5273.log` and reproduced below:
+
+- **The laptop route works.** The sidebar's Processes row is painted at 1500 px; clicking it puts
+  `main-panes` at `data-stage="tools" data-tools-view="processes"` and paints the panel.
+- **The band is a band.** Region `w:1284 h:160 x:216 y:790` against the panes' row
+  `w:1284 h:790 x:216 y:0`: the same width, the same left edge, starting exactly where the row
+  ends. `regionWidthCoversRow: 0`, `regionBelowPanes: 0`.
+- **The preview is not crushed.** `w:636 h:790` with the band open — it was `w:0` before.
+- **The phone route works.** At 390x844, Tools → Processes paints the region
+  (`w:390 h:365 x:0 y:409`) and the panel inside it (`w:390 h:324`). Before the fix both were
+  `display:none`.
+- **The type hierarchy is real.** Command `12px` JetBrains Mono, status `11px`, duration `11px`
+  mono `tabular-nums`, meta `10px` mono `tabular-nums`. The command is the largest, in the code
+  face, which is the whole point of the restyle.
+- **The actions are four separate controls** at a 4 px pitch, the last ending 7 px inside the row
+  edge (they used to be flush at a 34 px pitch).
+- **The row grows rather than hiding its subject on a phone.** `truncatedCommand` was `true` at
+  390 px in the run above; after wrapping the command below `lg` it is `false` (see the rerun).
+- **No horizontal overflow** at 1500, 900 or 390 px, band open.
+
+Not proven here: that these hold outside Chromium, and that the 10–15 rem band height is
+comfortable at every laptop height. The first needs a second engine; the second needs a person
+looking at it. Neither is something this run can decide.
+
+## The measurement trap this run fell into, twice
+
+The first two runs of the probe reported `rowCount: 0` and would have supported the conclusion
+"the panel renders no rows". Both were the probe's fault, and each cost a full boot cycle:
+
+1. The probe typed into a terminal it had never opened. `ProcessRegistry.track` is called at the
+   end of a pty's setup (`trackTerminalProcess`), so with no shell tab there is nothing to list.
+   The fix is to click New shell first — which then timed out, because…
+2. …the worktree's dev server answered **403** for
+   `/@fs/…/node_modules/unkernel/dist/unkernel.wasm`, and the machine never booted at all. This
+   checkout has `node_modules` symlinked from the main one, so the file lies outside Vite's
+   `server.fs` root. `vite.worktree.config.ts` (worktree-only, not part of this branch) widens
+   `fs.allow`. `scripts/probe-boot-status.mjs` is what found it, by printing the console.
+
+An empty list is the one result that looks identical for a broken panel, an unopened shell and a
+guest that never started. It is worth a `BOOT_shells` line before any conclusion about rows.
+

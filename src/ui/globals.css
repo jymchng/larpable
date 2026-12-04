@@ -312,20 +312,33 @@
  * it shows; every rule below is an allow-list entry, so adding a pane cannot silently
  * leak into a stage that never asked for it.
  *
- * `>` from `[data-stage]` reaches only the panes, never a nested element that happens to
- * carry a `data-pane` in some future component.
+ * A pane is reached by `>` from `[data-stage]` — never through a nested element that happens
+ * to carry a `data-pane` in some future component. The side-by-side panes live one level down,
+ * inside `[data-testid="panes-row"]` (so the bottom panel can be a band *below* the panes
+ * rather than a column beside them), so each rule names both levels explicitly rather than
+ * degrading to a descendant selector, which is what would re-expose the nested element.
  */
 @media (max-width: 1023.98px) {
   [data-stage="agent"] > [data-pane="preview"],
+  [data-stage="agent"] > [data-testid="panes-row"] > [data-pane="preview"],
   [data-stage="agent"] > [data-pane="inspector"],
+  [data-stage="agent"] > [data-testid="panes-row"] > [data-pane="inspector"],
   [data-stage="agent"] > [data-pane="bottom"],
   [data-stage="agent"] > [data-pane="tools-menu"],
   [data-stage="preview"] > [data-pane]:not([data-pane="preview"]),
+  [data-stage="preview"] > [data-testid="panes-row"] > [data-pane]:not([data-pane="preview"]),
   [data-stage="files"] > [data-pane]:not([data-pane="inspector"]),
+  [data-stage="files"] > [data-testid="panes-row"] > [data-pane]:not([data-pane="inspector"]),
   [data-stage="terminal"] > [data-pane]:not([data-pane="agent"]),
+  [data-stage="terminal"] > [data-testid="panes-row"] > [data-pane]:not([data-pane="agent"]),
   [data-stage="tools"][data-tools-view="menu"] > [data-pane]:not([data-pane="tools-menu"]),
+  [data-stage="tools"][data-tools-view="menu"] > [data-testid="panes-row"] > [data-pane],
   [data-stage="tools"][data-tools-view="inspector"] > [data-pane]:not([data-pane="inspector"]),
-  [data-stage="tools"][data-tools-view="build"] > [data-pane]:not([data-pane="bottom"]) {
+  [data-stage="tools"][data-tools-view="inspector"] > [data-testid="panes-row"] > [data-pane]:not([data-pane="inspector"]),
+  [data-stage="tools"][data-tools-view="build"] > [data-pane]:not([data-pane="bottom"]),
+  [data-stage="tools"][data-tools-view="build"] > [data-testid="panes-row"] > [data-pane],
+  [data-stage="tools"][data-tools-view="processes"] > [data-pane]:not([data-pane="bottom"]),
+  [data-stage="tools"][data-tools-view="processes"] > [data-testid="panes-row"] > [data-pane] {
     display: none;
   }
 
@@ -335,10 +348,16 @@
    * desktop columns — so a stage that names one must re-show it, or the stage keeps its
    * promise and the pane never appears (the empty Files screen this fix was written for).
    * Unlayered, like every rule here, so it outranks the `hidden` utility on the section.
+   *
+   * `processes` is a Tools view with no pane of its own: the process manager is rendered
+   * *inside* the bottom region, so the view re-shows that region exactly as `build` does.
    */
   [data-stage="files"] > [data-pane="inspector"],
+  [data-stage="files"] > [data-testid="panes-row"] > [data-pane="inspector"],
   [data-stage="tools"][data-tools-view="inspector"] > [data-pane="inspector"],
-  [data-stage="tools"][data-tools-view="build"] > [data-pane="bottom"] {
+  [data-stage="tools"][data-tools-view="inspector"] > [data-testid="panes-row"] > [data-pane="inspector"],
+  [data-stage="tools"][data-tools-view="build"] > [data-pane="bottom"],
+  [data-stage="tools"][data-tools-view="processes"] > [data-pane="bottom"] {
     display: flex;
   }
 
@@ -370,13 +389,24 @@
    * bottom bar painted over the code. A phone pane is a flex child that takes the room left
    * between the header and the bottom bar, and the panes that scroll do it inside themselves.
    */
-  [data-stage] > [data-pane] {
+  [data-stage] > [data-pane],
+  [data-stage] > [data-testid="panes-row"] > [data-pane] {
     flex: 1 1 0%;
     min-height: 0;
     max-height: none;
   }
 
+  /*
+   * The row wrapper takes the room not spent on the bottom band, and does not grow past it:
+   * a phone painting the process manager must not have the panes' row claim the whole stage.
+   */
+  [data-stage] > [data-testid="panes-row"] {
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+
   [data-stage] > [data-pane="inspector"],
+  [data-stage] > [data-testid="panes-row"] > [data-pane="inspector"],
   [data-stage] > [data-pane="bottom"],
   [data-stage] > [data-pane="tools-menu"] {
     overflow: hidden;

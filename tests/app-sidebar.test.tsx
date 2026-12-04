@@ -88,6 +88,9 @@ describe("AppSidebar", () => {
       "tools",
       "changes",
       "build",
+      // The process manager is a place in the workspace, not just a phone launcher row: the
+      // Tools menu that offered it is `lg:hidden`, so without this a laptop had no route.
+      "processes",
     ]);
     const workspace = root.querySelector('[data-testid="sidebar-segment-workspace"]')!;
     for (const item of SIDEBAR_WORKSPACE) {

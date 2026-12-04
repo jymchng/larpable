@@ -951,9 +951,16 @@ export function App() {
   const [workspaceNav, setWorkspaceNav] = useState<WorkspaceNavState>({ stage: initialStage, toolsView: "menu" });
   const openWorkspaceTarget = (target: WorkspaceTarget) => {
     setSurface("workspace");
-    // On the desktop every pane is on screen; Build output lives in the bottom panel, so the
-    // jump opens it (Files and Changes open the inspector through `onInspectorTab`).
-    if (target === "build" && !preferences.bottomPanelOpen) updatePreferences({ bottomPanelOpen: true });
+    // On the desktop every pane is on screen; Build output and Processes live in the bottom
+    // band, so the jump opens it (Files and Changes open the inspector through `onInspectorTab`).
+    // Without this a laptop user clicking Processes sees the band stay closed and nothing happen
+    // — the launcher that offers the row is phone-only (`lg:hidden`).
+    if (
+      (target === "build" || target === "processes") &&
+      !preferences.bottomPanelOpen
+    ) {
+      updatePreferences({ bottomPanelOpen: true });
+    }
     setWorkspaceNavigationRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }));
   };
   const workspace = (

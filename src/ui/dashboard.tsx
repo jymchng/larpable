@@ -262,6 +262,7 @@ export function Dashboard({
   navigateTo.current = (target) => {
     if (target === "changes") openChanges();
     else if (target === "build") openBuild();
+    else if (target === "processes") openProcesses();
     else gotoStage(target);
   };
   useEffect(() => {
@@ -400,9 +401,23 @@ export function Dashboard({
         data-inspector-open={inspectorVisible ? "true" : "false"}
         data-testid="main-panes"
         // Below `lg` the floating header controls sit over this top padding, not over content.
-        className="flex min-h-0 flex-1 flex-col pt-[calc(2.75rem+var(--safe-top))] lg:flex-row lg:pt-0"
+        //
+        // A column at every width, with the side-by-side panes in the row below. This used to be
+        // `lg:flex-row` with the bottom panel as one of its children, which made the "bottom"
+        // panel a *column* of the row: measured at 1500x950 it sat at x=1131 with a content width
+        // of 369 px and 240 px of height beside the panes, and with Build output open it squeezed
+        // the preview pane to 0 px. The panel's own docs say "below the two panes", so the row is
+        // now the thing that is a row, and the bottom panel is a band under it.
+        className="flex min-h-0 flex-1 flex-col pt-[calc(2.75rem+var(--safe-top))] lg:pt-0"
       >
-        <section
+        <div
+          data-testid="panes-row"
+          // The side-by-side panes. A phone stacks them (the stage rules in `globals.css` decide
+          // which is painted); a laptop runs them across. The bottom panel and the phone's Tools
+          // menu are its siblings, not its children, so neither can steal the row's height.
+          className="flex min-h-0 flex-1 flex-col lg:flex-row"
+        >
+          <section
           id="agent-pane"
           data-pane="agent"
           aria-labelledby="agent-heading"
@@ -530,22 +545,32 @@ export function Dashboard({
             </section>
           </>
         ) : null}
+        </div>
 
         {/*
-         * The bottom panel follows the inspector's rule: mounted whenever given, visible
-         * per the preferences on the desktop and on the Tools stage's build view on a
-         * phone. Its back bar is the launcher's way out on a phone; a laptop never sees it.
+         * The bottom panel: a band below the panes, mounted whenever given. Visible per the
+         * preferences on the desktop, and on the phone's Tools stage when the view that needs it
+         * is showing (`build` or `processes`) — the stylesheet's job, same as the panes.
+         *
+         * It is a sibling of the panes' row, not a child of it. As a child it was a *column* of
+         * the row: measured at 1500x950 it sat at x=1131, 369 px wide and 240 px tall beside the
+         * panes, and opening Build output shrank the preview pane to 0 px. A band under the panes
+         * is what the panel's own docs promise, and at `lg` it now spans the row it sits under.
          */}
         {bottomPanel ? (
           <div
             data-pane="bottom"
             data-testid="bottom-panel-region"
+            // Below `lg` the region is a stage pane (one thing on screen, full height). From `lg`
+            // up it is the band the docs describe: the row's width, 10-15rem of height, and only
+            // when the preference says so.
             className={cn(
-              "hidden max-h-[15rem] min-h-[10rem] shrink-0 flex-col",
-              bottomPanelVisible ? "lg:flex" : "lg:hidden",
+              "flex min-h-0 min-w-0 flex-col",
+              "max-lg:hidden",
+              bottomPanelVisible ? "lg:flex lg:max-h-[15rem] lg:min-h-[10rem] lg:shrink-0 lg:border-t" : "lg:hidden",
             )}
           >
-            {/* The build view and the process manager share this pane: both answer "what is
+            {/* The build view and the process manager share this band: both answer "what is
                 happening in the guest", and on a phone both are one tap from the launcher. */}
             {stage === "tools" && (toolsView === "build" || toolsView === "processes") ? (
               <ToolsBackBar onBack={() => setToolsView("menu")} />

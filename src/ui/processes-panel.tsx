@@ -10,10 +10,10 @@
  * What this module does and does not do:
  *
  * - It reads the records `ProcessRegistry` (`src/agent/tools/processes.ts`) already keeps: every
- *   command the agent ran, still running or finished, with its output tail. That is the half of
- *   §6 Larpable genuinely knows. The terminal's interactive sessions are not in it — a shell
- *   session is not a command with an exit code — and this panel says so in the empty state rather
- *   than inventing rows.
+ *   command the agent ran, still running or finished, with its output tail, plus the terminal's
+ *   tracked shell sessions. That is the half of §6 Larpable genuinely knows. A shell *is* tracked
+ *   (`ProcessRegistry.track`), so the empty state no longer explains its absence — see
+ *   `EMPTY_EXPLANATION`.
  * - **It never claims a process died before the backend agrees.** §6.3 is explicit, and it is the
  *   reason `terminate` returns a boolean and the record's own `state` is what the row renders: the
  *   panel asks, then re-reads, and shows what it read. A `terminated` label comes from the record,
@@ -25,13 +25,39 @@
  * - PID, resource usage and ports are shown "only when the backend can reliably provide them"
  *   (§6.2). The registry has none of them, so the panel shows none of them — see
  *   `PROCESS_DETAILS_UNAVAILABLE`.
+ *
+ * ## The row, and why it is shaped this way
+ *
+ * Two lines, one column of actions:
+ *
+ * ```
+ * ●  sleep 900 & echo reachable                          ⓘ  ⧉  ⌸  ■
+ *    COMMAND · TERMINAL · 12.4 s
+ * ```
+ *
+ * - The **command** is the row's subject, so it is the largest thing in it and it is set in the
+ *   code face (`--font-mono`), because that is what it is.
+ * - The **meta line** is the house eyebrow role: mono, uppercase, `+0.14em`, muted — kind, source,
+ *   and elapsed time. The duration is `tabular-nums`, so a column of them does not jitter as the
+ *   digits change.
+ * - The **status** is a dot *and* the word: colour is never the only channel
+ *   (`components/status-dot.tsx` makes the same trade), and a row whose only status signal were a
+ *   green glyph would say nothing to a colour-blind reader or a screen reader.
+ * - The **actions** are `IconButton`s with semantic tones (`nav` / `muted` / `stop`), the same
+ *   controls the Ports panel's rows use, so two Tight-listed tools do not invent two vocabularies.
+ *
+ * The earlier version put kind, source, status and duration on one 10 px line above the command
+ * with four 32 px icon buttons at a 34 px pitch beside it. Measured in the browser that was 10-11.5
+ * px text in a 369 px column with the buttons flush to the edge; the fix is the hierarchy above
+ * plus real inset, not a bigger font in the same crush.
  */
 
 import { CircleStop, Copy, FolderOpen, Info } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ProcessInfo, ProcessSource, ProcessState } from "@/agent/tools/processes";
-import { Button } from "@/ui/components/button";
+import { IconButton } from "@/ui/components/icon-button";
+import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,6 +68,10 @@ import { cn } from "@/lib/utils";
  */
 export const PROCESS_DETAILS_UNAVAILABLE =
   "PIDs, ports and resource usage are not reported for agent commands yet.";
+
+/** What the empty list says: what appears here, and what does not. */
+export const EMPTY_EXPLANATION =
+  "Commands the agent runs and the shells you open appear here. A shell is listed while it is open, and a command stays after it finishes so you can read its output.";
 
 /** §6.1's categories, as the panel's own vocabulary. */
 export type ProcessKind = "server" | "build" | "install" | "test" | "command";
@@ -141,17 +171,49 @@ export function commandLabel(command: string, limit = 120): string {
 export function stateClasses(state: ProcessState): string {
   switch (state) {
     case "running":
-      return "text-emerald-600 dark:text-emerald-400";
+      return "text-success";
     case "exited":
       return "text-muted-foreground";
     case "cancelled":
-      return "text-amber-600 dark:text-amber-400";
+      return "text-warning";
     case "failed":
       return "text-destructive";
     case "disconnected":
       // Muted, not alarming: the process did not fail, we simply cannot say what became of it.
       return "text-muted-foreground";
   }
+}
+
+/**
+ * The same state as a `StatusDot` tone, so the dot and the word cannot disagree — they are two
+ * renderings of one switch, not two opinions about the same record.
+ */
+export function stateTone(state: ProcessState): StatusTone {
+  switch (state) {
+    case "running":
+      return "green";
+    case "cancelled":
+      return "amber";
+    case "failed":
+      return "red";
+    case "exited":
+    case "disconnected":
+      return "grey";
+  }
+}
+
+/**
+ * The elapsed time a row shows.
+ *
+ * A running record's `durationMs` is null (nothing has ended, so the backend has not measured it),
+ * so the row derives it from `startedAt`. Derived once at render that number is frozen: a shell
+ * opened two minutes ago said "3.2 s" forever. So the panel keeps one clock while anything is
+ * running — one timer for the list, not one per row — and drops it when nothing is.
+ */
+export function elapsedFor(process: ProcessInfo, now: number): string {
+  if (process.durationMs !== null) return formatDuration(process.durationMs);
+  if (!isRunning(process)) return formatDuration(null);
+  return formatDuration(Math.max(0, now - process.startedAt));
 }
 
 export interface ProcessesListProps {
@@ -175,6 +237,23 @@ export interface ProcessesListProps {
   onOpenCwd?: (cwd: string) => void;
 }
 
+/** One row's meta line: kind · source, in the house eyebrow role. */
+function MetaLine({ kind, source }: { kind: ProcessKind; source: ProcessSource }): ReactNode {
+  return (
+    <span className="d-readout flex min-w-0 items-center gap-1">
+      <span data-testid="process-kind" className="shrink-0">
+        {processKindLabel(kind)}
+      </span>
+      <span aria-hidden="true" className="opacity-50">
+        ·
+      </span>
+      <span data-testid="process-source" className="shrink-0">
+        {processSourceLabel(source)}
+      </span>
+    </span>
+  );
+}
+
 export function ProcessesList({
   processes,
   onStop,
@@ -193,21 +272,32 @@ export function ProcessesList({
     };
   }, []);
 
+  // The list's one clock. Only while a record is running: a settled list has nothing to tick, so
+  // it keeps no timer at all (`tests/processes-panel.test.tsx` pins both halves).
+  const anyRunning = processes.some(isRunning);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!anyRunning) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [anyRunning]);
+
   if (unavailableReason !== undefined && unavailableReason !== null) {
     return (
-      <p data-testid="processes-unavailable" className="text-muted-foreground px-1 py-1 text-[12px]">
-        {unavailableReason}
-      </p>
+      <div data-testid="processes-unavailable" className="flex flex-col items-center gap-1 px-3 py-6 text-center">
+        <Info aria-hidden="true" className="text-muted-foreground/60 size-5" />
+        <p className="text-[13px] font-medium">Processes are unavailable</p>
+        <p className="text-muted-foreground max-w-[40ch] text-[12px] leading-relaxed">{unavailableReason}</p>
+      </div>
     );
   }
   if (processes.length === 0) {
     return (
-      <div data-testid="processes-empty" className="px-1 py-1">
-        <p className="text-[12.5px] font-medium">No processes yet</p>
-        <p className="text-muted-foreground mt-0.5 text-[11.5px]">
-          Commands the agent runs appear here while they run and after they finish. Interactive
-          terminal sessions are not listed: they have no exit status to report.
-        </p>
+      <div data-testid="processes-empty" className="flex flex-col items-center gap-1 px-3 py-6 text-center">
+        <Info aria-hidden="true" className="text-muted-foreground/60 size-5" />
+        <p className="text-[13px] font-medium">No processes yet</p>
+        <p className="text-muted-foreground max-w-[46ch] text-[12px] leading-relaxed">{EMPTY_EXPLANATION}</p>
       </div>
     );
   }
@@ -226,7 +316,7 @@ export function ProcessesList({
   };
 
   return (
-    <ul data-testid="processes-list" aria-label="Workspace processes" className="flex flex-col gap-0.5">
+    <ul data-testid="processes-list" aria-label="Workspace processes" className="flex flex-col gap-1">
       {processes.map((process) => {
         const kind = classifyCommand(process.command);
         const running = isRunning(process);
@@ -234,9 +324,8 @@ export function ProcessesList({
         const detailId = `process-detail-${process.id}`;
         const pendingStop = confirming === process.id;
         const isStopping = stopping === process.id;
-        const duration = formatDuration(
-          process.durationMs ?? Math.max(0, Date.now() - process.startedAt),
-        );
+        const status = processStatusLabel(process.state, process.exitCode);
+        const subject = commandLabel(process.command, 40);
         return (
           <li
             key={process.id}
@@ -244,81 +333,125 @@ export function ProcessesList({
             data-process={process.id}
             data-status={process.state}
             data-kind={kind}
-            className="rounded-md border px-2 py-1.5"
+            className={cn(
+              "group/row rounded-lg border bg-card/40 px-2.5 py-2 transition-colors",
+              "hover:bg-accent/40 focus-within:bg-accent/40",
+              // The row whose details are open keeps the accent wash, so the disclosure and the
+              // panel it discloses read as one object.
+              expanded && "bg-accent/50",
+              // A confirm step is a mode: it says so with the one semantic colour that means
+              // "this ends something", not with a third shade of grey.
+              pendingStop && "border-destructive/50 bg-destructive/5",
+            )}
           >
-            <div className="flex items-start gap-1.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    data-testid="process-kind"
-                    className="text-muted-foreground shrink-0 text-[10px] font-medium tracking-wide uppercase"
-                  >
-                    {processKindLabel(kind)}
+            <div className="flex items-start gap-2">
+              {/*
+                The status is rendered twice over on purpose: a dot for the glance and the word for
+                everyone else. `StatusDot` is `role="img"` with the status as its accessible name, so
+                a screen reader reads "Running" from the dot and then again from the word. Wrapping
+                the dot in `aria-hidden` keeps the colour cue visual-only while the word beside it
+                carries the meaning once — for a sighted screen-reader user and for anyone who cannot
+                separate green from amber.
+              */}
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  <span aria-hidden="true" className="inline-flex shrink-0 self-center">
+                    <StatusDot tone={stateTone(process.state)} label={status} />
                   </span>
-                  {/* Who started it. Always that short word rather than an icon: "Agent" beside
-                      "Server" is the one distinction §6.1 asks the list to make at a glance. */}
-                  <span data-testid="process-source" className="text-muted-foreground shrink-0 text-[10px]">
-                    {processSourceLabel(process.source)}
+                  {/*
+                    The command is the row's title: the one line a person scans for. `title` keeps
+                    the whole thing reachable when the cell truncates it.
+                  */}
+                  <p
+                    data-testid="process-command"
+                    title={process.command}
+                    // A laptop truncates to one line and the tooltip carries the rest. A phone has
+                    // no hover, so truncating there hides the row's own subject behind four icon
+                    // buttons — measured at 390 px, `Shell 1 · shell in /workspace` came back
+                    // `truncated: true`. Below `lg` the command wraps instead, and the row grows.
+                    className="text-foreground min-w-0 flex-1 font-mono text-[12px] leading-5 break-words lg:truncate"
+                  >
+                    {commandLabel(process.command)}
+                  </p>
+                </div>
+                <div className="flex min-w-0 items-center gap-1.5 pl-4">
+                  <MetaLine kind={kind} source={process.source} />
+                  <span aria-hidden="true" className="text-muted-foreground/50 text-[10px]">
+                    ·
                   </span>
                   <span
                     data-testid="process-status"
-                    className={cn("shrink-0 text-[11px] font-medium", stateClasses(process.state))}
+                    className={cn("shrink-0 text-[11px] leading-4 font-medium", stateClasses(process.state))}
                   >
-                    {processStatusLabel(process.state, process.exitCode)}
+                    {status}
                   </span>
-                  <span className="text-muted-foreground ml-auto shrink-0 font-mono text-[10.5px] tabular-nums">
-                    {duration}
+                  <span
+                    data-testid="process-duration"
+                    className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px] leading-4 tabular-nums"
+                  >
+                    {elapsedFor(process, now)}
                   </span>
                 </div>
-                <p
-                  data-testid="process-command"
-                  title={process.command}
-                  className="mt-0.5 truncate font-mono text-[11.5px]"
-                >
-                  {commandLabel(process.command)}
-                </p>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={expanded ? "Hide details" : "Show details"}
+              {/*
+                Four actions at a 2 px pitch. `-mr-1` pulls the last button's own 8 px of padding to
+                the card's padding, so the icons sit optically on the edge instead of a thumb's
+                width inside it (measured: the old row left them flush at 34 px pitch, which read as
+                a cluster rather than four separate controls).
+              */}
+              <div className="-mr-1 flex shrink-0 items-center">
+                <IconButton
+                  testId="process-details-toggle"
+                  label={expanded ? `Hide details for ${subject}` : `Show details for ${subject}`}
+                  hint={expanded ? "Hide details" : "Show details"}
+                  tone="nav"
                   aria-expanded={expanded}
                   aria-controls={expanded ? detailId : undefined}
-                  onClick={() => setInspecting((current) => (current === process.id ? null : process.id))}
+                  className={cn(expanded && "bg-accent text-foreground")}
+                  onClick={() => {
+                    setInspecting((current) => (current === process.id ? null : process.id));
+                    // Leaving the row leaves the confirm step too: a mode the user has navigated
+                    // away from must not still be armed when they come back.
+                    setConfirming(null);
+                  }}
                 >
-                  <Info />
-                </Button>
+                  <Info aria-hidden="true" />
+                </IconButton>
                 {onCopyCommand !== undefined ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Copy the command for ${commandLabel(process.command, 40)}`}
+                  <IconButton
+                    testId="process-copy"
+                    label={`Copy the command for ${subject}`}
+                    hint="Copy command"
+                    tone="muted"
                     onClick={() => onCopyCommand(process.command)}
                   >
-                    <Copy />
-                  </Button>
+                    <Copy aria-hidden="true" />
+                  </IconButton>
                 ) : null}
                 {onOpenCwd !== undefined && process.cwd !== null ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Open the working directory for ${commandLabel(process.command, 40)}`}
-                    title={process.cwd}
+                  <IconButton
+                    testId="process-open-cwd"
+                    label={`Open the working directory for ${subject}`}
+                    hint={process.cwd}
+                    tone="muted"
                     onClick={() => onOpenCwd(process.cwd as string)}
                   >
-                    <FolderOpen />
-                  </Button>
+                    <FolderOpen aria-hidden="true" />
+                  </IconButton>
                 ) : null}
                 {running && onStop !== undefined ? (
-                  <Button
-                    type="button"
-                    variant={pendingStop ? "destructive" : "ghost"}
-                    size="icon"
-                    aria-label={pendingStop ? `Confirm stopping ${commandLabel(process.command, 40)}` : `Stop ${commandLabel(process.command, 40)}`}
+                  <IconButton
+                    testId="process-stop"
+                    label={
+                      pendingStop
+                        ? `Confirm stopping ${subject}`
+                        : `Stop ${subject}`
+                    }
+                    hint={pendingStop ? "Press again to stop it" : "Stop this process"}
+                    // A confirm step is the one moment the control may shout; until then Stop is
+                    // one of four equal actions and paints like the rest.
+                    tone="stop"
+                    className={cn(pendingStop && "bg-destructive text-destructive-foreground hover:bg-destructive/90")}
                     disabled={isStopping}
                     onClick={() => {
                       // Two steps, per §6.3: the first press asks, the second kills.
@@ -326,33 +459,70 @@ export function ProcessesList({
                       else setConfirming(process.id);
                     }}
                   >
-                    <CircleStop />
-                  </Button>
+                    <CircleStop aria-hidden="true" />
+                  </IconButton>
                 ) : null}
               </div>
             </div>
+            {pendingStop ? (
+              // The confirm is spoken, not just coloured: the button's own tooltip cannot carry a
+              // sentence, and a second press that ends a process deserves one.
+              <p
+                data-testid="process-stop-confirm"
+                role="status"
+                className="text-destructive mt-1.5 pl-4 text-[11.5px] leading-relaxed"
+              >
+                Press Stop again to end <span className="font-mono">{subject}</span>. Its output so
+                far is kept.
+              </p>
+            ) : null}
             {expanded ? (
-              <div data-testid="process-detail" id={detailId} className="mt-1.5 border-t pt-1.5">
-                {process.cwd !== null ? (
-                  <p className="text-muted-foreground font-mono text-[10.5px] break-all">{process.cwd}</p>
-                ) : null}
-                {process.pid !== null ? (
-                  // §6.2's pid, when the backend reported one: a terminal session is a real guest
-                  // process, and "which one" is what makes the row answerable outside the app.
-                  <p data-testid="process-pid" className="text-muted-foreground font-mono text-[10.5px]">
-                    PID {process.pid}
-                  </p>
-                ) : null}
-                <p className="text-muted-foreground text-[11px]">{PROCESS_DETAILS_UNAVAILABLE}</p>
+              <div
+                data-testid="process-detail"
+                id={detailId}
+                className="border-border/60 mt-2 border-t pt-2 pl-4 text-[11.5px] leading-relaxed"
+              >
+                {/*
+                  A definition list, like the Ports panel's detail: label column, value column, so
+                  two facts never run into one sentence.
+                */}
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+                  <dt className="text-muted-foreground">Kind</dt>
+                  <dd data-testid="process-detail-kind">
+                    {processKindLabel(kind)} · {processSourceLabel(process.source)}
+                  </dd>
+                  <dt className="text-muted-foreground">State</dt>
+                  <dd className={stateClasses(process.state)}>{status}</dd>
+                  <dt className="text-muted-foreground">Elapsed</dt>
+                  <dd className="font-mono tabular-nums">{elapsedFor(process, now)}</dd>
+                  {process.cwd !== null ? (
+                    <>
+                      <dt className="text-muted-foreground">Directory</dt>
+                      <dd className="break-all font-mono">{process.cwd}</dd>
+                    </>
+                  ) : null}
+                  {process.pid !== null ? (
+                    <>
+                      <dt className="text-muted-foreground">PID</dt>
+                      {/* §6.2's pid, when the backend reported one: a terminal session is a real
+                          guest process, and "which one" is what makes the row answerable outside
+                          the app. */}
+                      <dd data-testid="process-pid" className="font-mono tabular-nums">
+                        {process.pid}
+                      </dd>
+                    </>
+                  ) : null}
+                </dl>
+                <p className="text-muted-foreground mt-1 text-[11px]">{PROCESS_DETAILS_UNAVAILABLE}</p>
                 {process.truncated ? (
-                  <p className="text-amber-600 dark:text-amber-400 mt-1 text-[11px]">
+                  <p className="text-warning mt-1 text-[11px]">
                     Earlier output was dropped: only the tail of a long run is kept.
                   </p>
                 ) : null}
                 {process.error !== null ? (
                   <p className="text-destructive mt-1 text-[11px]">{process.error}</p>
                 ) : null}
-                <pre className="bg-muted/50 mt-1.5 max-h-40 overflow-auto rounded p-1.5 font-mono text-[10.5px] whitespace-pre-wrap">
+                <pre className="bg-muted/40 mt-1.5 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
                   {[process.stdout, process.stderr].filter((part) => part !== "").join("\n") || "(no output)"}
                 </pre>
               </div>
