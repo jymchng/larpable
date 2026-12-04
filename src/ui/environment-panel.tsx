@@ -104,9 +104,15 @@ export function EnvironmentPanel({
         )}
 
         {!support.ok ? (
-          // In compact mode the popover's Requirements section already lists these problems
-          // (with the same wording, from the same report), so the card does not say them twice.
-          compact ? null : (
+          // Rendered in compact mode too, and that is a bug fix rather than a preference. The
+          // `compact ? null :` that used to be here skipped the warning on the grounds that "the
+          // popover's Requirements section already lists these problems" — a section that was removed
+          // at the user's request (see src/ui/system-status.tsx). Its only remaining caller is System
+          // Status, which passes `compact`, so the consequence was that a browser that cannot boot the
+          // machine was told so *nowhere*: the canonical "is everything working?" page said nothing and
+          // offered controls that cannot work. Offering a button that cannot work is the silent
+          // failure PRD §5.3 forbids, so the warning always renders.
+          (
           <div
             data-testid="support-problems"
             role="alert"
@@ -230,8 +236,9 @@ export function EnvironmentPanel({
   );
 
   if (compact) {
-    // No card, no header, no description: the popover's own "Machine" caption says what this
-    // is, and the controls are the reason it is here.
+    // No card, no header, no description: the caller's own caption says what this is, and the
+    // controls are the reason it is here. The support warning is part of `content`, so dropping the
+    // framing never drops it.
     return (
       <div data-testid="environment-panel" data-compact="true" className="space-y-1">
         {content}
