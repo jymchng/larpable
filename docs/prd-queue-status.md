@@ -4,8 +4,8 @@
 > Process Manager landed; both now record what the repository shows *after* it, and the suite-wide
 > statement in item 1 has been replaced with a measured result (below).
 >
-> **The whole test suite is green as of `94733d2`: `vitest run` → 243 files passed, 7 skipped;
-> 4067 tests passed, 8 skipped, 0 failed.** For many sessions this repo carried a list of nine
+> **The whole test suite is green as of `ac7cf86`: `vitest run` → 247 files passed, 7 skipped;
+> 4183 tests passed, 8 skipped, 0 failed.** For many sessions this repo carried a list of nine
 > "pre-existing" failing suites. All nine are resolved: one was a **real product bug** (an
 > unsupported browser was told nowhere that it cannot boot the machine — `environment-panel.tsx`
 > suppressed the warning in `compact` mode, believing a Requirements section listed it, and that
