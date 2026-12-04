@@ -2126,6 +2126,28 @@ The list above was accurate when written and is now done except the last item:
   unless asked. The behaviour is right (the app's `subagentDelegationFor` is the default that matters, and it
   is on for a user who has not switched it off) and the comment now says what happens.
 
+### The clause-by-clause audit, and what trusting the phase table cost (2026-12-05)
+
+The phase table said rows 4–7 were done. Four of them were. Auditing the PRD clause by clause against the
+code — rather than against the table — found six things the table hid. Each is recorded in
+`docs/evidence/prd09-concurrent-agents.md` with the measurement that found it:
+
+| Clause | Finding | State |
+| --- | --- | --- |
+| §12 | `host.instruct()` returned `{ok: true}` and **delivered nothing**. `runAgentLoop` had no inbound seam. The API lied in the one direction a caller cannot detect. | in progress |
+| §14.2 | Detail fields missing: task description, individual progress, tool calls, test report. | in progress |
+| §14.3 | Activity compression did not exist; `steps` was a bare count. | in progress |
+| §8.5 | Nothing shared dependency directories into a worktree, so **no subagent could run this repo's tests** and §8.6's "report tests executed" was structurally unsatisfiable. | in progress |
+| §13.4 | `recordWorkerFailure` and `decideRetry` have no caller in `src/`. Worse: the runner-throw path `return`ed **before** the worktree-preserve block, so a crashed run's worktree was never recorded through `planCleanup`. | in progress |
+| API hygiene | `InstruseOutcome` — a typo in an exported type of the host's public API. | fixed |
+
+An export-by-export reachability check, with a positive control (`planCancellation`'s 5 callers) so "zero
+callers" is a measurement rather than a broken grep, found six `cancellation.ts` exports with no caller.
+
+**The lesson, which is this PRD's own diagnosis repeating:** a module plus its tests is not a call path, and
+a phase table is not evidence. The first is why PRD 09 had 2759 lines and no capability; the second is why
+four finished phases sat next to three unfinished ones and the table said "done" for all seven.
+
 ### Next
 
 - **Nothing in PRD 09 has run in a real guest.** Every git fact, worktree and subagent loop is proved through
