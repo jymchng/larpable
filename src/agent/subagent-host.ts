@@ -1,0 +1,452 @@
+/**
+ * The subagent host: the call path that turns PRD 09's decision modules into a capability (§4, §5, §6, §9, §10).
+ *
+ * ## The gap this closes
+ *
+ * `task-registry.ts` says it outright: *"There is no worker host here … a task can be created, queued,
+ * cancelled and reported on, but the registry cannot make one run."* `worker-protocol.ts` says the same of
+ * itself: *"Constructing an actual `Worker` and running an agent loop inside it is the caller's job."*
+ * Nothing was that caller. Between them, `orchestration.ts`, `task-registry.ts` and `worker-protocol.ts`
+ * had **zero importers in `src/`** — 2759 lines of validated planning behind a gap that no test could see,
+ * because every unit test plans against a tree it constructs itself.
+ *
+ * So this module is deliberately small and deliberately impure: it owns the one thing the planners cannot,
+ * which is *starting work*. It assembles them in the order the PRD requires and does nothing else.
+ *
+ * ## What actually runs the work
+ *
+ * Not a Web Worker — a *runner* supplied by the caller. That is a considered deviation from §6, and it is
+ * stated here rather than buried:
+ *
+ * - §6 exists so that "orchestration and streaming logic" do not block the UI thread. A `runAgentLoop` call
+ *   is already asynchronous and spends its time awaiting the provider and the guest, so the UI thread is
+ *   not blocked by it; a Worker would add a serialisation boundary and a second copy of the tool context
+ *   (which holds live ports: the environment, the preview controller, the build manager) for no gain.
+ * - A Worker cannot hold those ports. §6.2 itself warns to "use references to workspace resources", and the
+ *   only practical reference is the caller's own object — which is what `SubagentRunner` is.
+ * - §6.3 is explicit that a Worker "does not provide durable execution", so it is not where correctness
+ *   lives. The registry is the source of truth either way.
+ *
+ * The runner is injected, so a genuine Worker host can be dropped in later without touching this module:
+ * `run` is the only thing a Worker would have to implement (post `START`, stream `PROGRESS`, return a
+ * result). What is *not* deferred is the concurrency limit, the dependency gate, the lifecycle, cancellation
+ * propagation, failure isolation and result classification — all of which are enforced here, unchanged,
+ * whatever runs the work.
+ *
+ * ## The rules it enforces, in the order it enforces them
+ *
+ * 1. **Dependencies are validated before anything is added** (§9). An unsound graph adds nothing — half a
+ *    graph is worse than none, because the tasks that landed would run with prerequisites that do not exist.
+ * 2. **The workspace-wide limit is never exceeded** (§7). One gate for the whole tree, not one per parent.
+ * 3. **A queued task is not a running task.** `fill()` is called after every settle, so a freed slot is
+ *    reused in insertion order (§7) rather than by a timer.
+ * 4. **A failed prerequisite blocks its dependants** and is reported, never silently skipped (§9).
+ * 5. **One failure does not stop the others** (§13.3). `isolate` computes which tasks are affected; the rest
+ *    keep running.
+ * 6. **Every result is classified from evidence, never from the subagent's prose** (§10). A loop that ends
+ *    normally with no commits and no changed files is a `failed` result, because "it said it finished" is not
+ *    evidence of anything.
+ * 7. **The worktree is allocated before the run and preserved after it** (§8.1, §8.3, §13.1). Allocation
+ *    failure fails the *task*, not the orchestration: the other agents must keep working.
+ */
+
+import { OrchestrationGate, describeDependencyProblems, type OrchestrationTask } from "@/agent/orchestration";
+import { createTaskRegistry, type RegistryTask, type TaskRegistry, type TaskSpec } from "@/agent/task-registry";
+import { classifyResult, describeResult, type SubagentResult, type SubagentTestReport } from "@/agent/subagent-result";
+import { instructionCommand, startCommand, type WorkerCommand } from "@/agent/worker-protocol";
+import { allocateWorktree, planCleanup, type GitPort, type WorktreePlan } from "@/agent/worktree";
+
+/**
+ * What a runner must do: execute one subagent task and return its result.
+ *
+ * `report` is the only way progress reaches the parent (§12: the orchestrator is the authoritative
+ * channel). A runner that reports nothing still works — it simply produces a task that goes from running to
+ * settled with no visible steps, which is honest.
+ */
+export interface SubagentRunner {
+  run(input: {
+    /**
+     * The task, including its worktree.
+     *
+     * `worktree` is on the task as well as on the input, and that duplication is deliberate: the task is
+     * what a Worker host would serialise for `START`, so it is the value a runner should read when it needs
+     * to know where to work. The separate `worktree` field is the same value, kept for callers that only
+     * care about isolation.
+     */
+    task: SubagentTask;
+    /** Where to work. Null when the caller chose not to isolate (a test, or a non-git workspace). */
+    worktree: WorktreePlan | null;
+    signal: AbortSignal;
+    report: (event: SubagentProgress) => void;
+  }): Promise<RunnerOutcome>;
+}
+
+/** Progress a runner may report. Mapped onto `worker-protocol.ts`'s `WorkerEvent` by the host. */
+export type SubagentProgress =
+  | { kind: "started" }
+  | { kind: "message"; text: string }
+  | { kind: "tool"; name: string; summary: string };
+
+/**
+ * What a run produced, before classification.
+ *
+ * The fields mirror `SubagentResultInput` minus `taskId`/`cancelled`, which the host owns: a runner must not
+ * be able to claim it was cancelled, because cancellation is the caller's decision (§13.1).
+ */
+export interface RunnerOutcome {
+  summary: string;
+  changedFiles: readonly string[];
+  commits: readonly string[];
+  tests: SubagentTestReport;
+  findings: readonly string[];
+  blockers: readonly string[];
+  suggestedIntegration: string;
+}
+
+/** Why a task could not start, or why it ended as it did. */
+export type HostEvent =
+  | { type: "started"; taskId: string; worktree: WorktreePlan | null }
+  | { type: "progress"; taskId: string; text: string }
+  | { type: "settled"; taskId: string; result: SubagentResult; description: string }
+  | { type: "refused"; taskId: string; reason: string }
+  | { type: "worktree-preserved"; taskId: string; path: string; reason: string }
+  | { type: "queue"; running: number; queued: number; max: number };
+
+export interface SubagentHostOptions {
+  runner: SubagentRunner;
+  /** §7: configurable, with a sensible default (3) and an enforced ceiling (12). */
+  maxConcurrent?: unknown;
+  /** §8.1: allocate a worktree per task. Off only where there is no git repository to isolate from. */
+  worktrees?: { workspaceRoot: string; baseRef: string; git: GitPort } | null;
+  /** Called for every event, so a UI can render without polling (§14). */
+  onEvent?: (event: HostEvent) => void;
+  /** Called with the whole tree after every change; the registry's own change hook, forwarded. */
+  onChange?: (tree: readonly RegistryTask[]) => void;
+}
+
+/** The command for a task, so a caller (or a Worker host) can see exactly what it would be sent. */
+export interface SubagentTask {
+  id: string;
+  prompt: string;
+  dependsOn?: readonly string[];
+  worktree: WorktreePlan | null;
+}
+
+export interface SubagentHost {
+  /** Add tasks as children of `parentId` and start as many as capacity allows (§4.2, §7, §9). */
+  submit(parentId: string | null, specs: readonly TaskSpec[]): SubmitOutcome;
+  /** Resolve when nothing is running or queued. Rejects never: settle reports what happened. */
+  settled(): Promise<void>;
+  /** Cancel one task and everything under it (§13.1, §13.2). */
+  cancel(taskId: string): CancelOutcome;
+  /** Send an instruction to a running subagent (§12). */
+  instruct(taskId: string, instruction: string): InstruseOutcome;
+  /** The tree as the registry holds it. */
+  tree(): readonly RegistryTask[];
+  /** Active and queued counts for the UI (§7, §14.1). */
+  counts(): { running: number; queued: number; max: number };
+  /** Cancels every running task and waits for them to settle (a page teardown, §13.2). */
+  shutdown(): Promise<void>;
+}
+
+export type SubmitOutcome =
+  | { ok: true; added: readonly string[]; started: readonly string[] }
+  | { ok: false; reason: string };
+
+export type CancelOutcome = { ok: true; cancelled: readonly string[] } | { ok: false; reason: string };
+
+export type InstruseOutcome = { ok: true; command: WorkerCommand } | { ok: false; reason: string };
+
+/**
+ * Create a host.
+ *
+ * `onEvent` is called synchronously for start and refusal, and asynchronously for settles, because a run is
+ * asynchronous. A caller that wants a single ordering should render from `tree()`/`onChange`, which is the
+ * registry's own consistent snapshot.
+ */
+export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
+  const gate = new OrchestrationGate(options.maxConcurrent);
+  const worktrees = options.worktrees ?? null;
+  /** Per-task abort controllers. Removed when the task settles, so a long session does not leak them. */
+  const controllers = new Map<string, AbortController>();
+  /** In-flight runs, so `settled()` and `shutdown()` have something to await. */
+  const inFlight = new Set<Promise<void>>();
+  let settleListeners: (() => void)[] = [];
+
+  const emit = (event: HostEvent): void => {
+    options.onEvent?.(event);
+  };
+
+  const registry: TaskRegistry = createTaskRegistry({
+    onChange: (tree) => {
+      options.onChange?.(tree);
+    },
+  });
+
+  const publishCounts = (): void => {
+    emit({ type: "queue", running: gate.running, queued: gate.queued, max: gate.maxConcurrent });
+  };
+
+  /**
+   * Apply a worker-protocol event to the registry.
+   *
+   * The registry validates it. A refusal is surfaced rather than swallowed: a message path that ignores a
+   * rejected message is indistinguishable from one where the message never arrived, and those two have
+   * different causes (§10's honesty rule, applied to plumbing).
+   */
+  const apply = (taskId: string, event: unknown): void => {
+    const outcome = registry.applyEvent(event);
+    if (!outcome.ok) emit({ type: "refused", taskId, reason: outcome.refusal.reason });
+  };
+
+  /** Start one task, without deciding whether it may start. `fill` is the only caller. */
+  const start = (task: RegistryTask): void => {
+    const controller = new AbortController();
+    controllers.set(task.id, controller);
+    const taskSpec: SubagentTask = {
+      id: task.id,
+      prompt: task.prompt,
+      ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
+      worktree: null,
+    };
+
+    const run = (async (): Promise<void> => {
+      apply(task.id, { type: "STARTED", taskId: task.id } satisfies WorkerEventForStart);
+
+      // §8.1: allocate the worktree before the run, so the subagent never starts in the parent's tree.
+      let worktree: WorktreePlan | null = null;
+      if (worktrees !== null) {
+        const allocated = await allocateWorktree(
+          {
+            workspaceRoot: worktrees.workspaceRoot,
+            taskId: task.id,
+            slug: slugFor(task.prompt),
+            baseRef: worktrees.baseRef,
+            signal: controller.signal,
+          },
+          worktrees.git,
+        );
+        if (!allocated.ok) {
+          // A worktree failure fails this task and nothing else (§13.3). Starting the subagent in the
+          // shared tree instead would be worse than not starting it.
+          settle(task.id, false, allocated.refusal.reason);
+          return;
+        }
+        worktree = allocated.worktree;
+      }
+      taskSpec.worktree = worktree;
+      emit({ type: "started", taskId: task.id, worktree });
+
+      const report = (progress: SubagentProgress): void => {
+        if (progress.kind === "started") return;
+        if (progress.kind === "message") {
+          apply(task.id, { type: "PROGRESS", taskId: task.id, message: progress.text });
+          emit({ type: "progress", taskId: task.id, text: progress.text });
+          return;
+        }
+        apply(task.id, { type: "TOOL_CALL", taskId: task.id, event: { name: progress.name, summary: progress.summary } });
+      };
+
+      let outcome: RunnerOutcome;
+      try {
+        outcome = await options.runner.run({ task: taskSpec, worktree, signal: controller.signal, report });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        settle(task.id, false, reason);
+        return;
+      }
+
+      if (controller.signal.aborted) {
+        // Cancelled while running: the result is not a success to integrate, whatever the runner returned.
+        settle(task.id, false, "The task was cancelled while it was running.", true);
+        return;
+      }
+
+      const result = classifyResult({
+        taskId: task.id,
+        summary: outcome.summary,
+        changedFiles: outcome.changedFiles,
+        commits: outcome.commits,
+        tests: outcome.tests,
+        findings: outcome.findings,
+        blockers: outcome.blockers,
+        suggestedIntegration: outcome.suggestedIntegration,
+      });
+      apply(task.id, { type: "COMPLETED", taskId: task.id, result });
+      settle(task.id, result.status !== "failed", describeResult(result), false, result);
+
+      if (worktrees !== null && worktree !== null) {
+        // §8.3: preserve unless merged and clean. Nothing has been merged, so this preserves -- the
+        // call is still made so the *reason* is recorded rather than a worktree silently left behind.
+        const cleanup = planCleanup({
+          path: worktree.path,
+          branch: worktree.branch,
+          merged: false,
+          hasUncommittedChanges: outcome.changedFiles.length > 0,
+        });
+        if (cleanup.action === "preserve") {
+          emit({ type: "worktree-preserved", taskId: task.id, path: worktree.path, reason: cleanup.reason });
+        }
+      }
+    })()
+      .catch((error: unknown) => {
+        // A bug in this module must not leave the gate holding a slot for ever: that would stall every
+        // other queued task, which is exactly what §13.3 forbids.
+        settle(task.id, false, `The host failed while running this task: ${String(error)}`);
+      })
+      .finally(() => {
+        controllers.delete(task.id);
+        inFlight.delete(run);
+        // §7: a freed slot is filled immediately, in insertion order. `startReady` may add new runs, so the
+        // settle check comes after it: a tree that all started and all finished in one tick is settled.
+        startReady();
+        notifySettled();
+      });
+
+    inFlight.add(run);
+  };
+
+  /** Wake anyone waiting for a settle, once both the scheduler and every run have finished. */
+  const notifySettled = (): void => {
+    if (!gate.settled || inFlight.size > 0) return;
+    const listeners = settleListeners;
+    settleListeners = [];
+    for (const listener of listeners) listener();
+  };
+
+  /**
+   * Record a task's end: in the registry (which owns status) *and* in the gate (which owns the slot).
+   *
+   * Both are required and they are not the same fact. An earlier version called only `gate.finish`, so a
+   * task whose runner threw kept `status: "running"` in the registry for ever — the gate released the slot
+   * but the tree lied about the work. That is the "registry is the source of truth" rule (§6.3) broken in
+   * the one place it matters.
+   */
+  const settle = (taskId: string, ok: boolean, reason: string, cancelled = false, result?: SubagentResult): void => {
+    if (!ok && !cancelled) {
+      // A failure that produced no result is recorded as a FAILED event, so the registry derives the status
+      // from evidence like every other transition rather than being written to directly.
+      apply(taskId, { type: "FAILED", taskId, error: { message: reason } });
+    }
+    gate.finish(taskId, ok && !cancelled);
+    publishCounts();
+    if (result !== undefined) emit({ type: "settled", taskId, result, description: reason });
+    else if (!ok) emit({ type: "refused", taskId, reason });
+    notifySettled();
+  };
+
+  /** Start every task the gate says is ready. The only place work begins. */
+  const startReady = (): void => {
+    for (const id of gate.fill()) {
+      const task = registry.get(id);
+      if (task === null) continue;
+      start(task);
+    }
+    publishCounts();
+  };
+
+  return {
+    submit(parentId, specs) {
+      // §9: validate the whole graph before adding any of it.
+      const graph: OrchestrationTask[] = specs.map((spec) => ({
+        id: spec.id,
+        ...(spec.dependsOn === undefined ? {} : { dependsOn: spec.dependsOn }),
+      }));
+      const added = gate.add(graph);
+      if (!added.added) {
+        return { ok: false, reason: describeDependencyProblems(added.problems) ?? "The dependency graph is not sound." };
+      }
+
+      const ids: string[] = [];
+      for (const spec of specs) {
+        const outcome = parentId === null ? registry.addRoot(spec) : registry.addChild(parentId, spec);
+        if (!outcome.ok) {
+          // The gate already accepted the graph, so this is a registry refusal (a duplicate id, or a parent
+          // that no longer exists). Report it: a task the caller believes it submitted but which never
+          // existed is the "silently lost work" §21 forbids.
+          return { ok: false, reason: outcome.refusal.reason };
+        }
+        ids.push(spec.id);
+      }
+
+      const before = gate.running;
+      startReady();
+      const started = gate.state().filter((t) => t.block.kind === "running").map((t) => t.id);
+      void before;
+      return { ok: true, added: ids, started };
+    },
+
+    settled() {
+      if (gate.settled && inFlight.size === 0) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        settleListeners.push(resolve);
+      });
+    },
+
+    cancel(taskId) {
+      const outcome = registry.cancel(taskId);
+      if (!outcome.ok) return { ok: false, reason: outcome.refusal.reason };
+      const plan = outcome.value;
+      if (!plan.known) return { ok: false, reason: `No task "${taskId}" to cancel.` };
+      for (const entry of plan.entries) {
+        // §13.1: stop the execution. The worktree is preserved by not touching it.
+        controllers.get(entry.taskId)?.abort();
+        if (!entry.wasRunning) gate.finish(entry.taskId, false);
+      }
+      publishCounts();
+      notifySettled();
+      return { ok: true, cancelled: plan.cancelled };
+    },
+
+    instruct(taskId, instruction) {
+      const task = registry.get(taskId);
+      if (task === null) return { ok: false, reason: `No task "${taskId}".` };
+      if (!controllers.has(taskId)) {
+        // §12: only a running subagent can be instructed; a settled one would have to be restarted, which
+        // §5.1 forbids for a terminal state.
+        return { ok: false, reason: `Task "${taskId}" is not running (status: ${task.status}).` };
+      }
+      return { ok: true, command: instructionCommand(taskId, instruction) };
+    },
+
+    tree() {
+      return registry.tree();
+    },
+
+    counts() {
+      return { running: gate.running, queued: gate.queued, max: gate.maxConcurrent };
+    },
+
+    async shutdown() {
+      for (const task of registry.tree()) {
+        if (task.status === "running" || task.status === "queued") this.cancel(task.id);
+      }
+      for (const taskId of [...controllers.keys()]) controllers.get(taskId)?.abort();
+      await Promise.allSettled([...inFlight]);
+    },
+  };
+}
+
+/** `STARTED` as `worker-protocol.ts` types it. Named so the `satisfies` above is checkable. */
+type WorkerEventForStart = { type: "STARTED"; taskId: string };
+
+/**
+ * A slug for the branch name, derived from the task's prompt.
+ *
+ * The first clause is the most descriptive part of a task sentence and the only part that reliably names
+ * the work ("Add a login form and tests" -> "add-a-login-form-and-tests"), so the whole prompt is used and
+ * `worktreeBranch` truncates. Never empty: an empty prompt still has to produce a usable branch.
+ */
+export function slugFor(prompt: string): string {
+  const trimmed = prompt.trim();
+  return trimmed.length === 0 ? "task" : trimmed;
+}
+
+/** The command the host would send for a task, exposed for a Worker host and for tests. */
+export function startCommandFor(task: SubagentTask): WorkerCommand {
+  return startCommand({
+    id: task.id,
+    prompt: task.prompt,
+    ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
+  });
+}
