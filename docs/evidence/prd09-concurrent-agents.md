@@ -59,6 +59,17 @@ Counts (`vitest run`, per file):
 
 **306 tests pass** across the 13 PRD 09 and runtime suites; `tsc -p tsconfig.json --noEmit` exits 0.
 
+**And the whole repository is green with all eight phases landed**, which is the check that PRD 09 did not
+subtly break anything else: on the landing branch at `43f0f0d`,
+
+```
+Test Files  261 passed | 7 skipped (268)
+     Tests  4439 passed | 8 skipped (4447)   exit 0   4m37s
+```
+
+For comparison, the same suite on `main` before this work was 4323 passed / 8 skipped — so PRD 09 adds 116
+tests and removes none.
+
 ### The one mutation that survives, and why it is not a hole
 
 Deleting the host's own `controller.signal.aborted` check still reports a cancelled task as `cancelled`,
