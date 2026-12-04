@@ -29,6 +29,7 @@ function record(extra: Partial<ProcessInfo> = {}): ProcessInfo {
     stderr: "",
     cwd: "/home/user/project",
     source: "agent",
+    pid: null,
     startedAt: 0,
     durationMs: 1200,
     truncated: false,
@@ -270,6 +271,27 @@ describe("ProcessesList", () => {
       );
     });
     expect(el.querySelector('[data-testid="process-detail"]')?.textContent).toContain("/srv/app");
+  });
+
+  it("shows the pid when the backend reported one, and says nothing when it did not", () => {
+    // PRD 08 §6.2: a pid only when the backend can provide one. A terminal session can; an agent
+    // command cannot. Printing "PID null" would be worse than printing nothing.
+    const withPid = render(<ProcessesList processes={[record({ pid: 4242, source: "terminal" })]} />);
+    act(() => {
+      withPid.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    expect(withPid.querySelector('[data-testid="process-pid"]')?.textContent).toContain("4242");
+
+    const without = render(<ProcessesList processes={[record({ pid: null })]} />);
+    act(() => {
+      without.querySelector('button[aria-label="Show details"]')?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+    });
+    // The note mentions "PIDs" in the abstract, so the assertion is on the row itself: no pid line.
+    expect(without.querySelector('[data-testid="process-pid"]')).toBeNull();
   });
 
   it("shows the output tail, the truncation warning and the error in the detail", () => {

@@ -1,5 +1,33 @@
 # Progress
 
+## Fixed: the process manager's pid, and a wrong comment that hid it (2026-12-03)
+
+`ProcessInfo.pid` was `null` for every terminal session, and three separate files said why: the
+adapter "genuinely does not report one". That was false. `KernelPtyLike` — the structural type written
+by reading unkernel's own `dist/web.d.mts` — has `readonly pid: number`, and `openShell` returns the
+pty object directly, so the number was there at every step and dropped at each one:
+
+- `TerminalSession` had no `pid` field, so the adapter's value was invisible to callers.
+- `terminal-process.ts` passed no pid to `registry.track()`.
+- `ProcessInfo` had no `pid` field at all, so the record could not hold one.
+- The panel therefore printed `PROCESS_DETAILS_UNAVAILABLE` and nothing else.
+
+**The wrong comment is the interesting part.** Someone wrote a confident sentence about what the
+backend could not do, three files repeated it, and it stopped anyone looking — me included, since I
+told the user in an earlier turn that the PID was "genuinely unavailable" on the strength of that
+comment. A comment that explains an absence is not evidence of the absence. The fix started by reading
+`unkernel-kernel.ts` instead of trusting the prose.
+
+**Kept honest.** §6.2 says include a pid only when the backend can reliably provide one. That holds
+precisely: the pty surface has one, the piped surface (`spawn(..., { pty: false })`) does not. So an
+agent command still records `pid: null`, and a test pins that so a later change cannot invent one.
+`FakeShellSession` reports `null` rather than a fake number, so no test can pass by asserting the fake.
+
+**Verified.** 4 mutations, one per link in the chain (record drops it, forwarding drops it, panel hides
+it, agent command invents one) — all caught. 312 tests across the terminal and process suites.
+
+**Still not available:** resource usage and ports, which the backend genuinely does not report.
+
 ## Fixed: the preview chrome's missing focus rings (2026-12-03)
 
 `tests/icon-buttons.test.tsx` had been failing with 29 findings for several sessions; I had recorded

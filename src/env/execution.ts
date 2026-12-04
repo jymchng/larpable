@@ -108,6 +108,15 @@ export interface TerminalSession {
   kill(signal?: string): void;
   /** Hang up the session; resolves once the connection is gone. */
   close(): Promise<void>;
+  /**
+   * The guest's process id for the shell, when the backend reports one (PRD 08 §6.2).
+   *
+   * The pty surface of the kernel carries this (`KernelPtyLike.pid`), and the process manager's
+   * note used to say the adapter "genuinely does not report one" — which was wrong: the adapter
+   * had it all along and dropped it here. `null` is reserved for a backend that really has no pid,
+   * so a caller can say "not reported" instead of printing a fabricated number.
+   */
+  readonly pid: number | null;
 }
 
 export interface ShellOptions {

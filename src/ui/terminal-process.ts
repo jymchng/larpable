@@ -57,6 +57,7 @@ export function trackTerminalProcess(
   registry: ProcessRegistry | null | undefined,
   request: TerminalProcessRequest,
   stop: () => void,
+  pid?: number | null,
 ): { id: string | null; finish: (exitCode?: number | null) => void } {
   if (registry == null) return { id: null, finish: () => undefined };
   const source: ProcessSource = "terminal";
@@ -67,6 +68,9 @@ export function trackTerminalProcess(
     // the user is looking at rather than a copy of it.
     stop,
     source,
+    // The pty's own pid (PRD 08 §6.2). The process manager used to say the adapter reported none;
+    // it does, and dropping it there left the row unable to say which guest process it described.
+    ...(pid === undefined ? {} : { pid }),
   });
   return {
     // Exposed so a caller (and a test) can act on the row without searching the list for it.

@@ -1288,6 +1288,9 @@ function ShellTab({
           processes,
           { label: tab.label, shell: null, cwd },
           () => session?.kill(),
+          // The pty's own pid, so the process manager's row identifies a real guest process
+          // (PRD 08 §6.2). `null` when the backend does not report one.
+          session.pid ?? null,
         );
         finishTracked = tracked.finish;
 

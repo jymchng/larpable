@@ -54,6 +54,15 @@ export interface ProcessInfo {
    * without every reader changing.
    */
   source: ProcessSource;
+  /**
+   * The guest's process id, when the backend reports one (PRD 08 §6.2).
+   *
+   * §6.2 says to include a pid "only when the backend can reliably provide them", and for a
+   * terminal session it can: the pty surface of the kernel carries `pid` and the adapter returns the
+   * pty object directly. This field was absent, and the note below claimed the adapter had no pid —
+   * both were wrong. `null` stays meaningful for a process the backend cannot identify.
+   */
+  pid: number | null;
   state: ProcessState;
   /** Exit status once finished, `null` while running or after a signal. */
   exitCode: number | null;
@@ -116,6 +125,9 @@ export class ProcessRegistry {
       command,
       cwd: options.cwd ?? null,
       source: options.source ?? "agent",
+      // A piped command runs through `spawn(..., { pty: false })`, whose surface carries no pid —
+      // so null here is the truth, not a placeholder. Only the pty surface reports one.
+      pid: null,
       state: "running",
       exitCode: null,
       stdout: "",
@@ -289,9 +301,9 @@ export class ProcessRegistry {
    * no exit status until the shell ends. So it is tracked rather than started — the caller keeps
    * ownership and reports back through the returned handle.
    *
-   * This is not a pretend record. `pid` stays `null` because the adapter genuinely does not report
-   * one (see §6.2 and the panel's note), and `terminate` on a tracked process calls the caller's
-   * own `stop` instead of aborting a controller that never existed. What the record is good for is
+   * This is not a pretend record. The caller passes the pty's own `pid` when it has one, and
+   * `terminate` on a tracked process calls the caller's own `stop` instead of aborting a controller
+   * that never existed. What the record is good for is
    * exactly what §6 asks: a list of what is running, which shell it belongs to, and a way to end
    * it — from one place rather than two.
    */
@@ -303,6 +315,8 @@ export class ProcessRegistry {
     stop: () => void;
     /** Who started it. A terminal session is `"terminal"`; the default is for other callers. */
     source?: ProcessSource;
+    /** The guest's pid for the session, when the caller has one (PRD 08 §6.2). */
+    pid?: number | null;
   }): {
     id: string;
     /** Mark the session ended. Idempotent: a pty can end by exiting *and* by being closed. */
@@ -314,6 +328,7 @@ export class ProcessRegistry {
       command: session.command,
       cwd: session.cwd ?? null,
       source: session.source ?? "terminal",
+      pid: session.pid ?? null,
       state: "running",
       exitCode: null,
       // No capture: the transcript already exists twice (xterm and the pane's mirror), and a

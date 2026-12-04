@@ -336,6 +336,13 @@ export function ProcessesList({
                 {process.cwd !== null ? (
                   <p className="text-muted-foreground font-mono text-[10.5px] break-all">{process.cwd}</p>
                 ) : null}
+                {process.pid !== null ? (
+                  // §6.2's pid, when the backend reported one: a terminal session is a real guest
+                  // process, and "which one" is what makes the row answerable outside the app.
+                  <p data-testid="process-pid" className="text-muted-foreground font-mono text-[10.5px]">
+                    PID {process.pid}
+                  </p>
+                ) : null}
                 <p className="text-muted-foreground text-[11px]">{PROCESS_DETAILS_UNAVAILABLE}</p>
                 {process.truncated ? (
                   <p className="text-amber-600 dark:text-amber-400 mt-1 text-[11px]">

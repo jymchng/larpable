@@ -49,6 +49,36 @@ describe("trackTerminalProcess", () => {
     expect(row?.command).toBe("Shell 1 · bash in /workspace");
   });
 
+  it("records the pty's pid, so the row names a real guest process (PRD 08 §6.2)", () => {
+    // The process manager's note used to claim the adapter reported no pid. It did: the kernel's
+    // pty surface carries one, and it was dropped at three layers before reaching this record.
+    const processes = registry();
+    trackTerminalProcess(processes, { label: "Shell 1", shell: "/bin/bash", cwd: "/workspace" }, () => undefined, 4242);
+    const [row] = processes.list();
+    expect(row?.pid).toBe(4242);
+  });
+
+  it("records no pid when the caller has none, rather than inventing one", () => {
+    // §6.2 permits the omission, and a fabricated pid is worse than a missing one: it would send a
+    // user to a `kill` that hits an unrelated process.
+    const processes = registry();
+    trackTerminalProcess(processes, { label: "Shell 1", shell: null, cwd: "/workspace" }, () => undefined);
+    expect(processes.list()[0]?.pid).toBeNull();
+  });
+
+  it("gives an agent command no pid, because the piped surface has none", () => {
+    // `spawn(..., { pty: false })` reports no pid; only the pty surface does. This pins which of the
+    // two registry paths can carry one, so a later "fill it in" cannot pretend otherwise.
+    const processes = registry();
+    // The record exists as soon as `start` is called, so the assertion needs no completion — the
+    // promise stays pending and the registry is discarded with the test.
+    void processes.start(
+      "npm run build",
+      () => new Promise(() => undefined),
+    );
+    expect(processes.list()[0]?.pid).toBeNull();
+  });
+
   it("leaves the agent's own records untouched", () => {
     // The registry is still the agent's; tracking must not change what it already does.
     const processes = registry();

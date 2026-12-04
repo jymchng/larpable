@@ -4,6 +4,25 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — process manager: the pid the backend was reporting all along
+
+### Fixed
+- **`ProcessInfo.pid` reported `null` for terminal sessions, on a false premise.** Three files in
+  sequence asserted the adapter "genuinely does not report one" — but the kernel's pty surface has a
+  `pid` (`KernelPtyLike.pid`), the adapter returns the pty object directly, and the number was simply
+  dropped at each layer. It now flows end-to-end: `TerminalSession.pid` declares it,
+  `terminal-process.ts` forwards it, `ProcessInfo.pid` holds it, and the panel's detail row prints
+  `PID 4242`.
+- **The comment claiming otherwise is corrected**, because a wrong comment is what let this survive:
+  the next reader would have trusted it and not looked.
+
+### Honest limits kept
+- An **agent command** still records `pid: null`, and that is now pinned: `spawn(..., { pty: false })`
+  reports no pid, so only the pty surface can supply one. A test asserts the piped path stays null, so
+  a later "fill it in" cannot invent one.
+- The `FakeShellSession` reports `pid: null` rather than a made-up number, so a test can never pass by
+  asserting the fake.
+
 ## [Unreleased] — preview chrome: focus rings and tooltips
 
 ### Fixed

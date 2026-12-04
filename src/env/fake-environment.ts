@@ -105,6 +105,13 @@ export type FakeCall =
  * asserting that some mock was called.
  */
 class FakeShellSession implements TerminalSession {
+  /**
+   * A fake host process the runtime never starts, so there is no real pid to report.
+   *
+   * `null` rather than a made-up number: a test that asserted a pid would then be asserting the
+   * fake, and a caller that prints "not reported" is the honest behaviour §6.2 asks for.
+   */
+  readonly pid: number | null = null;
   readonly output: ReadableStream<Uint8Array>;
   readonly ended: Promise<TerminalEnd>;
   readonly writes: string[] = [];
