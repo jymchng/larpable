@@ -1,5 +1,40 @@
 # Progress
 
+## PRD 07 P6: four defects found behind "unit-verified only" (2026-12-05)
+
+The note below was wrong twice: the build never stalled, and the click-through was not merely
+unverified — it was broken four ways. Full measurements in
+`docs/evidence/prd07-p6-console-clickthrough.md`.
+
+1. **"The build stalls" was false, and my instrument caused it.** The first probe sampled the
+   *user's* shell; `BuildManager` runs through pipes (`pty: false`), so terminal silence meant
+   nothing. It also quit the moment status reached `ok`, but the preview publishes *after* that
+   (300 s budget). Corrected probe, real guest: install 36 s→550 s, build 550 s→626 s, frame at
+   641 s, `SETTLED=frame`. Build compiles in ~76 s; `bun install` is the ~8.5 min.
+2. **Published builds captured nothing.** `previewBody` injected the capture shim *before*
+   rebasing, so its own `src` became `/__preview__/<id>/__preview__/capture-shim.js`; the worker
+   matches that path exactly, so the shim 404'd. `preview-body-shim.test.ts` had *locked the bug
+   in* with two `toContain` assertions the broken URL satisfies. Both fixed.
+3. **The bridge went deaf under StrictMode.** The listener was attached in the factory, `App`
+   created the bridge in `useMemo(…, [])` and disposed it in `useEffect`; StrictMode's simulated
+   unmount removed the only listener and `useMemo` never re-ran. Alive but deaf, permanently.
+   Now `attach()` is idempotent and resumable; probe after the fix: `ROWS=1, "1 message, 1 error"`.
+4. **Uncaught exceptions were never captured.** The shim patched `console.*`/`fetch`/XHR and
+   nothing else, so a bundle throwing during mount left the panel claiming the page logged nothing
+   — confident and false. Now handles `error` and `unhandledrejection`, 12/12 browser checks, each
+   handler independently mutation-pinned. (I found this because my own probe comment claimed the
+   shim handled `window.onerror`. It did not.)
+5. **Scaffolded projects emitted no source maps** (Vite defaults `build.sourcemap` to `false`), so
+   resolution could never work on the projects this app generates. All four templates fixed.
+
+Suite: **251 files, 4286 passed, 8 skipped, 0 failed** — including the two suites that had been
+red (`inspector-panel`, `dashboard-regions`).
+
+**Still not proven:** one uninterrupted live run of a *freshly scaffolded* project from error to
+opened file. Capture, resolution and the click itself are each proven separately. Two later combined
+runs returned `FRAME_PRESENT=false` on a box at 0 GB free / load ~10; those are recorded as
+inconclusive, **not** as product failures.
+
 ## PRD 07 P6: the error→source click-through exists now (2026-12-04)
 
 I had reported this blocked. That was wrong, and the error was worth naming: I said "there is no console
@@ -24,7 +59,13 @@ React on an ordered list) and dropping the level word. The second exposed a genu
 
 **The end-to-end run did NOT complete, and that is the recorded result.** `scripts/probe-console-live.mjs`
 booted the guest (`machine ready`), clicked Install & build, and then waited 10 minutes for a preview
-frame: `FRAME_PRESENT=false`, `EXIT=2`. So the click-through is **unit-verified only**. The probe's exit
+frame: `FRAME_PRESENT=false`, `EXIT=2`. So the click-through is **unit-verified only**.
+
+> **Superseded 2026-12-05.** The stall described here did not happen: the probe was reading the
+> user's shell while the build runs through pipes, and it stopped sampling before the preview
+> published. See the section at the top of this file and
+> `docs/evidence/prd07-p6-console-clickthrough.md`. What was actually blocking P6 was four defects
+> in the capture chain, all now fixed. The probe's exit
 codes exist to keep those apart — 2 is "could not look", 1 is "it is broken" — and this run is a 2, not a
 1: the build sat in "installing dependencies" (`probe-build-diag.mjs`, sampled every 15 s for 3.5 min)
 and never produced output, so no page existed to log anything. Nothing about the panel is implicated, and
