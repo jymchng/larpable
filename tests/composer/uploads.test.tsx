@@ -15,7 +15,7 @@ import { UPLOAD_NAME_MAX, numberedName, sanitizeUploadName, saveUpload } from ".
 import { Composer, type ComposerProps } from "../../src/ui/composer/composer";
 import { WorkspaceIntentsContext, createWorkspaceIntents } from "../../src/workspace/intents";
 import { createMemoryWorkspace } from "../workspace/memory-service";
-import { all, byTestId, click, dragEvent, mount, press, settle, typeInto, unmount } from "./helpers";
+import { all, byTestId, click, dragEvent, mount, press, settle, typeInto, unmount, waitFor } from "./helpers";
 
 let latest: ComposerDraft = EMPTY_DRAFT;
 
@@ -88,7 +88,10 @@ describe("Composer uploads", () => {
     const sent: ComposerSubmission[] = [];
     mount(<Harness service={service} onSubmit={(submission) => void sent.push(submission)} />);
     drop([new File(["hello upload"], "notes.txt", { type: "text/plain" }), new File([new Uint8Array([0, 1, 2])], "../../evil.bin")]);
-    await settle(20);
+    // Wait for the upload rather than sleeping 20 ms: reading a File is asynchronous, so a fixed
+    // sleep made this fail about one run in five (see `waitFor`'s comment in ./helpers).
+    await waitFor(() => service.files.has("uploads/notes (1).txt"), { what: "the first upload" });
+    await waitFor(() => service.files.has("uploads/evil.bin"), { what: "the second upload" });
     expect(decode(service.files.get("uploads/notes (1).txt"))).toBe("hello upload");
     expect(decode(service.files.get("uploads/notes.txt"))).toBe("already here");
     expect(service.files.has("uploads/evil.bin")).toBe(true);
@@ -127,7 +130,7 @@ describe("Composer uploads", () => {
     expect(paste([new File(["img"], "image.png", { type: "image/png" })], "caption").defaultPrevented).toBe(false);
     expect(latest.attachments).toEqual([]);
     expect(paste([new File(["img"], "image.png", { type: "image/png" })]).defaultPrevented).toBe(true);
-    await settle(20);
+    await waitFor(() => service.files.has("uploads/image.png"), { what: "the pasted image upload" });
     expect(service.files.has("uploads/image.png")).toBe(true);
     expect(latest.attachments[0]).toMatchObject({ kind: "workspace-file", path: "uploads/image.png", source: "upload" });
   });
@@ -142,7 +145,10 @@ describe("Composer uploads", () => {
     );
     act(() => intents.dispatch({ type: "attach", items: [{ path: "src/App.tsx", kind: "file" }] }));
     typeInto(input(), "look at @src/App.tsx");
-    await settle(20);
+    await waitFor(
+      () => latest.attachments.some((each) => each.kind === "workspace-file" && each.path === "src/App.tsx"),
+      { what: "the explorer attachment" },
+    );
     expect(latest.attachments).toEqual([expect.objectContaining({ kind: "workspace-file", path: "src/App.tsx", source: "explorer" })]);
     expect([...service.files.keys()]).toEqual(["src/App.tsx"]);
     expect(service.directories.has("uploads")).toBe(false);
@@ -154,7 +160,7 @@ describe("Composer uploads", () => {
     const sent: ComposerSubmission[] = [];
     mount(<Harness service={service} onSubmit={(submission) => void sent.push(submission)} />);
     drop([new File([new Uint8Array([0, 159, 146, 150])], "photo.png", { type: "image/png" })]);
-    await settle(20);
+    await waitFor(() => latest.attachments.length > 0, { what: "the local-file attachment" });
     expect(latest.attachments[0]).toMatchObject({ kind: "local-file", name: "photo.png", source: "local" });
     expect(service.files.size).toBe(0);
     typeInto(input(), "what is this?");
@@ -169,7 +175,8 @@ describe("Composer uploads", () => {
     vi.spyOn(service, "upload").mockRejectedValue(new Error("disk full"));
     mount(<Harness service={service} />);
     drop([new File(["x"], "a.txt")]);
-    await settle(20);
+    await waitFor(() => latest.attachments.length > 0, { what: "the fallback attachment" });
+    await waitFor(() => byTestId("composer-error") !== null, { what: "the upload error" });
     expect(latest.attachments[0]).toMatchObject({ kind: "local-file", name: "a.txt" });
     expect(byTestId("composer-error").textContent).toContain("Not saved to uploads/: a.txt (disk full)");
   });
