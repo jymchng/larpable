@@ -36,10 +36,12 @@
  * friendly names (`tool-names.ts`), with the raw wire id kept as secondary monospace text.
  */
 
-import { Activity, Check, ChevronRight, Code, Cpu, File, Layers, MonitorPlay, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
+import { Activity, Bot, Check, ChevronRight, Code, Cpu, File, Layers, MonitorPlay, RotateCcw, Search, ShieldCheck, SlidersHorizontal, Terminal, Wrench } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { SettingsPanel, PreviewSettingsFields, type PreviewFields } from "@/ui/settings-panel";
+import { Input } from "@/ui/components/input";
+import { DEFAULT_MAX_CONCURRENT, MAX_CONCURRENT_LIMIT, normaliseMaxConcurrent } from "@/agent/orchestration";
 import type { LlmSettings } from "@/llm/settings";
 import {
   EDITOR_FONT_SIZES,
@@ -47,7 +49,7 @@ import {
   type EditorPreferences,
   type EditorThemeKind,
 } from "@/ui/editor-preferences";
-import type { ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
+import type { SubagentPreferences, ThemeKind, WorkspacePresetKind } from "@/ui/preferences";
 import { useTerminalFontSize, setTerminalFontSize, TERMINAL_FONT_SIZES } from "@/ui/terminal-preferences";
 import type { SettingsSection } from "@/ui/surface";
 import { presetLabel, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
@@ -63,6 +65,8 @@ export interface SettingsPageProps {
   preview?: PreviewFields;
   /** The workspace code editor's appearance; absent when no editor is on screen to change. */
   editor?: EditorFields;
+  /** Delegation to subagents (PRD 09 §7, §15); absent when the host cannot persist. */
+  agents?: AgentFields;
   theme: ThemeKind;
   onThemeChange: (theme: ThemeKind) => void;
   preset: WorkspacePresetKind;
@@ -92,11 +96,27 @@ export interface EditorFields {
   onReset?: () => void;
 }
 
+/**
+ * The Agents section's body: PRD 09 §15's two switches that are real settings.
+ *
+ * The third of §15's list — worktree isolation — is deliberately *not* here: §8.1 says every
+ * subagent gets its own worktree and §15's last line says "do not expose unsafe settings that
+ * allow subagents to share a working tree", so it is not a preference at all. Automatic merge is
+ * likewise absent because §11.2 forbids merging on completion alone and there is no merge to
+ * switch on yet.
+ */
+export interface AgentFields {
+  preferences: SubagentPreferences;
+  /** A patch, for the same reason as `EditorFields`: a control must not reset what it does not draw. */
+  onChange: (patch: Partial<SubagentPreferences>) => void;
+}
+
 /** The DOM id each section carries, so `#section=…` deep links have a target to name. */
 export const SETTINGS_SECTION_ID: Record<SettingsSection, string> = {
   general: "settings-section-general",
   editor: "settings-section-editor",
   ai: "settings-section-ai",
+  agents: "settings-section-agents",
   preview: "settings-section-preview",
   diagnostics: "settings-section-diagnostics",
   advanced: "settings-section-advanced",
@@ -107,6 +127,7 @@ export function SettingsPage({
   onSettingsChange,
   preview,
   editor,
+  agents,
   theme,
   onThemeChange,
   preset,
@@ -295,6 +316,17 @@ export function SettingsPage({
               </div>
             ) : <p data-testid="settings-tools-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs"><Wrench aria-hidden="true" className="size-4 shrink-0" /> Tools unavailable — start or connect a project session to manage harness tools.</p>}
           </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title="Agents"
+          icon={<Bot aria-hidden="true" />}
+          testId="settings-section-agents"
+          sectionId={SETTINGS_SECTION_ID.agents}
+          highlighted={section === "agents"}
+          disclosure={disclosure}
+        >
+          <DelegationFields agents={agents} />
         </SettingsSection>
 
         {preview !== undefined ? (
@@ -572,6 +604,114 @@ function EditorSettingsFields({
           sampleIsDark ? "border-border bg-[#282c34] text-[#abb2bf]" : "border-border bg-muted/30 text-foreground",
         )}
       >{`const greeting = "hello";\nconsole.log(greeting);`}</pre>
+    </div>
+  );
+}
+
+/**
+ * PRD 09 §15's Agents controls: the delegation switch and the concurrency limit.
+ *
+ * The number field is a *draft* plus a committed value, the same shape `preview-settings.ts` uses
+ * for the preview port, because a clamped-on-every-keystroke field cannot be typed in: "12" passes
+ * through "1", and clamping that to the current limit would re-render the field with a lower number
+ * under the cursor. So the draft holds exactly what was typed and only blur or Enter commits it —
+ * through `normaliseMaxConcurrent`, which is the one rule the gate itself uses (1..12), so the field
+ * cannot store a value the scheduler would refuse. A draft that normalises to the value already in
+ * force is left alone rather than committed, which keeps a stray focus change from bumping a
+ * remembered preference.
+ *
+ * `agents` absent is a real state — `SettingsPage` renders in tests and in hosts that cannot persist
+ * — and it says so in one sentence instead of drawing a control that writes nowhere.
+ */
+function DelegationFields({ agents }: { agents: AgentFields | undefined }): ReactNode {
+  if (agents === undefined) {
+    return (
+      <p data-testid="settings-agents-unavailable" className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-3 py-4 text-xs">
+        <Bot aria-hidden="true" className="size-4 shrink-0" />
+        Delegation settings are unavailable in this session.
+      </p>
+    );
+  }
+  return <DelegationControls agents={agents} />;
+}
+
+function DelegationControls({ agents }: { agents: AgentFields }): ReactNode {
+  const { preferences, onChange } = agents;
+  const [draft, setDraft] = useState(String(preferences.maxConcurrent));
+  const [shown, setShown] = useState(preferences.maxConcurrent);
+  // A value changed elsewhere (a reset, a second tab's load) wins over the draft.
+  if (preferences.maxConcurrent !== shown) {
+    setShown(preferences.maxConcurrent);
+    setDraft(String(preferences.maxConcurrent));
+  }
+
+  /** Commit the draft, normalised. Empty input is not a number the user meant, so it reverts. */
+  const commit = () => {
+    if (draft.trim().length === 0) {
+      setDraft(String(preferences.maxConcurrent));
+      return;
+    }
+    // `Number`, not the raw string: `normaliseMaxConcurrent("3")` treats a string as absent and
+    // returns the default, which would make typing 3 silently store 3 only by coincidence of the
+    // default being 3. Converting here means the gate's rule sees a number and clamps it as one.
+    const normalised = normaliseMaxConcurrent(Number(draft));
+    setDraft(String(normalised));
+    if (normalised !== preferences.maxConcurrent) onChange({ maxConcurrent: normalised });
+  };
+
+  const on = preferences.enabled;
+  return (
+    <div className="space-y-2.5">
+      <label
+        htmlFor="settings-agents-enabled"
+        className="border-border hover:border-muted-foreground/30 focus-within:ring-ring/50 flex min-h-9 cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 outline-none focus-within:ring-[3px] max-lg:min-h-11"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="text-foreground block text-[12.5px] font-medium">Enable subagents</span>
+          <span className="text-muted-foreground block text-[11px] max-lg:text-xs leading-snug">
+            Off means the agent is never offered the delegation tools at all.
+          </span>
+        </span>
+        <span aria-hidden="true" className={cn("relative flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors", on ? "bg-primary" : "bg-muted-foreground/25")}>
+          <span className={cn("flex size-5 items-center justify-center rounded-full bg-background shadow-sm transition-transform", on && "translate-x-4")}>
+            {on ? <Check className="size-3 text-primary" /> : null}
+          </span>
+        </span>
+        <input
+          id="settings-agents-enabled"
+          data-testid="settings-agents-enabled"
+          type="checkbox"
+          role="switch"
+          checked={on}
+          aria-label="Enable subagents"
+          className="sr-only"
+          onChange={(event) => onChange({ enabled: event.target.checked })}
+        />
+      </label>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label htmlFor="settings-agents-max" className="text-muted-foreground w-24 text-[11.5px] max-lg:text-xs">
+          Max concurrent
+        </label>
+        <Input
+          id="settings-agents-max"
+          data-testid="settings-agents-max"
+          aria-label={`Maximum concurrent subagents, 1 to ${String(MAX_CONCURRENT_LIMIT)}`}
+          inputMode="numeric"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit();
+          }}
+          spellCheck={false}
+          className="w-16 text-center font-mono text-[12px] tabular-nums"
+        />
+        <span className="text-muted-foreground text-[11.5px] max-lg:text-xs">
+          1–{MAX_CONCURRENT_LIMIT}, default {DEFAULT_MAX_CONCURRENT}. Applies to work started from
+          now on; running subagents are never cancelled to meet a lower limit.
+        </span>
+      </div>
     </div>
   );
 }

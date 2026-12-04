@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyTheme,
   DEFAULT_PREFERENCES,
+  DEFAULT_SUBAGENT_PREFERENCES,
   loadPreferences,
   PREFERENCES_STORAGE_KEY,
   parsePreferences,
@@ -14,6 +15,8 @@ import {
 } from "../src/ui/preferences";
 import { readFileSync } from "node:fs";
 
+import { DEFAULT_MAX_CONCURRENT, MAX_CONCURRENT_LIMIT, normaliseMaxConcurrent, OrchestrationGate } from "../src/agent/orchestration";
+
 describe("preferences", () => {
   it("defaults to the dark theme, an open sidebar, the balanced layout and closed panels", () => {
     expect(DEFAULT_PREFERENCES).toEqual({
@@ -23,6 +26,8 @@ describe("preferences", () => {
       inspectorTab: "files",
       inspectorOpen: false,
       bottomPanelOpen: false,
+      // Delegation defaults live in the same record: on, at §7's default (imported, not 3).
+      subagents: { enabled: true, maxConcurrent: DEFAULT_MAX_CONCURRENT },
     });
   });
 
@@ -34,6 +39,7 @@ describe("preferences", () => {
       inspectorTab: "changes" as const,
       inspectorOpen: true,
       bottomPanelOpen: true,
+      subagents: { enabled: false, maxConcurrent: 5 },
     };
     expect(parsePreferences(serializePreferences(preferences))).toEqual(preferences);
   });

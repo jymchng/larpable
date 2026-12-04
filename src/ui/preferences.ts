@@ -20,6 +20,8 @@
  *   flash. `applyTheme` is the same logic for after a switch.
  */
 
+import { DEFAULT_MAX_CONCURRENT, normaliseMaxConcurrent } from "@/agent/orchestration";
+
 export type ThemeKind = "dark" | "light";
 export type WorkspacePresetKind = "preview" | "balanced" | "developer";
 /**
@@ -29,6 +31,20 @@ export type WorkspacePresetKind = "preview" | "balanced" | "developer";
  * Legacy stored values ("environment"/"diagnostics") fall back to "files" on read.
  */
 export type InspectorTabKind = "files" | "changes" | "console";
+
+/**
+ * Delegation (PRD 09 §7 and §15): whether the model may spawn subagents at all, and how many
+ * may run at once.
+ *
+ * `maxConcurrent` is stored **normalised** (1..`MAX_CONCURRENT_LIMIT`) rather than raw, so what
+ * a caller reads out of `loadPreferences` is always a number a gate accepts.
+ */
+export interface SubagentPreferences {
+  /** §15's "Enable Subagents". False means `spawn_subagent` is not offered to the model at all. */
+  enabled: boolean;
+  /** §7's limit, workspace-wide. Always in 1..`MAX_CONCURRENT_LIMIT` on read. */
+  maxConcurrent: number;
+}
 
 /** The preferences the shell reads, all user-owned, none machine-owned. */
 export interface WorkspacePreferences {
@@ -43,7 +59,17 @@ export interface WorkspacePreferences {
   inspectorOpen: boolean;
   /** Whether the workspace bottom panel (build + diagnostics) is expanded. */
   bottomPanelOpen: boolean;
+  /** Delegation to subagents (PRD 09 §7, §15). */
+  subagents: SubagentPreferences;
 }
+
+/** The delegation defaults, split out so `DEFAULT_PREFERENCES` and the parser share one object. */
+export const DEFAULT_SUBAGENT_PREFERENCES: SubagentPreferences = {
+  enabled: true,
+  // The constant, not the literal 3: if §7's default ever changes, the stored default follows
+  // and the two cannot drift apart.
+  maxConcurrent: DEFAULT_MAX_CONCURRENT,
+};
 
 export const DEFAULT_PREFERENCES: WorkspacePreferences = {
   theme: "dark",
@@ -52,7 +78,19 @@ export const DEFAULT_PREFERENCES: WorkspacePreferences = {
   inspectorTab: "files",
   inspectorOpen: false,
   bottomPanelOpen: false,
+  subagents: { ...DEFAULT_SUBAGENT_PREFERENCES },
 };
+
+/**
+ * A fresh copy of the defaults.
+ *
+ * Not `{ ...DEFAULT_PREFERENCES }`: `subagents` is a nested object, and a shallow spread hands
+ * two callers the *same* one. A caller that patches `preferences.subagents.maxConcurrent` in
+ * place would then rewrite the defaults for the rest of the page.
+ */
+export function defaultPreferences(): WorkspacePreferences {
+  return { ...DEFAULT_PREFERENCES, subagents: { ...DEFAULT_SUBAGENT_PREFERENCES } };
+}
 
 /** The one localStorage key. Bump the suffix when the shape breaks its old readers. */
 export const PREFERENCES_STORAGE_KEY = "larpable.preferences.v1";
@@ -74,6 +112,37 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
 }
 
 /**
+ * Stored `subagents` → validated delegation preferences.
+ *
+ * Two decisions worth stating, because both are the kind that looks arbitrary later:
+ *
+ * - **Clamp, not reject.** A stored `maxConcurrent` goes through `normaliseMaxConcurrent`, the
+ *   same function `OrchestrationGate` uses, so a `0`, `-5`, `99`, `"3"`, `null` or `NaN` reads as
+ *   a limit the gate accepts instead of a nonsense one. Rejecting (falling back to the default)
+ *   was the alternative; clamping wins because it *keeps the user's intent at the edges* — 99
+ *   becomes 12, the ceiling §7 says the app enforces, and 0 becomes 1, the smallest limit that
+ *   still delegates — and because it means there is exactly one normalisation rule in the
+ *   product rather than one here and another in the gate. Note the consequence honestly: a
+ *   *string* `"3"` is not a number, so it normalises to the default (3) rather than to 3 by
+ *   coincidence of the same digit; `normaliseMaxConcurrent` treats wrong types as absent.
+ * - **`enabled` is read with `typeof … === "boolean"`, never a truthiness test.** `enabled: false`
+ *   is the whole point of the switch (§15 "Enabling/disabling subagents"), and
+ *   `record.enabled || default` — or a `??` on a falsy check — would silently turn delegation
+ *   back on for every user who turned it off. There is a test that fails if that guard regresses.
+ */
+export function parseSubagentPreferences(value: unknown): SubagentPreferences {
+  if (typeof value !== "object" || value === null) return { ...DEFAULT_SUBAGENT_PREFERENCES };
+  const record = value as Record<string, unknown>;
+  return {
+    enabled:
+      typeof record.enabled === "boolean"
+        ? record.enabled
+        : DEFAULT_SUBAGENT_PREFERENCES.enabled,
+    maxConcurrent: normaliseMaxConcurrent(record.maxConcurrent),
+  };
+}
+
+/**
  * Read stored JSON into preferences, field by field.
  *
  * A value that is missing, the wrong type or simply not one of the known options keeps
@@ -81,14 +150,14 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
  * `theme`. Anything that fails to parse at all returns the defaults.
  */
 export function parsePreferences(raw: string | null): WorkspacePreferences {
-  if (raw === null || raw.trim().length === 0) return { ...DEFAULT_PREFERENCES };
+  if (raw === null || raw.trim().length === 0) return defaultPreferences();
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
-    return { ...DEFAULT_PREFERENCES };
+    return defaultPreferences();
   }
-  if (typeof data !== "object" || data === null) return { ...DEFAULT_PREFERENCES };
+  if (typeof data !== "object" || data === null) return defaultPreferences();
   const record = data as Record<string, unknown>;
   // A stored tab the inspector no longer has reads as "files", not as a broken tab: the
   // removal is a UI decision, and old stored state must not break the new shell.
@@ -113,6 +182,9 @@ export function parsePreferences(raw: string | null): WorkspacePreferences {
       typeof record.bottomPanelOpen === "boolean"
         ? record.bottomPanelOpen
         : DEFAULT_PREFERENCES.bottomPanelOpen,
+    // A legacy record written before PRD 09 has no `subagents` key at all: `undefined` is not an
+    // object, so the delegation defaults fill in and the rest of the record is untouched.
+    subagents: parseSubagentPreferences(record.subagents),
   };
 }
 
@@ -125,6 +197,12 @@ export function serializePreferences(preferences: WorkspacePreferences): string 
     inspectorTab: preferences.inspectorTab,
     inspectorOpen: preferences.inspectorOpen,
     bottomPanelOpen: preferences.bottomPanelOpen,
+    // Normalised on the way out as well as in, so the stored blob is never a value the reader
+    // would have to repair: a caller that set 99 stores 12 and reads 12 back.
+    subagents: {
+      enabled: preferences.subagents.enabled,
+      maxConcurrent: normaliseMaxConcurrent(preferences.subagents.maxConcurrent),
+    },
   });
 }
 
@@ -134,11 +212,11 @@ export function serializePreferences(preferences: WorkspacePreferences): string 
  * preference reset, not a broken app.
  */
 export function loadPreferences(storage: PreferenceStorage | null): WorkspacePreferences {
-  if (storage === null) return { ...DEFAULT_PREFERENCES };
+  if (storage === null) return defaultPreferences();
   try {
     return parsePreferences(storage.getItem(PREFERENCES_STORAGE_KEY));
   } catch {
-    return { ...DEFAULT_PREFERENCES };
+    return defaultPreferences();
   }
 }
 

@@ -21,6 +21,8 @@ import {
   EDITOR_TAB_SIZES,
   type EditorPreferences,
 } from "../src/ui/editor-preferences";
+import { DEFAULT_MAX_CONCURRENT, MAX_CONCURRENT_LIMIT } from "../src/agent/orchestration";
+import type { SubagentPreferences } from "../src/ui/preferences";
 import {
   DEFAULT_TERMINAL_FONT_SIZE,
   TERMINAL_FONT_SIZES,
@@ -249,6 +251,79 @@ describe("SettingsPage: friendly tool names", () => {
   });
 });
 
+describe("SettingsPage: the Agents section (PRD 09 §15)", () => {
+  it("renders both §15 controls, reflecting the values it was given", () => {
+    // Delegation is a setting the page has to draw, not a fact it can assume: PRD 09 §15 asks for
+    // an Agents section with "Enable Subagents" and "Maximum Concurrent Subagents".
+    const patches: Partial<SubagentPreferences>[] = [];
+    mount(
+      <SettingsPage
+        {...pageProps({ agents: { preferences: { enabled: true, maxConcurrent: 3 }, onChange: (patch) => patches.push(patch) } })}
+      />,
+    );
+    const toggle = container!.querySelector<HTMLInputElement>('[data-testid="settings-agents-enabled"]');
+    const max = container!.querySelector<HTMLInputElement>('[data-testid="settings-agents-max"]');
+    expect(toggle).not.toBeNull();
+    expect(max).not.toBeNull();
+    // The switch is drawn as a switch and reflects the value it was given.
+    expect(toggle!.getAttribute("role")).toBe("switch");
+    expect(toggle!.checked).toBe(true);
+    expect(max!.value).toBe("3");
+  });
+
+  it("says so instead of drawing dead controls when the host cannot persist delegation", () => {
+    // A control that writes nowhere would be a lie, exactly as the Editor section's own note says.
+    const html = renderToStaticMarkup(<SettingsPage {...pageProps()} />);
+    expect(html).toContain('data-testid="settings-agents-unavailable"');
+    expect(html).not.toContain('data-testid="settings-agents-max"');
+  });
+
+  it("turning the switch off reports `enabled: false`, not just a falsy", () => {
+    // The bug this guards: a click handler that sends `undefined`/`false` ambiguously, or a patch
+    // merged with `||`, would leave the stored switch on. The payload must be an explicit boolean.
+    const patches: Partial<SubagentPreferences>[] = [];
+    mount(
+      <SettingsPage
+        {...pageProps({ agents: { preferences: { enabled: true, maxConcurrent: 3 }, onChange: (patch) => patches.push(patch) } })}
+      />,
+    );
+    act(() => container!.querySelector<HTMLInputElement>('[data-testid="settings-agents-enabled"]')!.click());
+    expect(patches).toEqual([{ enabled: false }]);
+  });
+
+  it("commits a typed limit on blur, through the gate's own clamping", () => {
+    const patches: Partial<SubagentPreferences>[] = [];
+    mount(
+      <SettingsPage
+        {...pageProps({ agents: { preferences: { enabled: true, maxConcurrent: 3 }, onChange: (patch) => patches.push(patch) } })}
+      />,
+    );
+    const field = container!.querySelector<HTMLInputElement>('[data-testid="settings-agents-max"]')!;
+    const type = (value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      act(() => {
+        setter.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    // A value above §7's ceiling is clamped, not stored as typed.
+    type("99");
+    act(() => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(patches.at(-1)).toEqual({ maxConcurrent: MAX_CONCURRENT_LIMIT });
+    expect(field.value).toBe(String(MAX_CONCURRENT_LIMIT));
+    // A non-number reverts to the value in force rather than storing nonsense.
+    type("abc");
+    act(() => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(field.value).toBe(String(DEFAULT_MAX_CONCURRENT));
+    // Typing the value already in force does not emit a redundant patch.
+    const before = patches.length;
+    type("3");
+    act(() => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(patches.length).toBe(before);
+  });
+
+});
+
 describe("SettingsPage: collapsible sections", () => {
   const toggle = (section: string) =>
     container!.querySelector<HTMLButtonElement>(`[data-testid="settings-section-toggle"][data-section="${section}"]`)!;
@@ -261,6 +336,7 @@ describe("SettingsPage: collapsible sections", () => {
       "settings-section-general",
       "settings-section-editor",
       "settings-section-ai",
+      "settings-section-agents",
       "settings-section-advanced",
     ]);
     for (const button of toggles) {

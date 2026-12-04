@@ -66,7 +66,7 @@ describe("surface vocabulary", () => {
 
 describe("settings sections", () => {
   it("has the canonical sections, in page order", () => {
-    expect(SETTINGS_SECTIONS).toEqual(["general", "editor", "ai", "preview", "diagnostics", "advanced"]);
+    expect(SETTINGS_SECTIONS).toEqual(["general", "editor", "ai", "agents", "preview", "diagnostics", "advanced"]);
     expect(DEFAULT_SETTINGS_SECTION).toBe("general");
   });
 

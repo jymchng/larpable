@@ -83,15 +83,24 @@ export function surfaceFromSearch(search: string): SurfaceKind {
 
 /**
  * The canonical Settings sections, in page order: the appearance and workspace defaults
- * (General), the workspace code editor (Editor), the model and its tools (AI), the preview
- * fields, the machine's own facts (Diagnostics) and the version/security notes (Advanced).
+ * (General), the workspace code editor (Editor), the model and its tools (AI), delegation to
+ * subagents (Agents, PRD 09 §15), the preview fields, the machine's own facts (Diagnostics) and
+ * the version/security notes (Advanced).
  */
-export type SettingsSection = "general" | "editor" | "ai" | "preview" | "diagnostics" | "advanced";
+export type SettingsSection =
+  | "general"
+  | "editor"
+  | "ai"
+  | "agents"
+  | "preview"
+  | "diagnostics"
+  | "advanced";
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   "general",
   "editor",
   "ai",
+  "agents",
   "preview",
   "diagnostics",
   "advanced"];

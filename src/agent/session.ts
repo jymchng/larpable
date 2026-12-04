@@ -24,7 +24,7 @@
  */
 
 import type { ExecutionEnvironment } from "@/env/execution";
-import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, ToolContext, ToolOutputChunk } from "./tools/types";
+import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, SubagentPort, ToolContext, ToolOutputChunk } from "./tools/types";
 import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
 import { ProcessRegistry } from "./tools/processes";
@@ -54,6 +54,11 @@ export interface AgentSessionOptions {
   preview?: PreviewPort | null;
   /** The page the agent may inspect (PRD 07 §9). Absent means the tool is not offered. */
   browser?: BrowserPort | null;
+  /**
+   * Delegation to subagents (PRD 09 §4, §7). Absent or null means `spawn_subagent` is not offered:
+   * the user switched delegation off (§15), or there is no host to submit to.
+   */
+  subagents?: SubagentPort | null;
   /** Shared with the shell tools. Default: a registry owned by this session. */
   processes?: ProcessRegistry;
   /** Override the tool set. Default: `toolsFor(context)`, i.e. capability-gated. */
@@ -160,6 +165,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     netlify: netlifyPort,
     preview: options.preview ?? null,
     browser: options.browser ?? null,
+    subagents: options.subagents ?? null,
     processes,
     ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
   };

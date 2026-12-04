@@ -39,9 +39,10 @@ import {
 } from "@/ui/editor-preferences";
 import {
   applyTheme,
-  DEFAULT_PREFERENCES,
+  defaultPreferences,
   loadPreferences,
   savePreferences,
+  type SubagentPreferences,
   type WorkspacePreferences,
 } from "@/ui/preferences";
 import { deriveProjectName, uniqueName } from "@/ui/project-naming";
@@ -68,6 +69,7 @@ import type { TemplateDef } from "@/ui/templates";
 import { TerminalPanel } from "@/ui/terminal-panel";
 import { NO_TERMINAL, type TerminalStatus } from "@/ui/terminal-connection";
 import { useAgentChat } from "@/ui/use-agent-chat";
+import { subagentPortFor } from "@/ui/delegation";
 import { useAutoBoot } from "@/ui/use-autoboot";
 import { useBuild } from "@/ui/use-build";
 import { useEnvironmentBoot } from "@/ui/use-environment";
@@ -332,6 +334,61 @@ export function App() {
     [tabArbiter, captureBridge],
   );
 
+  // ---------------------------------------------------------------------------
+  // Preferences (UI PRD §17.5): theme, sidebar, workspace layout, inspector, bottom
+  // panel. One storage key; the pre-paint script in index.html reads the same key, so
+  // the first render already has the right palette.
+  // ---------------------------------------------------------------------------
+  const [preferences, setPreferences] = useState<WorkspacePreferences>(() => {
+    if (typeof window === "undefined") return defaultPreferences();
+    try {
+      return loadPreferences(window.localStorage);
+    } catch {
+      return defaultPreferences();
+    }
+  });
+  useEffect(() => {
+    try {
+      savePreferences(window.localStorage, preferences);
+    } catch {
+      // A refused store keeps the session in-memory; nothing to announce.
+    }
+    applyTheme(preferences.theme);
+  }, [preferences]);
+
+  const updatePreferences = useCallback((patch: Partial<WorkspacePreferences>) => {
+    setPreferences((current) => ({ ...current, ...patch }));
+  }, []);
+
+  /**
+   * Delegation (PRD 09 §4, §7, §15), applied at the one place a `SubagentPort` can enter a session.
+   *
+   * **There is no host here yet, and the comment says so rather than implying otherwise.** A host
+   * needs a `SubagentRunner`, a git worktree allocator and a guest to run the work in; none of
+   * those exist in `src/` (the host and its tools are complete and tested on their own, see
+   * `subagent-host.ts`). So the second argument is `null` today, `subagentPortFor` therefore
+   * returns `null`, and `spawn_subagent` is not offered to the model *whatever* the switch says.
+   *
+   * What is real is the seam and both settings: when a runner lands, it is created here with
+   * `maxConcurrent: preferences.subagents.maxConcurrent` and passed as this same second argument,
+   * and both controls take effect without touching a tool. Until then, "Enable subagents" persists
+   * and is consumed here; it simply has nothing to switch on.
+   */
+  const subagentPort = useMemo(
+    () => subagentPortFor(preferences.subagents, null),
+    [preferences.subagents],
+  );
+
+  const updateSubagentPreferences = useCallback(
+    (patch: Partial<SubagentPreferences>) => {
+      setPreferences((current) => ({
+        ...current,
+        subagents: { ...current.subagents, ...patch },
+      }));
+    },
+    [],
+  );
+
   // The tools receive the same objects the panes render: one build, one preview, one truth.
   const chat = useAgentChat({
     environment: environment.environment,
@@ -340,6 +397,7 @@ export function App() {
     netlify: netlify.port,
     preview: preview.port,
     browser: browserPort,
+    subagents: subagentPort,
     ...(selectedTools === null ? {} : { selectedTools }),
     connectors: connectorService,
     sessionId: sessionKey,
@@ -436,32 +494,6 @@ export function App() {
   // outlive the panel: the panel is a sibling in the layout and unmounts on the preview stage,
   // and a fact that vanished with it would be worse than no fact.
   const [terminalStatus, setTerminalStatus] = useState<TerminalStatus>(NO_TERMINAL);
-
-  // ---------------------------------------------------------------------------
-  // Preferences (UI PRD §17.5): theme, sidebar, workspace layout, inspector, bottom
-  // panel. One storage key; the pre-paint script in index.html reads the same key, so
-  // the first render already has the right palette.
-  // ---------------------------------------------------------------------------
-  const [preferences, setPreferences] = useState<WorkspacePreferences>(() => {
-    if (typeof window === "undefined") return { ...DEFAULT_PREFERENCES };
-    try {
-      return loadPreferences(window.localStorage);
-    } catch {
-      return { ...DEFAULT_PREFERENCES };
-    }
-  });
-  useEffect(() => {
-    try {
-      savePreferences(window.localStorage, preferences);
-    } catch {
-      // A refused store keeps the session in-memory; nothing to announce.
-    }
-    applyTheme(preferences.theme);
-  }, [preferences]);
-
-  const updatePreferences = useCallback((patch: Partial<WorkspacePreferences>) => {
-    setPreferences((current) => ({ ...current, ...patch }));
-  }, []);
 
   // ---------------------------------------------------------------------------
   // Editor preferences (`editor-preferences.ts`): the workspace code editor's appearance. A
@@ -1204,6 +1236,10 @@ export function App() {
         preferences: editorPreferences,
         onChange: updateEditorPreferences,
         onReset: resetEditorPreferences,
+      }}
+      agents={{
+        preferences: preferences.subagents,
+        onChange: updateSubagentPreferences,
       }}
       theme={preferences.theme}
       onThemeChange={(theme) => updatePreferences({ theme })}

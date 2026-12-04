@@ -27,7 +27,7 @@ import { toolsFor } from "@/agent/tools";
 import { chatProblem } from "@/ui/availability";
 import { settingsProblem } from "@/llm/settings";
 import { useMachineStatus } from "@/ui/use-environment-status";
-import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort } from "@/agent/tools/types";
+import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, SubagentPort } from "@/agent/tools/types";
 import { describeFindings } from "@/agent/claims";
 import { ProcessRegistry } from "@/agent/tools/processes";
 import { createProvider, type LlmSettings } from "@/llm/settings";
@@ -50,6 +50,12 @@ export interface UseAgentChatOptions {
   preview?: PreviewPort | null;
   /** The page the agent may inspect (PRD 07 §9.1). Absent means the tool is not offered. */
   browser?: BrowserPort | null;
+  /**
+   * Delegation to subagents (PRD 09 §4, §7). Absent or null means `spawn_subagent` is not
+   * offered at all — `subagentPortFor` in `delegation.ts` is what decides, from the user's
+   * Settings switch and whether a host exists.
+   */
+  subagents?: SubagentPort | null;
   /** Guest-absolute project root. Defaults to the environment's workspace. */
   root?: string;
   selectedTools?: readonly string[];
@@ -112,7 +118,7 @@ export interface AgentChatControl {
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
-  const { environment, settings, build, netlify, preview, browser, root, selectedTools } = options;
+  const { environment, settings, build, netlify, preview, browser, subagents, root, selectedTools } = options;
   const workspaceRef = useRef<WorkspaceService | null>(null);
   workspaceRef.current = options.workspace ?? null;
   const connectorsRef = useRef<{ platform: ConnectorPlatform | null; sessionId: string }>({ platform: null, sessionId: "default" });
@@ -128,17 +134,17 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   const availableTools = useMemo(() => {
     if (environment === null) return [];
-    return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, browser: browser ?? null, processes })
+    return toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, browser: browser ?? null, subagents: subagents ?? null, processes })
       .map((tool) => ({ name: tool.definition.name, description: tool.definition.description }));
-  }, [environment, root, build, netlify, preview, browser, processes]);
+  }, [environment, root, build, netlify, preview, browser, subagents, processes]);
   const allowedNames = new Set(availableTools.map((tool) => tool.name));
   const selectedNames = selectedTools === undefined ? allowedNames : new Set(selectedTools.filter((name) => allowedNames.has(name)));
   const effectiveTools = useMemo(() => {
     if (environment === null) return [];
-    const candidates = toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, browser: browser ?? null, processes });
+    const candidates = toolsFor({ environment, root: root ?? environment.workspacePath, build: build ?? null, netlify: netlify ?? null, preview: preview ?? null, browser: browser ?? null, subagents: subagents ?? null, processes });
     return candidates.filter((tool) => selectedNames.has(tool.definition.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `selectedNames` derives from `availableTools` and `selectedTools`, both listed.
-  }, [environment, root, build, netlify, preview, browser, selectedTools, processes]);
+  }, [environment, root, build, netlify, preview, browser, subagents, selectedTools, processes]);
 
   const [state, setState] = useState<ChatState>(initialChat());
   const sessionRef = useRef<AgentSession | null>(null);
@@ -146,8 +152,8 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   // The session reads the *current* options; the ref is what `send` sees, so a re-render with
   // new ports does not force a new conversation.
-  const optionsRef = useRef({ environment, settings, build, netlify, preview, browser, root, tools: effectiveTools });
-  optionsRef.current = { environment, settings, build, netlify, preview, browser, root, tools: effectiveTools };
+  const optionsRef = useRef({ environment, settings, build, netlify, preview, browser, subagents, root, tools: effectiveTools });
+  optionsRef.current = { environment, settings, build, netlify, preview, browser, subagents, root, tools: effectiveTools };
 
   // The status is subscribed state, not a call made during render: a memo over the
   // environment object would freeze the "not available yet" sentence at boot time — measured
@@ -195,6 +201,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             netlify: current.netlify ?? null,
             preview: current.preview ?? null,
             browser: current.browser ?? null,
+            subagents: current.subagents ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],
             // A request that dies while the person is in another app resumes when they return.
@@ -248,6 +255,14 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   useEffect(() => {
     sessionRef.current = null;
   }, [selectedTools]);
+
+  // Switching delegation on or off changes the tool set, so the next turn must build a session
+  // whose context has (or has not) a port. The concurrency limit is not here: it is fixed on the
+  // host's gate when the host is created, and raising it takes effect for future scheduling. It is
+  // also invalidated, because a host is built with its limit and a new limit needs a new host.
+  useEffect(() => {
+    sessionRef.current = null;
+  }, [subagents]);
 
   const send = useCallback(
     (text: string) => {
