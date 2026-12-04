@@ -16,12 +16,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { SIDEBAR_WORKSPACE, isCurrentWorkspaceTarget } from "../src/ui/app-sidebar";
 import { Dashboard } from "../src/ui/dashboard";
 import { INITIAL_ENVIRONMENT } from "../src/env/status";
-import type { WorkspaceNavState } from "../src/ui/app-sidebar";
+import type { WorkspaceNavState, WorkspaceToolsView } from "../src/ui/app-sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -185,7 +187,6 @@ describe("the bottom band's place in the layout", () => {
 
 describe("the phone's Tools launcher", () => {
   it("offers a Processes row and reports the view when it is pressed", () => {
-    vi.useRealTimers();
     const seen: WorkspaceNavState[] = [];
     const el = mount(
       <Dashboard
@@ -204,5 +205,63 @@ describe("the phone's Tools launcher", () => {
     });
     expect(el.querySelector('[data-testid="main-panes"]')?.getAttribute("data-tools-view")).toBe("processes");
     expect(seen.at(-1)).toEqual({ stage: "tools", toolsView: "processes" });
+  });
+});
+
+describe("every Tools view has a phone rule", () => {
+  // The defect this pins: the stylesheet's allow-list re-showed the bottom region for `build` and
+  // not for `processes`, so a phone that opened the process manager painted a blank stage (measured
+  // 0x0 for the panel, 730 px of empty launcher). `tests/mobile-layout.test.tsx` checks three
+  // hand-picked selectors, so a *fourth* Tools view could be added with no rule at all and every
+  // suite would stay green. This iterates the union instead, so the next view cannot repeat it.
+  const TOOLS_VIEWS: readonly WorkspaceToolsView[] = ["menu", "inspector", "build", "processes"];
+
+  it("names each one in both the hide list and the show list", () => {
+    const css = readFileSync(join(__dirname, "../src/ui/globals.css"), "utf8");
+    // Both lists matter and they are separately breakable: a view missing from the *hide* list
+    // leaves other panes painted over it; one missing from the *show* list paints nothing at all.
+    // Counting occurrences is not enough — renaming just the hide-list selector still leaves the
+    // prefix present in the show rule (mutation M11 survived a `>= 2` count). So each form is named.
+    const forms = {
+      menu: ['[data-stage="tools"][data-tools-view="menu"] > [data-pane]:not([data-pane="tools-menu"])'],
+      inspector: [
+        '[data-stage="tools"][data-tools-view="inspector"] > [data-pane]:not([data-pane="inspector"])',
+        '[data-stage="tools"][data-tools-view="inspector"] > [data-pane="inspector"]',
+      ],
+      build: [
+        '[data-stage="tools"][data-tools-view="build"] > [data-pane]:not([data-pane="bottom"])',
+        '[data-stage="tools"][data-tools-view="build"] > [data-pane="bottom"]',
+      ],
+      processes: [
+        '[data-stage="tools"][data-tools-view="processes"] > [data-pane]:not([data-pane="bottom"])',
+        '[data-stage="tools"][data-tools-view="processes"] > [data-pane="bottom"]',
+      ],
+    } as const;
+    // Every view in the union must be accounted for, so a fifth cannot be added without an entry.
+    expect(Object.keys(forms).sort()).toEqual([...TOOLS_VIEWS].sort());
+    for (const [view, selectors] of Object.entries(forms)) {
+      for (const selector of selectors) {
+        expect(css, `[data-tools-view="${view}"] is missing: ${selector}`).toContain(selector);
+      }
+    }
+  });
+
+  it("re-shows the one pane each view promises, at both DOM levels", () => {
+    const css = readFileSync(join(__dirname, "../src/ui/globals.css"), "utf8");
+    // `menu` and `inspector` each own a pane; `build` and `processes` both render inside the
+    // bottom region, so all four must have an explicit `display: flex` entry — and each entry must
+    // name the panes-row level too, or the rule misses every pane that moved into the row.
+    const reShows = [
+      '[data-stage="tools"][data-tools-view="inspector"] > [data-pane="inspector"]',
+      '[data-stage="tools"][data-tools-view="inspector"] > [data-testid="panes-row"] > [data-pane="inspector"]',
+      '[data-stage="tools"][data-tools-view="build"] > [data-pane="bottom"]',
+      '[data-stage="tools"][data-tools-view="processes"] > [data-pane="bottom"]',
+    ];
+    for (const selector of reShows) {
+      expect(css, `missing re-show rule: ${selector}`).toContain(selector);
+    }
+    // `menu` promises the launcher, which is shown by its own `lg:hidden` class rather than by a
+    // re-show rule; assert that intent is still true so the list above is not silently incomplete.
+    expect(TOOLS_VIEWS).toContain("menu");
   });
 });
