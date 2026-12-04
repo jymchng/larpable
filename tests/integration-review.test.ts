@@ -83,8 +83,12 @@ describe("review_integration: §11 forbids auto-merge", () => {
       facts: { headCommit: "head", candidates: [], ancestorsOfHead: [] },
     });
     const tool = reviewIntegrationTool(port);
-    expect(Object.keys(tool.definition.parameters.properties ?? {})).toEqual(["approved"]);
-    expect(Object.keys(tool.definition.parameters.properties ?? {})).not.toContain("merge");
+    // `ToolParameterSchema` is a union, so `properties` needs the object branch named explicitly. The cast
+    // is local to the assertion and changes nothing about what is checked: `review_integration` takes only
+    // `approved`, and the second line is the rule worth testing — no `merge` argument exists to pass.
+    const schema = tool.definition.parameters as { properties?: Record<string, unknown> };
+    expect(Object.keys(schema.properties ?? {})).toEqual(["approved"]);
+    expect(Object.keys(schema.properties ?? {})).not.toContain("merge");
     expect(tool.definition.readOnly).toBe(true);
 
     const outcome = await tool.run({ approved: ["a"] }, {} as never);

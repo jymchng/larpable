@@ -1,0 +1,469 @@
+/**
+ * The real subagent runner: the thing that finally runs an agent loop per task (PRD 09 §4, §8, §10).
+ *
+ * What is real here: `runAgentLoop`, the tool set and its filtering, the loop's own cancellation, the
+ * mapping of loop events onto the host's `report`, and the parsing of git's output. What is scripted: the
+ * model (a `MockProvider`) and git (a `GitPort` double). The guest is `FakeEnvironment`, so a `write_file`
+ * really lands in the fake filesystem and the test can read it back — which is how "the worktree is the
+ * root" is proven rather than asserted about an argument.
+ *
+ * The git cases are deliberately paired: every "a failure produces an empty array plus a finding" has a
+ * success beside it that produces the parsed values, so a runner that always returned `[]` could not pass.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import {
+  collectGitFacts,
+  createLoopSubagentRunner,
+  environmentGitPort,
+  parseCommitList,
+  parseNameList,
+  parsePorcelainChanges,
+  subagentToolsFor,
+  summariseToolCall,
+  testsFrom,
+} from "../src/agent/subagent-runner";
+import { MockProvider } from "../src/llm/mock";
+import { FakeEnvironment } from "../src/env/fake-environment";
+import type { GitPort, WorktreePlan } from "../src/agent/worktree";
+import type { SubagentProgress, SubagentTask } from "../src/agent/subagent-host";
+import { toolsFor } from "../src/agent/tools";
+import type { SubagentPort, ToolContext } from "../src/agent/tools/types";
+import type { ConversationMessage, GenerateOptions, LLMProvider, LLMResponse, ToolDefinition } from "../src/llm/types";
+
+const WORKSPACE = "/workspace";
+
+function task(overrides: Partial<SubagentTask> = {}): SubagentTask {
+  return { id: "task1", prompt: "Add a heading to src/App.tsx", worktree: null, ...overrides };
+}
+
+function worktree(path = `${WORKSPACE}/.worktrees/task1-add-a-heading`): WorktreePlan {
+  return {
+    path,
+    branch: `agent/task1-add-a-heading`,
+    baseRef: "HEAD",
+    command: ["worktree", "add", "-b", "agent/task1-add-a-heading", path, "HEAD"],
+  };
+}
+
+/** A git port that answers each command from a map, recording what was asked. */
+function fakeGit(answers: Record<string, { code?: number; stdout?: string; stderr?: string }>): GitPort & {
+  commands: { args: readonly string[]; cwd: string }[];
+} {
+  const commands: { args: readonly string[]; cwd: string }[] = [];
+  return {
+    commands,
+    async run(args, options) {
+      commands.push({ args, cwd: options.cwd });
+      const key = args.join(" ");
+      const answer = answers[key];
+      if (answer === undefined) return { code: 128, stdout: "", stderr: `fatal: no answer for ${key}` };
+      return { code: answer.code ?? 0, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
+    },
+  };
+}
+
+async function environment(tree: Record<string, string> = {}): Promise<FakeEnvironment> {
+  const env = new FakeEnvironment({ workspacePath: WORKSPACE, tree });
+  await env.initialize();
+  return env;
+}
+
+/** A provider that runs `onGenerate` for each request, so a test can script or drive the loop by hand. */
+function scriptedProvider(
+  turns: { text?: string; toolCalls?: { id?: string; name: string; arguments?: Record<string, unknown> }[] }[],
+): LLMProvider & { requests: number } {
+  let index = 0;
+  const provider = {
+    id: "scripted",
+    model: "scripted",
+    requests: 0,
+    async generate(
+      _messages: readonly ConversationMessage[],
+      _tools: readonly ToolDefinition[],
+      options: GenerateOptions = {},
+    ): Promise<LLMResponse> {
+      provider.requests += 1;
+      const turn = turns[Math.min(index, turns.length - 1)];
+      index += 1;
+      if (options.signal?.aborted === true) throw new Error("aborted");
+      const calls = (turn?.toolCalls ?? []).map((call, position) => ({
+        id: call.id ?? `call-${String(index)}-${String(position)}`,
+        name: call.name,
+        arguments: JSON.stringify(call.arguments ?? {}),
+      }));
+      const text = turn?.text ?? "";
+      if (text.length > 0) options.onText?.(text);
+      return { text, toolCalls: calls, finishReason: calls.length > 0 ? "tool_calls" : "stop", raw: {} };
+    },
+  };
+  return provider;
+}
+
+/** Collect reports in order, so an assertion can read what the host would have streamed. */
+function recorder(): { reports: SubagentProgress[]; report: (progress: SubagentProgress) => void } {
+  const reports: SubagentProgress[] = [];
+  return { reports, report: (progress) => reports.push(progress) };
+}
+
+describe("createLoopSubagentRunner: event mapping (§12)", () => {
+  it("reports each tool start with its identifying argument and each assistant message", async () => {
+    const env = await environment({ "src/App.tsx": "<h1>hello</h1>" });
+    const provider = new MockProvider({
+      turns: [
+        { text: "Let me look.", toolCalls: [{ name: "read_file", arguments: { path: "src/App.tsx" } }] },
+        { text: "I added nothing; the file already has a heading." },
+      ],
+    });
+    const runner = createLoopSubagentRunner({
+      provider,
+      environment: env,
+      root: WORKSPACE,
+      git: fakeGit({}),
+    });
+    const { reports, report } = recorder();
+
+    const outcome = await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report,
+    });
+
+    const tools = reports.filter((entry) => entry.kind === "tool");
+    expect(tools).toEqual([{ kind: "tool", name: "read_file", summary: "src/App.tsx" }]);
+    const messages = reports.filter((entry) => entry.kind === "message").map((entry) => entry.text);
+    expect(messages).toContain("Let me look.");
+    expect(messages.some((text) => text.includes("already has a heading"))).toBe(true);
+    // `started` is the host's own fact, not the runner's: the runner must not report it twice.
+    expect(reports.some((entry) => entry.kind === "started")).toBe(false);
+    expect(outcome.summary).toContain("already has a heading");
+  });
+
+  it("summarises a call by its most identifying argument, and refuses to echo broken JSON", () => {
+    expect(summariseToolCall({ id: "1", name: "execute_command", arguments: JSON.stringify({ command: "bun test" }) })).toBe(
+      "bun test",
+    );
+    expect(summariseToolCall({ id: "1", name: "read_file", arguments: JSON.stringify({ path: "a/b.ts" }) })).toBe("a/b.ts");
+    // A model can emit unparseable arguments; the loop refuses the call, and the summary stays empty.
+    expect(summariseToolCall({ id: "1", name: "read_file", arguments: "{not json" })).toBe("");
+    expect(summariseToolCall({ id: "1", name: "read_file", arguments: JSON.stringify({}) })).toBe("");
+  });
+});
+
+describe("createLoopSubagentRunner: the worktree is the context root (§8)", () => {
+  it("writes into the worktree, not the shared tree, when one was allocated", async () => {
+    const env = await environment();
+    const plan = worktree();
+    const provider = new MockProvider({
+      turns: [
+        { text: "Writing.", toolCalls: [{ name: "write_file", arguments: { path: "src/new.ts", content: "export const x = 1;" } }] },
+        { text: "Wrote src/new.ts." },
+      ],
+    });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+
+    const outcome = await runner.run({
+      task: task(),
+      worktree: plan,
+      signal: new AbortController().signal,
+      report: () => undefined,
+    });
+
+    // It landed inside the worktree…
+    // The fake filesystem is mounted *at* the workspace root, so this is the worktree-relative path.
+    const written = new TextDecoder().decode(env.workspace().readFile(`/.worktrees/task1-add-a-heading/src/new.ts`));
+    expect(written).toBe("export const x = 1;");
+    // …and not in the parent's tree. Both halves are needed: a runner that wrote to both would pass the first.
+    expect(() => env.workspace().readFile("/src/new.ts")).toThrow();
+    expect(outcome.summary).toContain(plan.branch);
+
+    // The prompt tells the model where it is, and the tools it was offered are the narrowed set.
+    const system = provider.requests[0]?.messages[0];
+    expect(system?.role).toBe("system");
+    expect(String(system?.content)).toContain(plan.path);
+    const names = (provider.requests[0]?.tools ?? []).map((definition) => definition.name);
+    expect(names).toContain("write_file");
+  });
+
+  it("uses the parent root when no worktree was allocated, and says so in the outcome", async () => {
+    const env = await environment();
+    const provider = new MockProvider({
+      turns: [{ text: "Writing.", toolCalls: [{ name: "write_file", arguments: { path: "src/new.ts", content: "x" } }] }, { text: "done" }],
+    });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+
+    const outcome = await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report: () => undefined,
+    });
+
+    expect(new TextDecoder().decode(env.workspace().readFile("/src/new.ts"))).toBe("x");
+    expect(outcome.findings.join(" ")).toContain("shared tree");
+  });
+});
+
+describe("createLoopSubagentRunner: cancellation (§13)", () => {
+  it("does not call the model at all when the signal is already aborted", async () => {
+    const env = await environment();
+    const provider = new MockProvider({ turns: [{ text: "should never run" }], repeatLast: 5 });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+    const controller = new AbortController();
+    controller.abort();
+
+    const outcome = await runner.run({ task: task(), worktree: null, signal: controller.signal, report: () => undefined });
+
+    expect(provider.requests).toHaveLength(0);
+    expect(outcome.summary).toContain("cancelled");
+    expect(outcome.changedFiles).toEqual([]);
+  });
+
+  it("passes the signal to the loop, so an abort mid-run ends it as cancelled", async () => {
+    const env = await environment({ "a.txt": "hi" });
+    const controller = new AbortController();
+    // The first turn asks for a tool and aborts before returning: the loop checks the signal after the batch.
+    const provider = scriptedProvider([
+      { toolCalls: [{ name: "read_file", arguments: { path: "a.txt" } }] },
+      { text: "unreachable" },
+    ]);
+    const abortingProvider: LLMProvider = {
+      id: "aborting",
+      model: "aborting",
+      async generate(messages, tools, options = {}) {
+        const response = await provider.generate(messages, tools, options);
+        controller.abort();
+        return response;
+      },
+    };
+    const runner = createLoopSubagentRunner({ provider: abortingProvider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+
+    const outcome = await runner.run({ task: task(), worktree: null, signal: controller.signal, report: () => undefined });
+
+    expect(outcome.findings.join(" ")).toContain("cancelled");
+    // The positive control for "the loop really stopped": the second scripted turn never ran.
+    expect(outcome.summary).not.toContain("unreachable");
+  });
+});
+
+describe("collectGitFacts: evidence from git, never from the model's prose (§10)", () => {
+  it("parses status, diff and log into changed files and commits", async () => {
+    const git = fakeGit({
+      "status --porcelain": { stdout: " M src/a.ts\n?? src/b.ts\nR  src/old.ts -> src/new.ts\n" },
+      "diff --name-only HEAD agent/task1-add-a-heading": { stdout: "src/committed.ts\nsrc/a.ts\n" },
+      "log --format=%H HEAD..agent/task1-add-a-heading": { stdout: "0123456789abcdef0123456789abcdef01234567\n" },
+    });
+
+    const facts = await collectGitFacts({
+      git,
+      parentRoot: WORKSPACE,
+      worktree: worktree(),
+      baseRef: "HEAD",
+    });
+
+    // Deduplicated (src/a.ts is both modified and committed) and sorted.
+    expect(facts.changedFiles).toEqual(["src/a.ts", "src/b.ts", "src/committed.ts", "src/new.ts"]);
+    expect(facts.commits).toEqual(["0123456789abcdef0123456789abcdef01234567"]);
+    expect(facts.findings).toEqual([]);
+    // `status` runs in the worktree; the diff and the log name the branch explicitly from the parent repo.
+    expect(git.commands).toEqual([
+      { args: ["status", "--porcelain"], cwd: expect.stringContaining("/.worktrees/") as unknown as string },
+      { args: ["diff", "--name-only", "HEAD", "agent/task1-add-a-heading"], cwd: WORKSPACE },
+      { args: ["log", "--format=%H", "HEAD..agent/task1-add-a-heading"], cwd: WORKSPACE },
+    ]);
+  });
+
+  it("returns empty arrays and a finding when git fails, and does not throw", async () => {
+    const git = fakeGit({
+      "status --porcelain": { code: 128, stderr: "fatal: not a git repository" },
+      "diff --name-only HEAD agent/task1-add-a-heading": { code: 128, stderr: "fatal: bad revision 'HEAD'" },
+      "log --format=%H HEAD..agent/task1-add-a-heading": { code: 128, stderr: "fatal: bad revision" },
+    });
+
+    const facts = await collectGitFacts({ git, parentRoot: WORKSPACE, worktree: worktree(), baseRef: "HEAD" });
+
+    expect(facts.changedFiles).toEqual([]);
+    expect(facts.commits).toEqual([]);
+    expect(facts.findings.length).toBe(3);
+    expect(facts.findings.join(" ")).toContain("not a git repository");
+  });
+
+  it("survives a git port that throws, and keeps the queries that did work", async () => {
+    const git: GitPort = {
+      async run(args) {
+        const key = args.join(" ");
+        if (key === "status --porcelain") throw new Error("the guest went away");
+        if (key.startsWith("diff")) return { code: 0, stdout: "src/kept.ts\n", stderr: "" };
+        return { code: 0, stdout: "abcdef1\n", stderr: "" };
+      },
+    };
+
+    const facts = await collectGitFacts({ git, parentRoot: WORKSPACE, worktree: worktree(), baseRef: "HEAD" });
+
+    expect(facts.changedFiles).toEqual(["src/kept.ts"]);
+    expect(facts.commits).toEqual(["abcdef1"]);
+    expect(facts.findings.join(" ")).toContain("the guest went away");
+  });
+
+  it("parses porcelain paths, including renames and quoted names", () => {
+    expect(parsePorcelainChanges(' M src/a.ts\nA  "src/with space.ts"\nR  old.ts -> new.ts\n')).toEqual([
+      "src/a.ts",
+      "src/with space.ts",
+      "new.ts",
+    ]);
+    expect(parseNameList("a.ts\n\n b.ts \na.ts\n")).toEqual(["a.ts", "b.ts"]);
+    expect(parseCommitList("0123456789abcdef0123456789abcdef01234567\nnot a hash\nabcdef1\n")).toEqual([
+      "0123456789abcdef0123456789abcdef01234567",
+      "abcdef1",
+    ]);
+  });
+
+  it("runs git through the guest with an argv, never a shell string (§17)", async () => {
+    const env = await environment();
+    env.script("git status --porcelain", { stdout: " M one.ts\n" });
+    const port = environmentGitPort(env);
+
+    const result = await port.run(["status", "--porcelain"], { cwd: WORKSPACE });
+
+    expect(result).toEqual({ code: 0, stdout: " M one.ts\n", stderr: "" });
+    // `executeArgv` goes through `execute` in the fake, but the argv is what matters: no quoting pass.
+    const call = env.calls.filter((entry) => entry.method === "execute").at(-1);
+    expect(call).toEqual({ method: "execute", command: "git status --porcelain", cwd: WORKSPACE });
+  });
+});
+
+describe("tests: what actually ran, never a fabricated pass count (§10)", () => {
+  it("counts nothing when no test command ran, and says the work is unverified", async () => {
+    const env = await environment({ "a.txt": "hi" });
+    const provider = new MockProvider({
+      turns: [{ text: "Reading.", toolCalls: [{ name: "read_file", arguments: { path: "a.txt" } }] }, { text: "Done." }],
+    });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+
+    const outcome = await runner.run({ task: task(), worktree: null, signal: new AbortController().signal, report: () => undefined });
+
+    expect(outcome.tests).toEqual({ executed: [], passed: 0, failed: 0 });
+    expect(outcome.findings.join(" ")).toContain("unverified");
+  });
+
+  it("records the test command the loop ran, and claims no pass count for it", async () => {
+    const env = await environment();
+    env.script("bun test", { stdout: "3 pass\n" });
+    const provider = new MockProvider({
+      turns: [
+        { text: "Testing.", toolCalls: [{ name: "execute_command", arguments: { command: "bun test" } }] },
+        { text: "Ran the tests." },
+      ],
+    });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+
+    const outcome = await runner.run({ task: task(), worktree: null, signal: new AbortController().signal, report: () => undefined });
+
+    expect(outcome.tests.executed).toEqual(["bun test"]);
+    // The output says "3 pass" and this runner still claims no count: it does not parse a reporter, and the
+    // finding says so. `classifyResult` therefore calls the work `partial`, never `completed`.
+    expect(outcome.tests.passed).toBe(0);
+    expect(outcome.findings.join(" ")).toContain("does not parse a test reporter");
+  });
+
+  it("lets a caller that parses its reporter supply the counts", async () => {
+    const env = await environment();
+    env.script("bun test", { stdout: "3 pass\n" });
+    const provider = new MockProvider({
+      turns: [
+        { text: "Testing.", toolCalls: [{ name: "execute_command", arguments: { command: "bun test" } }] },
+        { text: "Ran the tests." },
+      ],
+    });
+    const runner = createLoopSubagentRunner({
+      provider,
+      environment: env,
+      root: WORKSPACE,
+      git: fakeGit({}),
+      tests: ({ executions }) => ({ executed: ["bun test"], passed: executions.length > 0 ? 3 : 0, failed: 0 }),
+    });
+
+    const outcome = await runner.run({ task: task(), worktree: null, signal: new AbortController().signal, report: () => undefined });
+
+    expect(outcome.tests).toEqual({ executed: ["bun test"], passed: 3, failed: 0 });
+    expect(outcome.findings.join(" ")).not.toContain("does not parse");
+  });
+
+  it("ignores a failed or non-test command when deriving `executed`", () => {
+    const report = testsFrom({
+      taskId: "t",
+      root: WORKSPACE,
+      executions: [
+        { id: "1", name: "execute_command", parallel: false, ok: true, content: "", data: { command: "bun test" }, error: null, durationMs: 1 },
+        { id: "2", name: "execute_command", parallel: false, ok: false, content: "", data: { command: "bun run test:unit" }, error: "tool-error", durationMs: 1 },
+        { id: "3", name: "execute_command", parallel: false, ok: true, content: "", data: { command: "ls" }, error: null, durationMs: 1 },
+        { id: "4", name: "read_file", parallel: false, ok: true, content: "", data: { path: "x" }, error: null, durationMs: 1 },
+      ],
+    });
+    // The successful `bun test` is kept; the failed test command is not evidence of an execution, and `ls`
+    // and `read_file` are not tests at all.
+    expect(report.executed).toEqual(["bun test"]);
+  });
+});
+
+describe("the subagent tool set is narrowed (§4.2, §8)", () => {
+  /**
+   * A context with **every** port present, not just the subagent one.
+   *
+   * That matters: with `build`/`netlify`/`preview`/`browser` null, `toolsFor` never offers those tools, so a
+   * test asserting they are absent would pass against a filter that did nothing at all. Populating them means
+   * the absence is caused by the narrowing under test. (This is the same trap `tests/subagent-host.test.ts`
+   * records for its `started` probe.)
+   */
+  function contextWithPort(): ToolContext {
+    const port: SubagentPort = {
+      // Never called: the test asserts what the filter does with the *tool set*, not what the tool does.
+      host: {} as SubagentPort["host"],
+    };
+    return {
+      environment: new FakeEnvironment({ workspacePath: WORKSPACE }),
+      root: WORKSPACE,
+      build: { packageManager: "bun", runtimeNote: null } as unknown as ToolContext["build"],
+      netlify: { ensure: async () => ({}) } as unknown as ToolContext["netlify"],
+      preview: { refresh: async () => ({ kind: "idle" }), url: () => null, phase: () => ({ kind: "idle" }) } as unknown as ToolContext["preview"],
+      browser: { snapshot: async () => null } as unknown as ToolContext["browser"],
+      subagents: port,
+      processes: { list: () => [] } as unknown as ToolContext["processes"],
+    };
+  }
+
+  /** The positive control: `toolsFor` on this context really does offer the tools the filter must drop. */
+  function unfilteredNames(): string[] {
+    return toolsFor(contextWithPort()).map((tool) => tool.definition.name);
+  }
+
+  it("never offers spawn_subagent or list_subagents, even when the context has a host", () => {
+    const names = subagentToolsFor(contextWithPort()).map((tool) => tool.definition.name);
+    expect(names).not.toContain("spawn_subagent");
+    expect(names).not.toContain("list_subagents");
+    // The positive control: the filter is not returning nothing. It keeps the editing tools, which is what a
+    // subagent is for, and it does keep `project_status` (read-only context, no worktree-specific port).
+    expect(names).toContain("write_file");
+    expect(names).toContain("edit_file");
+    expect(names).toContain("execute_command");
+    expect(names).toContain("project_status");
+  });
+
+  it("drops the tools bound to the parent's ports: build, deploy, preview, browser, scaffold", () => {
+    // Proof that the ports are wired: without the filter, these tools *would* be offered.
+    expect(unfilteredNames()).toEqual(expect.arrayContaining(["build_project", "publish_preview", "browser_snapshot"]));
+
+    const names = subagentToolsFor(contextWithPort()).map((tool) => tool.definition.name);
+    expect(names).not.toContain("build_project");
+    expect(names).not.toContain("install_dependencies");
+    expect(names).not.toContain("ensure_netlify_config");
+    expect(names).not.toContain("publish_preview");
+    expect(names).not.toContain("preview_status");
+    expect(names).not.toContain("scaffold_project");
+    expect(names.some((name) => name.startsWith("browser_"))).toBe(false);
+    // And it kept something: a filter that returned nothing would satisfy every assertion above.
+    expect(names).toContain("write_file");
+  });
+});

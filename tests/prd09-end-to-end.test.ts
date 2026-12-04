@@ -297,7 +297,12 @@ describe("the acceptance criterion, clause by clause", () => {
     const listed = await listSubagentsTool(port).run({}, context(port));
     expect(listed.content).toContain("slow");
 
-    release?.();
+    // `release` is assigned inside the runner's promise executor, which TypeScript's control-flow analysis
+    // does not see, so it is narrowed to `null` — and `null?.()` is `never`. Read it through a variable of
+    // the declared type to call it. (The assertion below is what proves it was really assigned.)
+    const resume = release as (() => void) | null;
+    expect(resume).not.toBeNull();
+    resume?.();
     await host.settled();
     expect(host.tree()[0]?.status).toBe("completed");
   });

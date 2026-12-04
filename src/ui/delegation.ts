@@ -23,11 +23,39 @@
  */
 
 import type { SubagentHost } from "@/agent/subagent-host";
+import type { SubagentDelegationOptions } from "@/agent/session";
 import type { SubagentPort } from "@/agent/tools/types";
 import { DEFAULT_SUBAGENT_PREFERENCES, type SubagentPreferences } from "@/ui/preferences";
 
 /**
+ * The delegation configuration a session should build, or null when delegation must not be offered.
+ *
+ * This is the same §15 rule as `subagentPortFor`, for the other way a caller can enable delegation: instead of
+ * handing the session a `SubagentHost` it built itself, a caller can hand it `delegation` and let
+ * `createAgentSession` construct the host and a real loop runner (PRD 09 §4, §8). The app uses this one,
+ * because the app has no runner of its own — the session has the provider and the environment.
+ *
+ * `maxConcurrent` *is* passed here, unlike in `subagentPortFor`: the limit belongs to the host's gate, and the
+ * host is what this configuration causes to be built. Changing it therefore needs a new session, which
+ * `use-agent-chat` does (`subagents`/`delegation` is in the invalidation dependency list).
+ */
+export function subagentDelegationFor(
+  preferences: SubagentPreferences | null | undefined,
+  options: { waitMs?: number } = {},
+): SubagentDelegationOptions | null {
+  const resolved = preferences ?? DEFAULT_SUBAGENT_PREFERENCES;
+  if (resolved.enabled !== true) return null;
+  return {
+    maxConcurrent: resolved.maxConcurrent,
+    ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
+  };
+}
+
+/**
  * The port a session should see, or null when delegation must not be offered.
+ *
+ * For a caller that builds its own `SubagentHost`. The app does not: it passes `delegation` above and lets
+ * the session build one, because only the session has the provider and the guest to run the work in.
  *
  * `waitMs` is passed through rather than defaulted so a caller can shorten the wait in a test;
  * `spawnSubagentTool` supplies the production default when it is absent.

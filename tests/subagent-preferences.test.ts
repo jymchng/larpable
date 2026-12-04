@@ -23,7 +23,7 @@ import {
 } from "../src/agent/orchestration";
 import { toolsFor } from "../src/agent/tools";
 import type { SubagentPort } from "../src/agent/tools/types";
-import { subagentPortFor } from "../src/ui/delegation";
+import { subagentDelegationFor, subagentPortFor } from "../src/ui/delegation";
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_SUBAGENT_PREFERENCES,
@@ -214,6 +214,27 @@ describe("subagent preferences: round trip", () => {
     expect(loadPreferences(store).subagents.enabled).toBe(false);
     savePreferences(store, { ...DEFAULT_PREFERENCES, subagents: { enabled: true, maxConcurrent: 3 } });
     expect(loadPreferences(store).subagents.enabled).toBe(true);
+  });
+});
+
+describe("subagentDelegationFor: the switch, as a configuration (the app's path)", () => {
+  it("returns no configuration when the user switched delegation off", () => {
+    expect(subagentDelegationFor({ enabled: false, maxConcurrent: 3 })).toBeNull();
+  });
+
+  it("carries the user's concurrency limit, because the host's gate is built from it (§7)", () => {
+    // The limit is the one field that *must* travel: it fixes `OrchestrationGate.maxConcurrent` at construction,
+    // so a configuration without it would silently run at the default ceiling whatever the user chose.
+    expect(subagentDelegationFor({ enabled: true, maxConcurrent: 5 })).toEqual({ maxConcurrent: 5 });
+    expect(subagentDelegationFor({ enabled: true, maxConcurrent: 5 }, { waitMs: 1000 })).toEqual({
+      maxConcurrent: 5,
+      waitMs: 1000,
+    });
+  });
+
+  it("is on when no preferences are known yet, matching the stored default", () => {
+    expect(subagentDelegationFor(undefined)?.maxConcurrent).toBe(DEFAULT_SUBAGENT_PREFERENCES.maxConcurrent);
+    expect(subagentDelegationFor(null)?.maxConcurrent).toBe(DEFAULT_SUBAGENT_PREFERENCES.maxConcurrent);
   });
 });
 

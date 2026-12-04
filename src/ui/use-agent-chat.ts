@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExecutionEnvironment } from "@/env/execution";
-import type { AgentSession } from "@/agent/session";
+import type { AgentSession, SubagentDelegationOptions } from "@/agent/session";
 import { createAgentSession } from "@/agent/session";
 import { startBackgroundTurn } from "@/agent/background";
 import { browserPageLifecycle } from "@/agent/page-lifecycle";
@@ -56,6 +56,13 @@ export interface UseAgentChatOptions {
    * Settings switch and whether a host exists.
    */
   subagents?: SubagentPort | null;
+  /**
+   * Let the session build the subagent host and run a real agent loop per task (PRD 09 §4, §8).
+   *
+   * `src/ui/delegation.ts`'s `subagentDelegationFor` is what derives this from the §15 switch; the app passes
+   * `null` there when delegation is off, which also means `spawn_subagent` is not offered.
+   */
+  delegation?: SubagentDelegationOptions | null;
   /** Guest-absolute project root. Defaults to the environment's workspace. */
   root?: string;
   selectedTools?: readonly string[];
@@ -118,7 +125,7 @@ export interface AgentChatControl {
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
-  const { environment, settings, build, netlify, preview, browser, subagents, root, selectedTools } = options;
+  const { environment, settings, build, netlify, preview, browser, subagents, delegation, root, selectedTools } = options;
   const workspaceRef = useRef<WorkspaceService | null>(null);
   workspaceRef.current = options.workspace ?? null;
   const connectorsRef = useRef<{ platform: ConnectorPlatform | null; sessionId: string }>({ platform: null, sessionId: "default" });
@@ -152,8 +159,8 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   // The session reads the *current* options; the ref is what `send` sees, so a re-render with
   // new ports does not force a new conversation.
-  const optionsRef = useRef({ environment, settings, build, netlify, preview, browser, subagents, root, tools: effectiveTools });
-  optionsRef.current = { environment, settings, build, netlify, preview, browser, subagents, root, tools: effectiveTools };
+  const optionsRef = useRef({ environment, settings, build, netlify, preview, browser, subagents, delegation, root, tools: effectiveTools });
+  optionsRef.current = { environment, settings, build, netlify, preview, browser, subagents, delegation, root, tools: effectiveTools };
 
   // The status is subscribed state, not a call made during render: a memo over the
   // environment object would freeze the "not available yet" sentence at boot time — measured
@@ -202,6 +209,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             preview: current.preview ?? null,
             browser: current.browser ?? null,
             subagents: current.subagents ?? null,
+            delegation: current.delegation ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],
             // A request that dies while the person is in another app resumes when they return.
@@ -262,7 +270,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
   // also invalidated, because a host is built with its limit and a new limit needs a new host.
   useEffect(() => {
     sessionRef.current = null;
-  }, [subagents]);
+  }, [subagents, delegation]);
 
   const send = useCallback(
     (text: string) => {

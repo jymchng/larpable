@@ -27,6 +27,11 @@ import type { ExecutionEnvironment } from "@/env/execution";
 import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, SubagentPort, ToolContext, ToolOutputChunk } from "./tools/types";
 import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
+import { subagentTools } from "./tools/subagents";
+import { createSubagentHost, type HostEvent, type SubagentHost, type SubagentRunner } from "./subagent-host";
+import { createLoopSubagentRunner, environmentGitPort } from "./subagent-runner";
+import type { GitPort } from "./worktree";
+import type { RegistryTask } from "./task-registry";
 import { ProcessRegistry } from "./tools/processes";
 import { runAgentLoop, type AgentEvent, type AgentRunResult } from "./loop";
 import type { PageLifecycle } from "./page-lifecycle";
@@ -44,6 +49,52 @@ import type {
   LLMProvider,
 } from "@/llm/types";
 
+/**
+ * How a session builds its subagent host (PRD 09 §4, §7, §8, §15).
+ *
+ * Separate from `agentSessionOptions.subagents` (the `SubagentPort`) on purpose, and the split is the
+ * honest one: the port is *whether the tool is offered* — the UI's delegation switch decides that and passes
+ * the result in — while this is *what runs the work*. A session that is given a port but no `delegation`
+ * uses that port as-is; a session that is given `delegation` builds a host (and a real loop runner) for the
+ * caller.  Both fields merge in one place: when `delegation` is present it wins, because a caller that
+ * configured a runner meant it.
+ */
+export interface SubagentDelegationOptions {
+  /** §7: the workspace-wide ceiling. Default 3, with the host's own enforced maximum of 12. */
+  maxConcurrent?: number;
+  /**
+   * §8.1: git worktree isolation. Default: enabled, branching from `baseRef` off `workspaceRoot`.
+   *
+   * `null` keeps delegation and gives up isolation deliberately — the only correct use is a workspace with no
+   * git repository, where §8's rule (a subagent never works in the shared tree) cannot be honoured at all;
+   * the outcome then says so rather than pretending the run was isolated.
+   */
+  worktrees?:
+    | {
+        /** Where the repository is. Default: the session's root. */
+        workspaceRoot?: string;
+        /** The commit or ref to branch from. Default `HEAD`. */
+        baseRef?: string;
+        /** The git port. Default: `environmentGitPort(environment)`. */
+        git?: GitPort;
+      }
+    | null;
+  /**
+   * What runs each task. Default: `createLoopSubagentRunner` over this session's provider and environment —
+   * a real `runAgentLoop` per task, in the task's worktree.
+   *
+   * Injected so a test can script a subagent's turns without a model, and so a Worker-based host (§6) could
+   * be dropped in later without touching this file.
+   */
+  runner?: SubagentRunner;
+  /** How long `spawn_subagent` waits before returning with tasks still running. Default: the tool's 120 s. */
+  waitMs?: number;
+  /** Forwarded from the host: start, progress, settle and refusal, so a caller can render them (§14). */
+  onEvent?: (event: HostEvent) => void;
+  /** The whole tree after every change (§14.1). */
+  onChange?: (tree: readonly RegistryTask[]) => void;
+}
+
 export interface AgentSessionOptions {
   provider: LLMProvider;
   environment: ExecutionEnvironment;
@@ -55,10 +106,29 @@ export interface AgentSessionOptions {
   /** The page the agent may inspect (PRD 07 §9). Absent means the tool is not offered. */
   browser?: BrowserPort | null;
   /**
-   * Delegation to subagents (PRD 09 §4, §7). Absent or null means `spawn_subagent` is not offered:
-   * the user switched delegation off (§15), or there is no host to submit to.
+   * Delegation to subagents (PRD 09 §4, §7). Explicit `null` turns delegation **off**: `spawn_subagent` is
+   * not offered, whatever else is configured. That is the user's §15 switch, and it must be able to win over
+   * a default.
+   *
+   * A caller that wants the session to *build* the host supplies `delegation` below. Supplying a port here
+   * means the caller owns the host and the session will not build a second one.
    */
   subagents?: SubagentPort | null;
+  /**
+   * Build a subagent host for this session, with a real agent loop per task (PRD 09 §4, §8).
+   *
+   * **Default: on.** A session with neither `subagents` nor `delegation` gets a host and a real
+   * `createLoopSubagentRunner` over its own provider and environment, so `spawn_subagent` is offered and
+   * actually runs an agent loop. `delegation: null` turns it off without touching the tool set by name.
+   *
+   * Why on by default, and the honest limit of it: this cannot synchronously ask the guest whether the root
+   * is a git repository, so in a workspace that is not one each delegated task fails at worktree allocation
+   * with git's own message, which the parent reads and reports. That failure mode is deliberate — the
+   * alternative (running the subagent in the shared tree) is the one thing §8 forbids — and it is visible
+   * rather than silent. Pass `worktrees: null` to keep delegation without isolation where no repository can
+   * exist.
+   */
+  delegation?: SubagentDelegationOptions | null;
   /** Shared with the shell tools. Default: a registry owned by this session. */
   processes?: ProcessRegistry;
   /** Override the tool set. Default: `toolsFor(context)`, i.e. capability-gated. */
@@ -119,6 +189,15 @@ export interface AgentSession {
   readonly context: ToolContext;
   readonly systemPrompt: string;
   readonly tools: readonly AgentTool[];
+  /**
+   * The subagent host this session built, or null (PRD 09 §14).
+   *
+   * Null when delegation came in as a caller-supplied port (that host is the caller's, not this session's)
+   * and when delegation is off. Exposed so a UI can render `tree()`, `counts()` and `cancel()`; the host's
+   * `onEvent`/`onChange` hooks are the push side of the same thing. `reset()` shuts it down (§13.2), which
+   * cancels everything running; the host still schedules new tasks afterwards.
+   */
+  readonly subagents: SubagentHost | null;
   /** The conversation so far, without the system prompt. What a caller persists. */
   messages(): readonly ConversationMessage[];
   /** What the tools have shown about the project, as of now. */
@@ -129,9 +208,82 @@ export interface AgentSession {
   reset(): void;
 }
 
+/**
+ * Add the delegation tools to a set that lacks them, when the session built the port.
+ *
+ * A no-op in the two cases it must be one: no port (delegation off — the tools must not appear), and a set that
+ * already has `spawn_subagent` (a caller that built its own list from a port of its own).
+ *
+ * `appendIfMissing` is what keeps a caller's filter authoritative. The app passes `selectedTools`-filtered
+ * tools, and if it had deliberately removed `spawn_subagent` this would put it back — so the flag is set only
+ * when the session itself created the host, which is exactly when the caller *could not* have included them.
+ */
+function withDelegationTools(
+  tools: readonly AgentTool[],
+  options: { port: SubagentPort | null; appendIfMissing: boolean },
+): readonly AgentTool[] {
+  if (options.port === null || !options.appendIfMissing) return tools;
+  if (tools.some((tool) => tool.definition.name === "spawn_subagent")) return tools;
+  return [...tools, ...subagentTools(options.port)];
+}
+
 export function createAgentSession(options: AgentSessionOptions): AgentSession {
   const root = options.root ?? options.environment.workspacePath;
   const processes = options.processes ?? new ProcessRegistry();
+
+  /**
+   * The subagent host, when this session is asked to provide one (PRD 09 §4, §7, §8).
+   *
+   * One per session, so §7's ceiling is the workspace's rather than each turn's. The runner is a real
+   * `runAgentLoop` per task, in the task's worktree — the last link between PRD 09's libraries and the
+   * product, and the thing `tests/agent-session.test.ts` drives end to end.
+   *
+   * `options.subagents` (a caller-supplied port) wins outright when `delegation` is absent: a caller that
+   * built its own host owns that host, and wrapping it in another one would give the workspace two gates.
+   */
+  const delegation = options.delegation ?? null;
+  const git = delegation?.worktrees?.git ?? environmentGitPort(options.environment);
+  const baseRef = delegation?.worktrees?.baseRef ?? "HEAD";
+  const host: SubagentHost | null =
+    delegation === null
+      ? null
+      : createSubagentHost({
+          runner:
+            delegation.runner ??
+            createLoopSubagentRunner({
+              provider: options.provider,
+              environment: options.environment,
+              root,
+              git,
+              baseRef,
+              ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
+            }),
+          ...(delegation.maxConcurrent === undefined ? {} : { maxConcurrent: delegation.maxConcurrent }),
+          // `null` is a caller deliberately giving up isolation (§8 cannot be honoured without a repository);
+          // anything else gets one worktree per task, because a session that quietly skipped it is the bug
+          // the whole PRD is about.
+          worktrees:
+            delegation.worktrees === null ? null : { workspaceRoot: delegation.worktrees?.workspaceRoot ?? root, baseRef, git },
+          ...(delegation.onEvent === undefined ? {} : { onEvent: delegation.onEvent }),
+          ...(delegation.onChange === undefined ? {} : { onChange: delegation.onChange }),
+        });
+  /**
+   * The port the tools and the prompt see.
+   *
+   * `options.subagents === null` is the user's §15 switch saying *off*, and it must win over a host this
+   * session could build — so this is an explicit `=== null` test and not `??`, which would treat the switch
+   * as "unset" and fall through to the host. That bug existed here for one mutation run: the test that
+   * caught it passes `subagents: null` *with* a `delegation` config, which is exactly the app's shape when
+   * the switch is off.
+   */
+  const builtPort: SubagentPort | null =
+    host === null
+      ? null
+      : {
+          host,
+          ...(delegation?.waitMs === undefined ? {} : { waitMs: delegation.waitMs }),
+        };
+  const subagentPort: SubagentPort | null = options.subagents === null ? null : (options.subagents ?? builtPort);
 
   /**
    * The Netlify port, wrapped so the session knows what the tool last returned.
@@ -165,12 +317,30 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     netlify: netlifyPort,
     preview: options.preview ?? null,
     browser: options.browser ?? null,
-    subagents: options.subagents ?? null,
+    subagents: subagentPort,
     processes,
     ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
   };
 
-  const tools = options.tools ?? toolsFor(context);
+  /**
+   * The tool set the loop is given.
+   *
+   * `tools` from the caller is the complete set *except* for delegation, and that exception is the one thing a
+   * caller cannot express: the `spawn_subagent` family is built from a `SubagentPort`, and a port wraps a
+   * host — which the session creates below, after this caller's list was computed. So when the session built
+   * the host itself (`delegation`, not a caller-supplied port) and the caller's list has no delegation tools,
+   * they are appended: leaving them out would be the "a tool nobody wired" bug this whole change is about, in
+   * the one caller (the app) that passes an explicit list.
+   *
+   * What is *not* done: a caller that passes a port owns its tools. Its list is used verbatim, so its filter
+   * (the app's `selectedTools`) still decides, and a subagent tool it deliberately omitted is not re-added.
+   */
+  const tools = withDelegationTools(options.tools ?? toolsFor(context), {
+    port: subagentPort,
+    // Only the port this session built can be missing from a caller's explicit list: a caller that supplied
+    // its own port either built its own tools or asked for a set without them.
+    appendIfMissing: subagentPort !== null && subagentPort === builtPort,
+  });
   const promptOptions = {
     root,
     tools: tools.map((tool) => tool.definition),
@@ -246,6 +416,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     context,
     systemPrompt,
     tools,
+    subagents: host,
 
     messages() {
       return [...history];
@@ -314,6 +485,10 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     reset() {
       history = [];
       netlifyResult = null;
+      // §13.2: a teardown cancels every running task and waits (bounded) for it. Fired, not awaited:
+      // `reset()` is synchronous by contract, and `shutdown()` aborts synchronously before returning its
+      // promise, so nothing survives past this line that the host was going to cancel anyway.
+      void host?.shutdown().catch(() => undefined);
     },
   };
 }

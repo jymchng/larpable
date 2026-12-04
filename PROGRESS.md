@@ -1,5 +1,59 @@
 # Progress
 
+## The subagent runner: PRD 09 now starts work, not just plans it (2026-12-05)
+
+**The gap.** `subagent-host.ts` had one importer in `src/`: nothing. Every `createSubagentHost` call was in a
+test, so `spawn_subagent` was a tool whose host nobody built and whose runner was a double. The eight modules
+of PRD 09 were correct and unreachable from a session.
+
+**What landed.** `src/agent/subagent-runner.ts` — `createLoopSubagentRunner`, a real `SubagentRunner` over
+`runAgentLoop`. Per task it builds its own `ToolContext` whose `root` is the task's **worktree path** (falling
+back to the parent root when none was allocated), passes the session's provider in as a dependency, forwards
+the host's `signal` into the loop, maps `assistant`/`tool-start` events onto `report(...)`, and derives
+`changedFiles`/`commits` from **guest git** through an injected `GitPort`
+(`git status --porcelain` in the worktree; `git diff --name-only <baseRef> <branch>` and
+`git log --format=%H <baseRef>..<branch>` against the parent repo with the branch named explicitly — inside a
+worktree `HEAD` *is* the branch, so `<baseRef>..HEAD` would always be empty). Git failure returns empty arrays
+plus a finding; it never throws, because this runs while sibling tasks are working (§13.3).
+
+**The tool set is an allow-list, not a deny-list.** `subagentToolsFor(context)` narrows `toolsFor(context)` to
+twelve tools. Removed with reasons in the module header: `spawn_subagent`/`list_subagents` (unbounded
+recursion), `build_project`/`install_dependencies` (bound to the *parent's* build manager, which is not
+worktree-aware), `ensure_netlify_config`/`publish_preview`/`preview_status` (the parent's tree and build ids),
+`browser_*` (the pane shows the parent's preview), `scaffold_project` (replaces a tree, which no parent can
+review as a diff).
+
+**Tests are evidence, not claims.** `testsFrom` reads the `execute_command` calls the loop actually ran and
+returns `passed: 0, failed: 0` for an unparsed command — so `classifyResult` calls the work `partial`, never
+`completed`. A caller that parses its reporter supplies `options.tests` and gets real counts. No pass count is
+ever invented.
+
+**Session wiring.** `AgentSessionOptions.delegation` (new, `SubagentDelegationOptions`) makes
+`createAgentSession` build `createSubagentHost` + `createLoopSubagentRunner` from its own provider and guest;
+`AgentSession.subagents` exposes the host; `reset()` calls `host.shutdown()` (§13.2). The `subagents` port field
+main already had is kept and wins when supplied. The app now passes `subagentDelegationFor(preferences.subagents)`
+from `src/ui/delegation.ts`, so the §15 switch really controls whether `spawn_subagent` exists — verified at the
+hook level, not just asserted.
+
+**A bug the mutation check found, in the wiring I had just written.** `subagents: null` (the user's off switch)
+was written as `options.subagents ?? host`, which treats `null` as "unset" and falls through to the host — so the
+switch would have done nothing in the app's exact shape (a `delegation` config *and* `subagents: null`). The test
+had passed because it passed `null` with no host at all. Fixed to an explicit `=== null` test; the strengthened
+test now fails without it.
+
+**Verified.** `tsc -p tsconfig.json --noEmit` and `-p tsconfig.node.json --noEmit` both exit 0. New suites:
+`tests/subagent-runner.test.ts` (17) and `tests/agent-session.test.ts` (6), which drives a foreground
+`spawn_subagent` call through a real subagent loop in its own worktree. Full suite: **4503 passed, 8 skipped,
+264 files passed**. Mutation-checked: worktree-as-root (2 tests fail without it), git failure throwing instead
+of returning a finding (9 fail), the tool allow-list removed (2 fail), `reset()` without `shutdown()` (1 fails),
+`subagents: null` ignored (1 fails), the delegation tools not appended to an explicit list (1 fails).
+
+**Deliberately not done:** the `SubagentsPanel` is still not mounted in the app shell (`src/ui/subagents-panel.tsx`
+exists and is tested; nothing renders it), `review_integration` is not passed a `facts` port from the session, and
+none of this is measured against a real Unkernel guest or a real git repository — the git path is proven through
+an injected port only. Two pre-existing type errors in `tests/integration-review.test.ts` and
+`tests/prd09-end-to-end.test.ts` blocked the pre-commit hook on `origin/main` itself; fixed minimally here.
+
 ## The three complaints, proven in a real browser (2026-12-04)
 
 `scripts/probe-three-fixes.mjs` checks all three on the running app at a clean checkout of the

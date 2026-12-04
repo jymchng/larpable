@@ -7,10 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeEnvironment } from "../src/env/fake-environment";
 import { defaultSettings } from "../src/llm/settings";
 import { useAgentChat, type AgentChatControl } from "../src/ui/use-agent-chat";
-import type { AgentSession } from "../src/agent/session";
+import type { AgentSession, SubagentDelegationOptions } from "../src/agent/session";
 
 vi.mock("../src/agent/session", () => ({
-  createAgentSession: vi.fn((options: { tools?: readonly { definition: { name: string } }[] }) => ({
+  createAgentSession: vi.fn((options: { tools?: readonly { definition: { name: string } }[]; delegation?: unknown }) => ({
     send: vi.fn(async () => ({ stop: "complete", reason: "Done", claims: { ok: true } })),
     tools: options.tools ?? [],
     messages: () => [],
@@ -35,17 +35,34 @@ afterEach(() => {
   sessions.mockClear();
 });
 
-function Probe({ environment, selectedTools }: { environment: FakeEnvironment; selectedTools?: readonly string[] }) {
-  control = useAgentChat({ environment, settings: { ...defaultSettings(), apiKey: "test-key" }, selectedTools });
+function Probe({
+  environment,
+  selectedTools,
+  delegation,
+}: {
+  environment: FakeEnvironment;
+  selectedTools?: readonly string[];
+  delegation?: SubagentDelegationOptions | null;
+}) {
+  control = useAgentChat({
+    environment,
+    settings: { ...defaultSettings(), apiKey: "test-key" },
+    selectedTools,
+    ...(delegation === undefined ? {} : { delegation }),
+  });
   return null;
 }
 
-async function mountProbe(environment: FakeEnvironment, selectedTools?: readonly string[]): Promise<void> {
+async function mountProbe(
+  environment: FakeEnvironment,
+  selectedTools?: readonly string[],
+  delegation?: SubagentDelegationOptions | null,
+): Promise<void> {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<Probe environment={environment} selectedTools={selectedTools} />);
+    root!.render(<Probe environment={environment} selectedTools={selectedTools} {...(delegation === undefined ? {} : { delegation })} />);
     await Promise.resolve();
   });
 }
@@ -88,5 +105,29 @@ describe("useAgentChat selected tools", () => {
     expect(sessions).toHaveBeenCalledTimes(2);
     expect(sessions.mock.calls[0]![0].tools?.map((tool) => tool.definition.name)).toEqual(["read_file"]);
     expect(sessions.mock.calls[1]![0].tools?.map((tool) => tool.definition.name)).toEqual(["list_files"]);
+  });
+});
+
+describe("useAgentChat delegation (PRD 09 §4, §7)", () => {
+  it("passes the delegation configuration to the session, so it can build the host and runner", async () => {
+    // The gap this closes: the app used to pass a hand-built host, and before that nothing at all, so
+    // `spawn_subagent` was never offered in a real session. Now the *configuration* travels and the session
+    // constructs the host from its own provider and guest — which is the only place that has both.
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    await mountProbe(environment, undefined, { maxConcurrent: 4 });
+    await send();
+
+    expect(sessions).toHaveBeenCalledTimes(1);
+    expect(sessions.mock.calls[0]![0].delegation).toEqual({ maxConcurrent: 4 });
+  });
+
+  it("passes null when the user switched delegation off, so spawn_subagent is never offered (§15)", async () => {
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    await mountProbe(environment, undefined, null);
+    await send();
+
+    expect(sessions.mock.calls[0]![0].delegation).toBeNull();
   });
 });

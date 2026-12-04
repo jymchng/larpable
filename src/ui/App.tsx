@@ -69,7 +69,7 @@ import type { TemplateDef } from "@/ui/templates";
 import { TerminalPanel } from "@/ui/terminal-panel";
 import { NO_TERMINAL, type TerminalStatus } from "@/ui/terminal-connection";
 import { useAgentChat } from "@/ui/use-agent-chat";
-import { subagentPortFor } from "@/ui/delegation";
+import { subagentDelegationFor } from "@/ui/delegation";
 import { useAutoBoot } from "@/ui/use-autoboot";
 import { useBuild } from "@/ui/use-build";
 import { useEnvironmentBoot } from "@/ui/use-environment";
@@ -361,21 +361,19 @@ export function App() {
   }, []);
 
   /**
-   * Delegation (PRD 09 §4, §7, §15), applied at the one place a `SubagentPort` can enter a session.
+   * Delegation (PRD 09 §4, §7, §15), applied at the one place it can enter a session.
    *
-   * **There is no host here yet, and the comment says so rather than implying otherwise.** A host
-   * needs a `SubagentRunner`, a git worktree allocator and a guest to run the work in; none of
-   * those exist in `src/` (the host and its tools are complete and tested on their own, see
-   * `subagent-host.ts`). So the second argument is `null` today, `subagentPortFor` therefore
-   * returns `null`, and `spawn_subagent` is not offered to the model *whatever* the switch says.
+   * The app passes a **configuration**, not a host: `createAgentSession` builds the host and a real
+   * `createLoopSubagentRunner` from its own provider and guest, because only the session has those. The switch
+   * is `subagentDelegationFor`, which returns `null` when the user turned delegation off in Settings — and
+   * `null` means `spawn_subagent` is not offered, so the model is never told it can delegate.
    *
-   * What is real is the seam and both settings: when a runner lands, it is created here with
-   * `maxConcurrent: preferences.subagents.maxConcurrent` and passed as this same second argument,
-   * and both controls take effect without touching a tool. Until then, "Enable subagents" persists
-   * and is consumed here; it simply has nothing to switch on.
+   * `maxConcurrent` travels with it: §7's gate is fixed when the host is built, so changing the limit in
+   * Settings invalidates the session (the hook lists `delegation` as a dependency) and the next turn builds a
+   * host with the new ceiling. Tasks already running keep their slot, which is what §7 asks for.
    */
-  const subagentPort = useMemo(
-    () => subagentPortFor(preferences.subagents, null),
+  const subagentDelegation = useMemo(
+    () => subagentDelegationFor(preferences.subagents),
     [preferences.subagents],
   );
 
@@ -397,7 +395,7 @@ export function App() {
     netlify: netlify.port,
     preview: preview.port,
     browser: browserPort,
-    subagents: subagentPort,
+    delegation: subagentDelegation,
     ...(selectedTools === null ? {} : { selectedTools }),
     connectors: connectorService,
     sessionId: sessionKey,
