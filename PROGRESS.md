@@ -4,10 +4,17 @@
 
 Nine suites had been recorded as "pre-existing, not mine" for sessions. That label was already known to
 be wrong once (the icon-button focus rings were 29 real findings). Working through them found a genuine
-product bug and six stale suites, and they all shared **one root cause**: the information-architecture
-remediation of 2026-12-01 (`50d5f16`, "feat: improve ui", 304 lines out of `dashboard.tsx`) removed the
-debug popover and made System Status a *section of Settings* rather than its own surface. The tests were
-never updated.
+product bug and six stale suites. They trace to **two** commits on 2026-12-01, two hours apart, which I
+initially conflated into one and had to correct:
+
+- `50d5f16` "feat: improve ui" (08:41) — removed the debug popover: `DEBUG_POPOVER_ID`,
+  `requirementsTone`, and 304 lines out of `dashboard.tsx`.
+- `175fac6` "Refine workspace UI and diagnostics navigation" (11:01) — removed the `status` surface (System
+  Status became a Settings section), renamed readiness's action kind `status` → `diagnostics`, and added
+  template-gallery pagination.
+
+Neither commit updated the tests. Getting this attribution wrong is the same class of error as the bug
+itself: a plausible story that nobody checked against the log.
 
 **The real bug.** `environment-panel.tsx` suppressed its support warning under `compact ? null :`, on the
 stated grounds that "the popover's Requirements section already lists these problems". That section was
