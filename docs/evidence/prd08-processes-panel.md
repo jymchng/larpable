@@ -113,11 +113,41 @@ Proven in a browser (Chromium, one booted guest, rows in the registry), numbers 
   390 px in the run above; after wrapping the command below `lg` it is `false` (see the rerun).
 - **No horizontal overflow** at 1500, 900 or 390 px, band open.
 
-One thing the audit found that this work did **not** fix, and it is worth stating: at a 20 px root
-font size the `Tools` launcher row is reachable in a window narrower than `64rem` while the desktop
-band is shown — the two mechanisms disagree about which layout is active. It did not cost the panel
-its visibility in any of the six combinations measured above, so it is recorded as a known
-inconsistency rather than claimed as closed.
+### The "known inconsistency" was not real (corrected 2026-12-04)
+
+This section previously recorded, as an open item, that "at a 20 px root font size the `Tools`
+launcher row is reachable in a window narrower than `64rem` while the desktop band is shown — the
+two mechanisms disagree about which layout is active". That claim came from the earlier audit and was
+carried forward without being reproduced. It does not reproduce.
+
+`scripts/probe-launcher-boundary.mjs` sweeps the boundary at a 20 px root — 960, 1000, 1020, 1023,
+1024, 1025, 1040, 1100, 1280, 1500 px — and prints, per width, whether the phone block and `lg` are
+each live, whether the launcher and the band are each painted, and whether the **panel** is reached:
+
+```
+width 962..1023  phoneBlock=true  lg=false  stage=tools view=processes  panel 960-1023 x 328
+width 1024..1500 phoneBlock=false lg=true   stage=tools view=processes  panel 754-1230 x 199
+RESULT root=20px: no width paints both the launcher and the desktop band, and none paints neither.
+```
+
+No width paints both, none paints neither, and the panel is reached at all ten. The reason is the one
+already established above: a `rem` *inside a media query* resolves against the initial 16 px, so
+`lg` is `min-width: 1024px` at every root size and the two edges stay 0.02 px apart.
+
+Two probe errors had to be fixed before that answer meant anything, and both had the shape of a
+product defect:
+
+1. The first version never entered the `Tools` stage on a phone (it looked for the launcher row while
+   still on the agent stage) and reported `UNREACHABLE` at 960–1023 px. Fixed by clicking
+   `nav-tab-tools` first; the probe now prints `clicked=` and `stage=`, so an unreached stage cannot
+   pass for a finding.
+2. It judged reachability by the *band*, which is `max-lg:hidden` on a phone by design. It judges by
+   the panel now.
+
+And because "the launcher is `none`" was true at every width in the first run, a positive control was
+needed: `scripts/probe-launcher-control.mjs` shows the launcher painting with its Processes row at
+390, 760 and 1023 px, then the panel opening from it. Without that, "launcher hidden everywhere"
+would have looked like agreement rather than a broken probe.
 
 Not proven here: that these hold outside Chromium, and that the 10–15 rem band height is
 comfortable at every laptop height. The first needs a second engine; the second needs a person

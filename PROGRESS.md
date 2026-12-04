@@ -41,7 +41,25 @@ Second time in this task a source-grep guard proved weaker than it looked, so: a
 asserts values; a structural guard names each distinct form it accepts.
 
 **Verified:** full repository suite **4313 passed, 8 skipped, 0 failed** (253 files).
-**State:** `fix/processes-panel` at `98e6d38`, pushed; `main` untouched, waiting on how to land it.
+
+### The 20 px root font "inconsistency" did not exist (corrected)
+
+It was asked to fix the last open item — "at a 20 px root font the Tools launcher stays reachable
+below its layout breakpoint". Reproducing it first was the right move, because **there is nothing to
+fix**. `scripts/probe-launcher-boundary.mjs` sweeps 960–1500 px at a 20 px root: no width paints both
+the launcher and the desktop band, none paints neither, and the Processes panel is reached at all ten.
+The reason is already in the evidence doc — a `rem` *inside a media query* resolves against the
+initial 16 px, so `lg` is `min-width: 1024px` at every root size.
+
+The claim had been inherited from an earlier audit and carried into the evidence doc without being
+reproduced. Two probe errors had to be fixed before the answer meant anything, and both looked exactly
+like product defects: the probe never entered the `Tools` stage on a phone (reporting `UNREACHABLE`
+at 960–1023 px), and it judged reachability by the *band*, which is `max-lg:hidden` on a phone by
+design. A positive control (`scripts/probe-launcher-control.mjs`) then showed the launcher painting
+with its Processes row at 390, 760 and 1023 px — without it, "launcher hidden everywhere" would have
+passed for agreement.
+
+**State:** `fix/processes-panel`, pushed; `main` fast-forwarded on approval.
 
 ## The Processes tab: it was not ugly, it was unreachable (2026-12-04)
 
