@@ -55,6 +55,40 @@ a person clicks.
   the three widths, taken by the probe after it clicked the route a user clicks.
 - The probe's stdout is reproduced in `PROGRESS.md`'s entry for this work, numbers and all.
 
+## The rem-vs-px zone (checked, and the premise turns out to be false)
+
+An earlier audit reported that Tailwind's `lg` (`64rem`) and the stylesheet's phone block
+(`max-width: 1023.98px`) separate when a reader raises their default font size, leaving a zone
+where neither applies, and that the panel was invisible at 1100 px with a 20 px root.
+
+Measured directly (`scripts/probe-edge-query.mjs`, 1100 px viewport, 20 px root):
+
+```
+"phone block (max-width: 1023.98px)": false
+"tailwind lg (min-width: 64rem)":     true      <- at a 1100 px viewport
+"sixtyFourRemPx" (an element 64rem wide): 1280
+```
+
+The last two lines together are the answer: `64rem` *inside a media query* is resolved against the
+**initial** font size (16 px, per CSS Values), not against `html { font-size }`. So `min-width:
+64rem` is `min-width: 1024px` always, an element's `64rem` is 1280 px at a 20 px root, and the two
+thresholds the audit worried about sit 0.02 px apart no matter what the reader does. **There is no
+gap.** The audit's 1100 px observation was of the pre-fix code, where the panel was invisible for a
+different reason (the region was `lg:hidden` until a preference that defaults to false was on).
+
+Re-measured across six combinations anyway, because the conclusion was cheap to check
+(`scripts/probe-rem-px-gap.mjs`):
+
+| root | viewport | region | panel |
+| --- | --- | --- | --- |
+| 16 px | 1280 | `1064 x 163` flex | `1064 x 162` block |
+| 16 px | 1500 | `1284 x 163` flex | `1284 x 162` block |
+| 20 px | 1100 | `830 x 200` flex | `830 x 199` block |
+| 20 px | 1280 | `1010 x 200` flex | `1010 x 199` block |
+| 20 px | 1500 | `1230 x 200` flex | `1230 x 199` block |
+
+Painted in every combination.
+
 ## What is and is not proven
 
 Proven in a browser (Chromium, one booted guest, rows in the registry), numbers in
