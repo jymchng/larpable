@@ -4,6 +4,25 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — `browser_press`, and goal 1/2 evidence committed to the repo
+
+### Added
+- **`browser_press` (PRD 07 §9.1).** The PRD's `BrowserTools` list includes `press(key)`, and it was
+  the one entry besides screenshot with no implementation. It dispatches `keydown`/`keypress`/`keyup`
+  at the focused element with real `key`/`code` values, so a page whose behaviour lives in its own
+  handlers (a combobox, a shortcut, a grid) responds as it would to a person.
+- **A refusal, not a pretence.** `Tab` is refused: moving focus is the browser's own default action,
+  and a dispatched key event does not perform it. Reporting "pressed Tab" would tell the caller focus
+  had moved, and the next snapshot would contradict it with no explanation. The same limit is stated
+  in the tool description — Enter does not submit a form on a page that relies on the platform — and
+  the result names the focused control so a caller can see where the key went.
+
+### Evidence
+- **`docs/evidence/goals-1-2-header-and-toast.md`** — raw command output for the two UI goals, so the
+  claims do not rest on a summary: the commit that deleted `"Starting the Linux machine: {stage}"`,
+  the live Chromium measurement of the header (`rgba(0, 0, 0, 0)`, no image, no backdrop filter,
+  zero opaque headers), and the named test results.
+
 ## [Unreleased] — process manager: the pid the backend was reporting all along
 
 ### Fixed

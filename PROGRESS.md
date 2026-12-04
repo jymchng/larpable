@@ -1,5 +1,34 @@
 # Progress
 
+## Added: `browser_press`, and evidence committed rather than asserted (2026-12-03)
+
+**The evidence file first.** Goals 1 and 2 were verified in earlier turns but only in chat, so I
+committed the raw output to `docs/evidence/goals-1-2-header-and-toast.md`: the `git show` line proving
+`c70f81a` deleted `"Starting the Linux machine: {stage}"`, the live Chromium measurement showing the
+header computes to `rgba(0, 0, 0, 0)` with no image and no backdrop filter and zero opaque headers,
+and the named test results. A claim in a transcript is not evidence; a file in the repo is.
+
+**Then a real gap: §9.1's `press(key)` was never implemented.** Checking the PRD's `BrowserTools` list
+against `src/agent/tools/browser.ts` showed six of seven entries — `press` was missing, and unlike
+screenshot it needs nothing the environment lacks.
+
+The interesting part is the limit. A synthetic `KeyboardEvent` has `isTrusted: false`, and the
+browser's default actions do not run for it: a dispatched `keydown` does not move the caret, submit a
+form on Enter, or traverse focus on Tab. So the tool drives a page whose behaviour lives in its own
+handlers — a combobox, a shortcut, a grid — and cannot drive one that trusts the platform. Rather
+than paper over that:
+
+- `Tab` is **refused** with a sentence saying why. Reporting success would tell the caller focus had
+  moved; the next snapshot would contradict it silently.
+- The tool description states the limit, so the model does not conclude Enter submitted a form.
+- The result names the focused control and whether the page called `preventDefault` — the only signal
+  a caller has that a handler ran.
+
+**Verified.** 9 tests for `pressKey`; five mutations each caught (allowing Tab, sending `keypress` for
+named keys, dropping the handled-it signal, accepting unknown keys, dropping the `Key<X>` code). 91
+across the browser suites. The tool count went 6 → 7, and the test that pins the exact roster caught
+it — which is what that test is for.
+
 ## Fixed: the process manager's pid, and a wrong comment that hid it (2026-12-03)
 
 `ProcessInfo.pid` was `null` for every terminal session, and three separate files said why: the

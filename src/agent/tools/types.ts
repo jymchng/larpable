@@ -97,6 +97,14 @@ export interface BrowserPort {
   type(target: BrowserActionTarget, text: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
   navigate(path: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
   /**
+   * Send one key to whatever the page has focused (PRD 07 §9.1 `press(key)`).
+   *
+   * The limit is in the result: a synthetic key event does not perform the platform's default
+   * action, so this drives a page whose behaviour is in its own handlers and cannot drive one that
+   * relies on the browser to move focus or submit a form.
+   */
+  press(key: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
+  /**
    * The page's console history (PRD 07 §18.5 "read console errors").
    *
    * History, not state: a `console.error` that fired while the app mounted left no DOM trace, so it

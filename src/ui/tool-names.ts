@@ -35,6 +35,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   browser_click: "Click on the page",
   browser_type: "Type on the page",
   browser_navigate: "Navigate the preview",
+  browser_press: "Press a key on the page",
   browser_console: "Read the page console",
   browser_network: "Read the page network",
   preview_status: "Preview status",

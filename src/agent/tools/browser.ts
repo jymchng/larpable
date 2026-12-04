@@ -245,6 +245,41 @@ export const browserNavigateTool: AgentTool = defineTool(
   },
 );
 
+export const browserPressTool: AgentTool = defineTool(
+  {
+    name: "browser_press",
+    description:
+      "Send one key to whatever the page has focused, e.g. `Enter` or `Escape`. This drives a page " +
+      "that handles keys itself (shortcuts, comboboxes, grids). It cannot perform the browser's own " +
+      "default action — it does not submit a form on Enter or move focus on Tab — so verify the " +
+      "effect with browser_snapshot rather than assuming it happened.",
+    readOnly: false,
+    parameters: {
+      type: "object",
+      description: "browser_press arguments",
+      properties: {
+        key: {
+          type: "string",
+          description: "A single character, or one of: Enter, Escape, Backspace, Delete, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, PageUp, PageDown, Space.",
+        },
+      },
+      required: ["key"],
+    },
+  },
+  async (args, context) => {
+    const browser = context.browser;
+    if (browser == null) {
+      return failure("This run has no browser, so no key was sent. Do not describe the page as if it had responded.");
+    }
+    const key = typeof args.key === "string" ? args.key : "";
+    const result = await browser.press(key, { signal: context.signal });
+    if (result.refusal !== undefined) return refusalFailure(result.refusal);
+    return result.ok
+      ? success(`Pressed a key: ${result.detail}.`, { url: result.url ?? null })
+      : failure(result.detail, { url: result.url ?? null });
+  },
+);
+
 /**
  * The two capture tools (§18.5).
  *
@@ -295,6 +330,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
   browserClickTool,
   browserTypeTool,
   browserNavigateTool,
+  browserPressTool,
   browserConsoleTool,
   browserNetworkTool,
 ];

@@ -385,6 +385,88 @@ export function typeIntoElement(element: Element, text: string): { ok: boolean; 
   };
 }
 
+/** The keys a page can reasonably be sent, keyed by the name a caller uses. */
+const NAMED_KEYS: Readonly<Record<string, { key: string; code: string; keyCode: number }>> = {
+  Enter: { key: "Enter", code: "Enter", keyCode: 13 },
+  Escape: { key: "Escape", code: "Escape", keyCode: 27 },
+  Tab: { key: "Tab", code: "Tab", keyCode: 9 },
+  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+  Delete: { key: "Delete", code: "Delete", keyCode: 46 },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
+  Home: { key: "Home", code: "Home", keyCode: 36 },
+  End: { key: "End", code: "End", keyCode: 35 },
+  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
+  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
+  Space: { key: " ", code: "Space", keyCode: 32 },
+};
+
+/**
+ * Send one key press to whatever the page has focused (PRD 07 §9.1 `press(key)`).
+ *
+ * Same limit as typing, stated rather than papered over: a synthetic `KeyboardEvent` has
+ * `isTrusted: false`, and **the browser's own default actions do not run** — a dispatched
+ * `keydown` does not move the caret, submit a form on Enter, or activate a button. So a page whose
+ * behaviour lives in its own `keydown`/`keyup` handlers (a combobox, a shortcut, a grid) responds
+ * exactly as it would to a person, and a page relying on the platform's default action does not.
+ * The result says which happened by naming the focused element, so a caller can tell that the key
+ * went *somewhere* rather than assuming it did what a keystroke would.
+ *
+ * `Tab` is refused rather than faked: focus traversal is a default action, so a dispatched Tab
+ * moves nothing, and reporting "pressed Tab" would be a lie about the one thing the caller wanted.
+ */
+export function pressKey(document: Document, key: string): { ok: boolean; detail: string } {
+  const view = document.defaultView;
+  if (view === null) return { ok: false, detail: "The page has no window to send a key to." };
+
+  if (key === "Tab") {
+    return {
+      ok: false,
+      detail: "Tab cannot be sent from script: moving focus is the browser's own default action, and a dispatched key event does not perform it.",
+    };
+  }
+
+  // A single character is its own key; anything longer must be one of the named keys.
+  const named = NAMED_KEYS[key];
+  const single = [...key].length === 1;
+  if (named === undefined && !single) {
+    return {
+      ok: false,
+      detail: `"${key}" is not a key this can send. Use a single character, or one of: ${Object.keys(NAMED_KEYS).join(", ")}.`,
+    };
+  }
+
+  const init: KeyboardEventInit = {
+    key: named?.key ?? key,
+    code: named?.code ?? "",
+    bubbles: true,
+    cancelable: true,
+    ...(single && /^[a-z]$/i.test(key) ? { code: `Key${key.toUpperCase()}` } : {}),
+  };
+
+  const target = document.activeElement ?? document.body;
+  if (target === null) return { ok: false, detail: "The page has nothing to send a key to." };
+
+  const KeyboardEventCtor = view.KeyboardEvent;
+  if (KeyboardEventCtor === undefined) return { ok: false, detail: "The page has no KeyboardEvent to construct." };
+
+  const down = new KeyboardEventCtor("keydown", init);
+  target.dispatchEvent(down);
+  // `keypress` for the printable keys that still get one, matching the browser's own order.
+  if (single) target.dispatchEvent(new KeyboardEventCtor("keypress", init));
+  target.dispatchEvent(new KeyboardEventCtor("keyup", init));
+
+  const where = document.activeElement === null || document.activeElement === document.body
+    ? "the page body"
+    : `${controlRole(document.activeElement)} "${controlName(document.activeElement)}"`;
+  // A page that called `preventDefault` owns this key; that is the signal the caller needs, since
+  // the browser's own default action never runs for a synthetic event either way.
+  const handled = down.defaultPrevented ? " (the page handled it)" : "";
+  return { ok: true, detail: `sent ${named === undefined ? `"${key}"` : key} to ${where}${handled}` };
+}
+
 /**
  * Navigate the frame to a same-origin path on the running app.
  *
@@ -542,6 +624,7 @@ export function createBrowserPort(
     click: (target, options) => act((document) => resolveAnd(document, target, clickElement), options),
     type: (target, text, options) =>
       act((document) => resolveAnd(document, target, (element) => typeIntoElement(element, text)), options),
+    press: (key, options) => act((document) => pressKey(document, key), options),
     navigate: (path, options) => {
       if (options?.signal?.aborted === true) {
         return Promise.resolve({ ok: false, detail: "The turn was cancelled before the page was touched." });

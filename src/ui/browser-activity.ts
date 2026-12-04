@@ -75,6 +75,8 @@ function describeAction(entry: ChatToolEntry): string {
       return `Clicked${detail || " an element"}`;
     case "browser_type":
       return `Typed into${detail || " a field"}`;
+    case "browser_press":
+      return `Pressed${detail || " a key"}`;
     case "browser_console":
       return "Read the console";
     case "browser_network":
@@ -96,6 +98,7 @@ const BROWSER_TOOLS: readonly string[] = [
   "browser_click",
   "browser_type",
   "browser_navigate",
+  "browser_press",
   "browser_console",
   "browser_network",
 ];

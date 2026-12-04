@@ -54,6 +54,7 @@ function port(result: BrowserSnapshot | null, reports: { console?: BrowserCaptur
     click: refuse,
     type: refuse,
     navigate: refuse,
+    press: refuse,
     consoleLog: () => Promise.resolve(reports.console ?? capture()),
     networkLog: () => Promise.resolve(reports.network ?? capture()),
   };
@@ -199,13 +200,15 @@ describe("browser_snapshot", () => {
     expect(toolsFor(context(null)).some((tool) => tool.definition.name === "browser_snapshot")).toBe(false);
     expect(toolsFor(context(undefined)).some((tool) => tool.definition.name === "browser_snapshot")).toBe(false);
     expect(toolsFor(context(port(snapshot()))).some((tool) => tool.definition.name === "browser_snapshot")).toBe(true);
-    // Six: the snapshot, the three mutating tools §9.3 made safe, and the two §18.5 capture tools.
-    expect(BROWSER_TOOLS).toHaveLength(6);
+    // Seven: §9.1's full list minus screenshot (no rasterisation path from the app window) — the
+    // snapshot, the four mutating tools §9.3 arbitrates, and the two §18.5 capture tools.
+    expect(BROWSER_TOOLS).toHaveLength(7);
     expect(BROWSER_TOOLS.map((tool) => tool.definition.name)).toEqual([
       "browser_snapshot",
       "browser_click",
       "browser_type",
       "browser_navigate",
+      "browser_press",
       "browser_console",
       "browser_network",
     ]);
@@ -298,9 +301,9 @@ describe("the mutating tools (PRD 07 §9.1 + §9.3)", () => {
   /** A port that records the call and answers with `result`. */
   function actingPort(result: Partial<BrowserActionResult> = {}): {
     port: BrowserPort;
-    calls: { method: string; target?: unknown; text?: string; path?: string }[];
+    calls: { method: string; target?: unknown; text?: string; path?: string; key?: string }[];
   } {
-    const calls: { method: string; target?: unknown; text?: string; path?: string }[] = [];
+    const calls: { method: string; target?: unknown; text?: string; path?: string; key?: string }[] = [];
     const answer = (detail: string) =>
       Promise.resolve({ ok: true, detail, ...result } as BrowserActionResult);
     return {
@@ -316,6 +319,10 @@ describe("the mutating tools (PRD 07 §9.1 + §9.3)", () => {
         type: (target, text) => {
           calls.push({ method: "type", target, text });
           return answer("text input \"Email\"");
+        },
+        press: (key) => {
+          calls.push({ method: "press", key });
+          return answer(`sent ${key}`);
         },
         navigate: (path) => {
           calls.push({ method: "navigate", path });

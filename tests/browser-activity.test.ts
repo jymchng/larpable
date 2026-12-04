@@ -47,11 +47,17 @@ describe("isBrowserTool", () => {
       "browser_click",
       "browser_type",
       "browser_navigate",
+      "browser_press",
       "browser_console",
       "browser_network",
     ]) {
       expect(isBrowserTool(name)).toBe(true);
     }
+  });
+
+  it("names a key press, so a shortcut appears in the transcript", () => {
+    const summary = summarizeBrowserActivity([browserCall("browser_press", { summary: "Enter" })]);
+    expect(summary.lines[0]?.text).toBe("Pressed Enter");
   });
 
   it("excludes other tools, so a file read is not grouped as browsing", () => {
