@@ -1,5 +1,25 @@
 # Progress
 
+## PRD 09 §12/§13: cancellation that refuses by default (2026-12-03)
+
+Delegated to a subagent (branch `feat/prd13-cancel`, commit `34634f8`), reviewed and mutation-checked by
+me before cherry-picking to `main` as `1069452`. I ran its 44 tests myself and broke the two guards that
+matter most:
+
+- **Auto-retry of non-idempotent work.** §13.4's last line forbids it. Making the condition `if (false)`
+  fails **4 tests** — the default policy, an explicit `false`, an absent declaration, and the worker-crash
+  path. The tempting "retry once just to be safe" is a data-loss bug: a crashed worker may have
+  half-applied a write, and re-running doubles the damage.
+- **Peer-to-peer messaging.** §12 forbids it. `sendInstruction` returns a *refusal value* (never a throw,
+  because a throw in a model-driven loop becomes a swallowed catch) when the sender is a subagent. The
+  guard is structural and the module says so plainly: a pure function cannot catch a subagent that lies
+  about being the foreground, and pretending otherwise would be the kind of comment this repo has been
+  burned by.
+
+`preserveWorktree` is typed as the literal `true`, not `boolean`, so "preserve the worktree" is not a
+policy option a caller can turn off. 901 lines, 44 tests, all green; combined with §6/§7/§9/§10 the agent
+module is 112 tests.
+
 ## 07 P6 follow-up: the resolver was unreachable, so I wired it (2026-12-03)
 
 The previous commit shipped `source-map.ts` and made `describeConsole` accept a resolver — and then
