@@ -1,8 +1,20 @@
 # PRD queue status — evidence-based audit (07 / 08 / 09)
 
 > **Updated 2026-12-03 after the audit.** The §6 row and item 1 below were written before the
-> Process Manager landed; both now record what the repository shows *after* it. The rest of the
-> audit was accurate and is unchanged.
+> Process Manager landed; both now record what the repository shows *after* it, and the suite-wide
+> statement in item 1 has been replaced with a measured result (below).
+>
+> **The whole test suite is green as of `d550da4`: `vitest run` → 241 files passed, 7 skipped;
+> 4029 tests passed, 8 skipped, 0 failed.** For many sessions this repo carried a list of nine
+> "pre-existing" failing suites. All nine are resolved: one was a **real product bug** (an
+> unsupported browser was told nowhere that it cannot boot the machine — `environment-panel.tsx`
+> suppressed the warning in `compact` mode, believing a Requirements section listed it, and that
+> section had been removed), six were stale after two 2026-12-01 commits (`50d5f16` removed the
+> debug popover; `175fac6` removed the `status` surface, renamed readiness's action kind and
+> paginated the template gallery), one was flaky through a 20 ms sleep racing a real async upload,
+> and two entries in the list named files that do not exist (`surface.test.tsx`,
+> `composer/uploads.test.ts`). Nothing was deleted to get here: every stale suite was retargeted at
+> what actually shipped, because the intent is what a later refactor would silently undo.
 
 Verified 2026-12-03 by direct code search plus these runs:
 `vitest run tests/gateway tests/preview-service-worker.test.ts tests/browser-tabs.test.ts` → 532 passed;
