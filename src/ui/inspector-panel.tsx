@@ -25,6 +25,10 @@ import { cn } from "@/lib/utils";
 export const INSPECTOR_TABS: readonly { kind: InspectorTabKind; label: string }[] = [
   { kind: "files", label: "Files" },
   { kind: "changes", label: "Changes" },
+  // PRD 07 P6: the page's console, and the one place an error can be clicked through to the file that
+  // produced it. It is an inspector tab rather than a preview overlay because drawing inside the frame
+  // would mean injecting UI into the page the agent is building.
+  { kind: "console", label: "Console" },
 ];
 
 export interface InspectorPanelProps {

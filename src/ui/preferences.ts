@@ -28,7 +28,7 @@ export type WorkspacePresetKind = "preview" | "balanced" | "developer";
  * fourth copy of the status facts was the duplication the remediation exists to delete.
  * Legacy stored values ("environment"/"diagnostics") fall back to "files" on read.
  */
-export type InspectorTabKind = "files" | "changes";
+export type InspectorTabKind = "files" | "changes" | "console";
 
 /** The preferences the shell reads, all user-owned, none machine-owned. */
 export interface WorkspacePreferences {
@@ -65,7 +65,7 @@ export interface PreferenceStorage {
 
 const THEMES: readonly ThemeKind[] = ["dark", "light"];
 const PRESETS: readonly WorkspacePresetKind[] = ["preview", "balanced", "developer"];
-const TABS: readonly InspectorTabKind[] = ["files", "changes"];
+const TABS: readonly InspectorTabKind[] = ["files", "changes", "console"];
 /** Tabs the inspector used to have; a stored value of these reads as "files". */
 const RETIRED_TABS: readonly string[] = ["environment", "diagnostics"];
 

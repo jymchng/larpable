@@ -74,6 +74,18 @@ export interface CaptureBridge {
    */
   consoleSources(): readonly string[];
   describeNetwork(limit?: number): string;
+  /**
+   * Be told when an entry arrives (or the history is cleared), so a panel can re-render.
+   *
+   * The bridge is fed by `window` message events, which no React tree observes: without this, a panel
+   * that read `console()` during render is frozen at whatever existed at its first render. The console
+   * buffer fills correctly the whole time — the bug is invisible unless something asks again, which is
+   * exactly what the live probe showed (five minutes of "logged nothing" while the page was logging).
+   *
+   * Returns an unsubscribe function. Listeners are called *after* the buffer is updated, so a listener
+   * that reads `console()` sees the new entry.
+   */
+  subscribe(listener: () => void): () => void;
   /** Forget everything (a new page means the old history is about a different page). */
   clear(): void;
   /** Stop listening. */
@@ -83,6 +95,20 @@ export interface CaptureBridge {
 export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridge {
   const consoleBuffer = new CaptureBuffer<ConsoleEntry>(CONSOLE_LIMIT);
   const networkBuffer = new CaptureBuffer<NetworkEntry>(NETWORK_LIMIT);
+  // A Set, and iterated over a copy, so a listener that unsubscribes itself during the notification
+  // (React does exactly this on unmount) cannot mutate the set being walked.
+  const listeners = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...listeners]) {
+      // One listener throwing must not stop the others, and must not take down the message handler:
+      // the buffer is already updated, and the other panels still need their render.
+      try {
+        listener();
+      } catch {
+        // swallowed deliberately; see above
+      }
+    }
+  };
 
   const listener = (event: MessageEvent): void => {
     if (event.origin !== options.appOrigin) return;
@@ -102,6 +128,7 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
     if (entry === null) return;
     if ("level" in entry) consoleBuffer.push(entry);
     else networkBuffer.push(entry);
+    notify();
   };
 
   options.window.addEventListener("message", listener as EventListener);
@@ -129,6 +156,13 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
       // report a failure from a document that is no longer showing.
       consoleBuffer.clear();
       networkBuffer.clear();
+      notify();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
     dispose: () => options.window.removeEventListener("message", listener as EventListener),
   };

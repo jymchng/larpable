@@ -22,7 +22,7 @@
  * of this build id; `forget()` exists for the case where the preview reloads with new bytes.
  */
 
-import { resolvePosition, parseConsoleSource } from "./source-map";
+import { resolvePosition, parseConsoleSource, type OriginalPosition } from "./source-map";
 
 /** How many maps to keep. A build has a handful; a runaway would be a symptom, not a normal case. */
 const MAX_MAPS = 32;
@@ -31,6 +31,12 @@ const MAX_MAPS = 32;
 export type MapLoader = (path: string) => Promise<string | null>;
 
 export interface ConsoleMapRegistry {
+  /**
+   * Resolve `source` to a structured position, or null. Same cache and same rules as `resolve`, but
+   * returns the parts instead of a rendered string, for a caller that needs the file and line separately
+   * (the Console panel's click-through).
+   */
+  locate(source: string): OriginalPosition | null;
   /**
    * Resolve `source` (as the page reported it) to a source location, or null.
    *
@@ -79,6 +85,16 @@ export function createConsoleMapRegistry(load: MapLoader): ConsoleMapRegistry {
   };
 
   return {
+    locate(source: string): OriginalPosition | null {
+      const position = parseConsoleSource(source);
+      if (position === null) return null;
+      const map = maps.get(position.file);
+      // Same rule as `resolve`: undefined means "not fetched yet", null means "fetched and unusable".
+      // Neither is a licence to guess.
+      if (map === undefined || map === null) return null;
+      return resolvePosition(map, position);
+    },
+
     resolve(source: string): string | null {
       const position = parseConsoleSource(source);
       if (position === null) return null;

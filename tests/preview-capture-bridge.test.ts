@@ -190,3 +190,81 @@ describe("createCaptureBridge: lifecycle", () => {
     expect(bridge.consoleSources()).toEqual([]);
   });
 });
+
+describe("createCaptureBridge: telling a panel that something arrived", () => {
+  // These exist because the live app proved the gap: the Console panel read `console()` during render,
+  // and no render ever happened again, so it sat on "logged nothing" for five minutes while the page
+  // logged. A buffer that fills correctly is invisible without a notification, and no unit test of the
+  // buffer could have caught that — so the notification is what is tested here.
+
+  it("calls a subscriber when a console entry arrives", () => {
+    const { bridge, deliver } = harness();
+    const seen: number[] = [];
+    bridge.subscribe(() => seen.push(bridge.console().length));
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "boom" });
+    // The count is 1, not 0: the listener runs after the buffer is updated, so a listener that reads
+    // immediately sees the new entry and does not need to defer.
+    expect(seen).toEqual([1]);
+  });
+
+  it("calls a subscriber for a network entry too, since panels share the bridge", () => {
+    const { bridge, deliver } = harness();
+    let calls = 0;
+    bridge.subscribe(() => (calls += 1));
+    deliver({ type: CAPTURE_MESSAGE, kind: "network", method: "GET", url: "/a", status: 500 });
+    expect(calls).toBe(1);
+  });
+
+  it("does not call a subscriber for a message it rejected", () => {
+    // A dropped message must not cause a render: the panel would re-render to show nothing new, and a
+    // page spamming untrusted messages could spin the UI.
+    const { bridge, deliver } = harness();
+    let calls = 0;
+    bridge.subscribe(() => (calls += 1));
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "x" }, { origin: "https://evil.test" });
+    expect(calls).toBe(0);
+  });
+
+  it("notifies on clear, because the panel must drop the old page's entries", () => {
+    const { bridge, deliver } = harness();
+    let calls = 0;
+    bridge.subscribe(() => (calls += 1));
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "a" });
+    bridge.clear();
+    expect(calls).toBe(2);
+  });
+
+  it("stops calling a subscriber after it unsubscribes", () => {
+    const { bridge, deliver } = harness();
+    let calls = 0;
+    const off = bridge.subscribe(() => (calls += 1));
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "a" });
+    off();
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "b" });
+    expect(calls).toBe(1);
+  });
+
+  it("keeps calling the other subscribers when one throws", () => {
+    // React can throw during a render triggered by a listener. The buffer is already updated; the other
+    // panels still need their render, and the message handler must not die.
+    const { bridge, deliver } = harness();
+    let second = 0;
+    bridge.subscribe(() => {
+      throw new Error("render blew up");
+    });
+    bridge.subscribe(() => (second += 1));
+    expect(() => deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "a" })).not.toThrow();
+    expect(second).toBe(1);
+  });
+
+  it("stops notifying everyone on dispose", () => {
+    const { bridge, deliver, listenerCount } = harness();
+    let calls = 0;
+    bridge.subscribe(() => (calls += 1));
+    bridge.dispose();
+    // The window listener is gone, so nothing arrives at all.
+    expect(listenerCount()).toBe(0);
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "a" });
+    expect(calls).toBe(0);
+  });
+});

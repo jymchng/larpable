@@ -22,6 +22,8 @@ import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
 import { createCaptureBridge } from "@/preview/capture-bridge";
+import type { ConsoleEntry } from "@/preview/capture";
+import { ConsolePanel } from "@/ui/console-panel";
 import { conventionalMapPath, createConsoleMapRegistry } from "@/preview/console-map-registry";
 import { TabArbiter } from "@/ui/tab-arbiter";
 import { ProcessesList } from "@/ui/processes-panel";
@@ -742,6 +744,25 @@ export function App() {
   // ---------------------------------------------------------------------------
   // Inspector bodies (§9). Files and changes — the two views that inspect the project.
   // ---------------------------------------------------------------------------
+  // The preview's console, re-rendering when the bridge reports a new entry.
+  //
+  // This must be a subscription, not a read during render: the bridge is filled by `window` message
+  // events, which React does not observe. A plain `captureBridge.console()` here froze the panel at its
+  // first render — measured in the live app as five minutes of "logged nothing" while the page logged.
+  // `consoleEntries` starts from the buffer so a panel opened late still shows the history.
+  const [consoleEntries, setConsoleEntries] = useState<readonly ConsoleEntry[]>(() => captureBridge?.console() ?? []);
+  useEffect(() => {
+    if (captureBridge === null) {
+      setConsoleEntries([]);
+      return;
+    }
+    // Re-seed on mount: the buffer may have filled between the initial state and this effect.
+    setConsoleEntries(captureBridge.console());
+    return captureBridge.subscribe(() => {
+      setConsoleEntries(captureBridge.console());
+    });
+  }, [captureBridge]);
+
   const inspectorBodies = {
     // PRD 06 §6: the Explorer (tree, tabs, editor, preview, search, changes) on the shared
     // workspace service. It persists its own layout per project and never stores contents.
@@ -758,6 +779,20 @@ export function App() {
       <ChangeExplorer
         entries={chat.state.entries}
         observedPaths={files.changes.map((change) => change.path)}
+      />
+    ),
+    // PRD 07 P6: the page's console, with a click-through to the source map's answer. `resolve` reads
+    // the cache the console read already primed, so opening this tab maps whatever is already known and
+    // the next console read (which prefetches) fills in the rest.
+    console: (
+      <ConsolePanel
+        entries={consoleEntries}
+        // Same cache the console read primed; `locate` gives the parts the panel needs to open a file.
+        resolve={(generated) => consoleMaps.locate(generated)}
+        onOpen={(path, line) => {
+          setSurface("workspace");
+          workspaceIntents.dispatch({ type: "openFile", path, ...(line === undefined ? {} : { line }) });
+        }}
       />
     ),
   };
