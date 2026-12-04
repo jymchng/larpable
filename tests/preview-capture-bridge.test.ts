@@ -268,3 +268,36 @@ describe("createCaptureBridge: telling a panel that something arrived", () => {
     expect(calls).toBe(0);
   });
 });
+
+/**
+ * A disposed bridge must be able to listen again, because React StrictMode disposes it and then
+ * remounts it WITHOUT recomputing the `useMemo` that created it.
+ *
+ * Measured 2026-12-05 in the real app: the preview frame was the trusted frame, the shim was
+ * installed, the browser delivered a `larpable:capture` message from the right origin — and the
+ * Console panel still said "the page has logged nothing". The bridge's listener had been removed by
+ * StrictMode's simulated unmount and never re-attached, so it was alive but deaf.
+ */
+describe("createCaptureBridge: surviving a StrictMode remount", () => {
+  it("listens again after dispose, because nothing else can re-attach it", () => {
+    const { bridge, deliver } = harness();
+    // What StrictMode does: mount, tear the listener down, then mount again on the SAME instance.
+    bridge.dispose();
+    bridge.attach();
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "after remount" });
+    expect(bridge.console()).toHaveLength(1);
+    expect(bridge.console()[0]).toMatchObject({ text: "after remount" });
+  });
+
+  it("attaches at most one listener however many times it is told to", () => {
+    // Two listeners would record every console line twice, and a duplicate error row is a lie
+    // about how many errors the page produced.
+    const { bridge, deliver, listenerCount } = harness();
+    bridge.dispose();
+    bridge.attach();
+    bridge.attach();
+    expect(listenerCount()).toBe(1);
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "once" });
+    expect(bridge.console()).toHaveLength(1);
+  });
+});

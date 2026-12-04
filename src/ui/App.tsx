@@ -252,7 +252,15 @@ export function App() {
       },
     });
   }, []);
-  useEffect(() => () => captureBridge?.dispose(), [captureBridge]);
+  // StrictMode mounts effects, runs their cleanup, then mounts again — and `useMemo` does NOT
+  // recompute across that. So the cleanup disposes this bridge and nothing would ever restore it,
+  // leaving it alive but deaf (measured: every console message dropped, panel permanently empty).
+  // The bridge therefore attaches in the effect as well as at creation; `attach()` is idempotent.
+  useEffect(() => {
+    if (captureBridge === null) return;
+    captureBridge.attach();
+    return () => captureBridge.dispose();
+  }, [captureBridge]);
 
   // The base URL of the build being served, read through a ref so the map loader below does not capture a
   // stale phase and close over it (which would fetch a previous build's `.map` after a republish).

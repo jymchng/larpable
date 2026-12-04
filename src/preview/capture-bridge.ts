@@ -88,7 +88,20 @@ export interface CaptureBridge {
   subscribe(listener: () => void): () => void;
   /** Forget everything (a new page means the old history is about a different page). */
   clear(): void;
-  /** Stop listening. */
+  /**
+   * Start (or resume) listening for messages.
+   *
+   * Idempotent, and re-attachable after `dispose`. Both are load-bearing because of how React
+   * StrictMode drives this object: it mounts the effect, runs its cleanup (which disposes the
+   * bridge), then mounts again — **without recomputing the `useMemo` that created it**. So the same
+   * instance must be able to listen again, and attaching twice must not record every line twice.
+   *
+   * Measured 2026-12-05 in the real app: without this, the preview frame was trusted, the shim was
+   * installed, and the browser delivered `larpable:capture` from the right origin, yet the Console
+   * panel reported "the page has logged nothing" — the listener had been removed and never restored.
+   */
+  attach(): void;
+  /** Stop listening. Entries already kept stay; `clear()` is what forgets them. */
   dispose(): void;
 }
 
@@ -131,7 +144,15 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
     notify();
   };
 
-  options.window.addEventListener("message", listener as EventListener);
+  // Attached at creation, so an existing caller that never calls `attach()` keeps listening. The
+  // flag makes both directions idempotent: `attach()` twice adds nothing, `dispose()` twice is safe.
+  let attached = false;
+  const attach = (): void => {
+    if (attached) return;
+    attached = true;
+    options.window.addEventListener("message", listener as EventListener);
+  };
+  attach();
 
   return {
     console: () => consoleBuffer.list(),
@@ -164,6 +185,11 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
         listeners.delete(listener);
       };
     },
-    dispose: () => options.window.removeEventListener("message", listener as EventListener),
+    attach,
+    dispose: () => {
+      if (!attached) return;
+      attached = false;
+      options.window.removeEventListener("message", listener as EventListener);
+    },
   };
 }
