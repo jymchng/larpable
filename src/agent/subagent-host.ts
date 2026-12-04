@@ -231,8 +231,13 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
   const registry: TaskRegistry = createTaskRegistry({
     onChange: (tree) => {
-      options.onChange?.(tree);
-      for (const listener of listeners) listener(tree);
+      // Each delivery is isolated. A subscriber is caller-supplied code — the panel's render trigger — and
+      // one that throws must not stop the other subscribers, nor propagate into the registry. A throw escaping
+      // here would surface *inside a task transition*, so a task whose work succeeded would be reported as a
+      // failure. The error is swallowed rather than reported because there is no honest channel from inside a
+      // lifecycle callback, and a subscriber that throws is a bug in the subscriber.
+      deliver(() => options.onChange?.(tree));
+      for (const listener of listeners) deliver(() => listener(tree));
     },
   });
 
@@ -480,11 +485,14 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
     },
 
     branches() {
-      return branchByTask;
+      // A copy, not the live map: a caller that mutated the return value (a panel building its own index, for
+      // instance) would otherwise rewrite the host's own record of which branch belongs to which task — and
+      // the next `review_integration` would plan against a branch that does not exist.
+      return new Map(branchByTask);
     },
 
     worktrees() {
-      return worktreeByTask;
+      return new Map(worktreeByTask);
     },
 
     baseCommitOf(taskId) {
@@ -563,5 +571,14 @@ async function resolveCommit(git: GitPort, ref: string, cwd: string): Promise<st
   } catch {
     // A port that throws is a failed read, not a crash inside the host's lifecycle.
     return null;
+  }
+}
+
+/** Run one notification, swallowing a subscriber's exception. See the call site for why. */
+function deliver(notify: () => void): void {
+  try {
+    notify();
+  } catch {
+    // Deliberately ignored: a throwing subscriber must not break task lifecycle bookkeeping.
   }
 }

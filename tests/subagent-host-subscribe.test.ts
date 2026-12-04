@@ -286,3 +286,50 @@ describe("worktrees() (§14.2: the panel's per-task branch and directory)", () =
     expect(host.worktrees().size).toBe(0);
   });
 });
+
+describe("observer isolation and copy-on-read (found by review, not by the tests above)", () => {
+  it("keeps notifying the other listeners when one throws", async () => {
+    // A subscriber is caller-supplied code. If its exception escaped, it would surface *inside a task
+    // transition* -- so a task whose work succeeded would be reported as a failure, and no other listener
+    // (the panel, for instance) would ever be told again. The loop in the host therefore isolates each call.
+    const runner = controlledRunner();
+    const notified: number[] = [];
+    const host = createSubagentHost({ runner, maxConcurrent: 2 });
+
+    host.subscribe(() => {
+      throw new Error("a listener with a bug");
+    });
+    host.subscribe(() => notified.push(1));
+
+    host.submit(null, [{ id: "t1", prompt: "Add a login form" }]);
+    // The second listener was still called, despite the first having thrown on the same change.
+    expect(notified.length).toBeGreaterThan(0);
+
+    await flush();
+    runner.runs[0]!.resolve(completedOutcome());
+    // And the task still reached its real outcome: the thrown listener did not corrupt the lifecycle.
+    await host.settled();
+    expect(host.tree()[0]?.status).toBe("completed");
+    expect(host.counts().running).toBe(0);
+  });
+
+  it("returns copies, so a caller cannot rewrite the host's own branch and worktree records", async () => {
+    // The panel builds its own index of task -> branch. If `branches()`/`worktrees()` handed out the live
+    // maps, that would edit the host's record, and the next `review_integration` would plan against a branch
+    // that does not exist. Cheap to prevent, invisible if not tested.
+    const host = createSubagentHost({ runner: controlledRunner(), worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() } });
+    host.submit(null, [{ id: "t1", prompt: "Add a login form" }]);
+    await flush();
+
+    const branches = host.branches() as Map<string, string>;
+    const worktrees = host.worktrees() as Map<string, { branch: string; path: string }>;
+    expect(branches.size).toBe(1);
+    const original = branches.get("t1")!;
+
+    branches.set("t1", "mutated");
+    worktrees.clear();
+
+    expect(host.branches().get("t1")).toBe(original);
+    expect(host.worktrees().size).toBe(1);
+  });
+});
