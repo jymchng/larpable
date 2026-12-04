@@ -40,10 +40,17 @@ before it measures anything.
 recover the rest. The command now wraps below `lg` and truncates only where a tooltip exists;
 re-measured `false`.
 
-Suites: `processes-panel` 33, `processes-reachability` 7 (new), plus the ten affected suites,
-**140 passed**. Every new guard was mutation-checked (M1–M9), including a real one I did not write:
-`mobile-chrome` failed because my CSS grouped a second selector into the fill rule, and the fix was
-to make the assertion name both levels, then prove it fails when the twin is dropped.
+Suites: `processes-panel` 33, `processes-reachability` 9 (new), plus the ten affected suites,
+**151 passed**. Every new guard was mutation-checked (M1–M12), including a real one I did not
+write: `mobile-chrome` failed because my CSS grouped a second selector into the fill rule, and the
+fix was to make the assertion name both levels, then prove it fails when the twin is dropped.
+
+**Two guards I wrote were too weak and the mutations said so.** M11 (rename the `processes`
+hide-list selector) *survived* a `>= 2` occurrence count, because the show rule still contained the
+same prefix. The guard now names each distinct selector form per view and iterates the
+`WorkspaceToolsView` union, so a fifth Tools view cannot be added with no CSS rule. That hole was
+the audit's real finding: no test anywhere asserted the panel was *visible* — every assertion was
+string presence, all of which hold while `display: none` cascades.
 
 **Still not proven:** that any of this holds outside Chromium, and that the 10–15 rem band height is
 comfortable at every laptop height. The first needs a second engine, the second needs a person

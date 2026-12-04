@@ -113,6 +113,12 @@ Proven in a browser (Chromium, one booted guest, rows in the registry), numbers 
   390 px in the run above; after wrapping the command below `lg` it is `false` (see the rerun).
 - **No horizontal overflow** at 1500, 900 or 390 px, band open.
 
+One thing the audit found that this work did **not** fix, and it is worth stating: at a 20 px root
+font size the `Tools` launcher row is reachable in a window narrower than `64rem` while the desktop
+band is shown — the two mechanisms disagree about which layout is active. It did not cost the panel
+its visibility in any of the six combinations measured above, so it is recorded as a known
+inconsistency rather than claimed as closed.
+
 Not proven here: that these hold outside Chromium, and that the 10–15 rem band height is
 comfortable at every laptop height. The first needs a second engine; the second needs a person
 looking at it. Neither is something this run can decide.
