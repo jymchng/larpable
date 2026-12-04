@@ -193,6 +193,9 @@ export function spawnSubagentTool(port: SubagentPort): AgentTool {
           // §4.2's `instructions` is the prompt: `title` alone would lose the detail, and a subagent gets
           // nothing else. The title is carried as the first line so the task reads as a named job.
           prompt: `${task.title}\n\n${task.instructions}`,
+          // The branch is named from the title, not the whole prompt: §8.2 wants a readable
+          // agent/<id>-<slug>, and a slug made from every sentence of the instructions is not that.
+          slug: task.title,
           ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
         })),
       );

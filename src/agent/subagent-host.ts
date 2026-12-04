@@ -128,6 +128,8 @@ export interface SubagentHostOptions {
 export interface SubagentTask {
   id: string;
   prompt: string;
+  /** The short name the branch was built from (§8.2). */
+  slug?: string;
   dependsOn?: readonly string[];
   worktree: WorktreePlan | null;
 }
@@ -218,6 +220,7 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
     const taskSpec: SubagentTask = {
       id: task.id,
       prompt: task.prompt,
+      ...(task.slug === undefined ? {} : { slug: task.slug }),
       ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
       worktree: null,
     };
@@ -232,7 +235,7 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
           {
             workspaceRoot: worktrees.workspaceRoot,
             taskId: task.id,
-            slug: slugFor(task.prompt),
+            slug: slugFor(task.slug ?? task.prompt),
             baseRef: worktrees.baseRef,
             signal: controller.signal,
           },

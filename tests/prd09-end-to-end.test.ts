@@ -1,0 +1,304 @@
+/**
+ * PRD 09's acceptance criterion, end to end:
+ *
+ * > one foreground agent must be able to delegate multiple independent coding tasks, execute them
+ * > concurrently in isolated Git worktrees within one shared Unkernel workspace, and reliably integrate
+ * > their results.
+ *
+ * This is deliberately not a unit test of any one module. Each module has its own suite; the failure mode
+ * that left PRD 09 as a library for months was that **no test exercised the join**, and every module was
+ * green. So this file asserts the sentence clause by clause, against a real `createSubagentHost` and the
+ * real tool the model calls, with only the two outermost edges faked: the model (a scripted provider-shaped
+ * runner) and the guest (a git port that records commands).
+ *
+ * What is real here: the concurrency gate, the dependency graph, the worktree allocation and validation,
+ * the task registry's state machine, the classification of results, the tool's argument validation and
+ * reporting, and the integration review. Those are the parts that can be wrong in a way a unit test cannot
+ * see.
+ *
+ * What is NOT proved here, stated so nobody mistakes the scope: no real browser, no real Unkernel guest, no
+ * real model. A git port answers like a repository; the files are never actually written. This proves the
+ * *orchestration* is correct and joined together. It does not prove a guest can host it — that needs a
+ * browser run, and `docs/prd09-implementation-plan.md` says so.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { createSubagentHost, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
+import { spawnSubagentTool, listSubagentsTool } from "../src/agent/tools/subagents";
+import { reviewIntegrationTool, type IntegrationFactsProbe } from "../src/agent/tools/integration";
+import type { GitPort, GitResult } from "../src/agent/worktree";
+import type { SubagentPort, ToolContext } from "../src/agent/tools/types";
+
+/** A git port that behaves like a repository and records every command it was sent. */
+function fakeRepository(): GitPort & { commands: { args: readonly string[]; cwd: string }[] } {
+  const commands: { args: readonly string[]; cwd: string }[] = [];
+  let worktreesCreated = 0;
+  return {
+    commands,
+    run: async (args, options): Promise<GitResult> => {
+      commands.push({ args: [...args], cwd: options.cwd });
+      if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+      if (args[0] === "worktree" && args[1] === "add") {
+        const path = args[4] ?? "";
+        // Refuse a path outside the worktrees directory, exactly as the real git would for a bad argument.
+        if (!path.startsWith("/workspace/.worktrees/")) return { code: 128, stdout: "", stderr: "fatal: invalid path" };
+        worktreesCreated += 1;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "worktree" && args[1] === "list") {
+        return { code: 0, stdout: `worktree /workspace\nworktree-count ${String(worktreesCreated)}\n`, stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  };
+}
+
+/** What one subagent produced, so the end-to-end assertions can check the join rather than a constant. */
+function outcome(changedFiles: string[]): RunnerOutcome {
+  return {
+    summary: `Changed ${changedFiles.join(", ")}.`,
+    changedFiles,
+    commits: [`commit-${changedFiles[0] ?? "none"}`],
+    tests: { executed: ["npm test"], passed: 4, failed: 0 },
+    findings: [],
+    blockers: [],
+    suggestedIntegration: "Merge the branch.",
+  };
+}
+
+interface DelegateRun {
+  id: string;
+  worktreePath: string | null;
+  worktreeBranch: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+/**
+ * A runner that records overlap, so "concurrently" is measured rather than assumed.
+ *
+ * `startedAt`/`finishedAt` are taken from a monotonically increasing counter rather than a clock, because the
+ * assertion is about ordering, not wall time: task B must start before task A finishes.
+ */
+function recordingRunner(): SubagentRunner & { runs: DelegateRun[] } {
+  const runs: DelegateRun[] = [];
+  let tick = 0;
+  return {
+    runs,
+    run: async ({ task, worktree }) => {
+      const entry: DelegateRun = {
+        id: task.id,
+        worktreePath: worktree?.path ?? null,
+        worktreeBranch: worktree?.branch ?? null,
+        startedAt: tick++,
+        finishedAt: null,
+      };
+      runs.push(entry);
+      // Yield so a second task can start while this one is in flight; without this the runs would be
+      // sequential and the concurrency assertion would be vacuous.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      entry.finishedAt = tick++;
+      return outcome([`src/${task.id}.ts`]);
+    },
+  };
+}
+
+/** Only the git facts the review needs; empty `candidates` because the tool builds those itself. */
+const facts: IntegrationFactsProbe = async () => ({
+  headCommit: "head000",
+  candidates: [],
+  ancestorsOfHead: [],
+});
+
+function context(port: SubagentPort): ToolContext {
+  return {} as ToolContext;
+}
+
+describe("the acceptance criterion, clause by clause", () => {
+  it("one foreground agent delegates multiple independent tasks, concurrently, in isolated worktrees", async () => {
+    const git = fakeRepository();
+    const runner = recordingRunner();
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 3,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    const port: SubagentPort = { host, waitMs: 5000, integration: facts };
+
+    // The foreground agent's act: one tool call delegating three independent tasks, as a model would send.
+    const spawn = await spawnSubagentTool(port).run(
+      {
+        tasks: [
+          { id: "auth", title: "Add authentication", instructions: "Implement a login form with tests." },
+          { id: "users", title: "Add user list", instructions: "Render a user list with tests." },
+          { id: "audit", title: "Add audit log", instructions: "Record actions with tests." },
+        ],
+      },
+      context(port),
+    );
+
+    expect(spawn.ok).toBe(true);
+    expect(runner.runs).toHaveLength(3);
+
+    // ... "in isolated Git worktrees"
+    const paths = runner.runs.map((run) => run.worktreePath);
+    expect(new Set(paths).size).toBe(3);
+    for (const path of paths) expect(path).toMatch(/^\/workspace\/\.worktrees\//);
+    // ... and each on its own branch, named deterministically from its task (§8.2).
+    // Named from the title (§8.2), not from every sentence of the instructions -- which is what the first
+    // version of this test caught: `agent/auth-add-authentication-implement-a-login-form-with-tests`.
+    expect(runner.runs.map((run) => run.worktreeBranch).sort()).toEqual([
+      "agent/audit-add-audit-log",
+      "agent/auth-add-authentication",
+      "agent/users-add-user-list",
+    ]);
+
+    // ... "within one shared Unkernel workspace": every git command ran in the same root, and no second
+    // workspace was created. This is the §22 "do not create independent Unkernel workspaces" check.
+    const cwds = new Set(git.commands.map((command) => command.cwd));
+    expect(cwds).toEqual(new Set(["/workspace"]));
+
+    // ... "concurrently": each task started before the previous one finished, so at some instant more than
+    // one was in flight. Counted rather than assumed.
+    const overlaps = runner.runs.some((run, index) =>
+      runner.runs.slice(index + 1).some((other) => other.startedAt < (run.finishedAt ?? Number.POSITIVE_INFINITY)),
+    );
+    expect(overlaps).toBe(true);
+
+    // ... all three finished cleanly, and the tool reported each with its evidence.
+    expect(host.tree().every((task) => task.status === "completed")).toBe(true);
+    expect(spawn.content).toContain("auth");
+    expect(spawn.content).toContain("commits: commit-src/auth.ts");
+  });
+
+  it("reliably integrates: the review names each branch and holds nothing that completed", async () => {
+    const git = fakeRepository();
+    const host = createSubagentHost({
+      runner: recordingRunner(),
+      maxConcurrent: 3,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    const port: SubagentPort = { host, waitMs: 5000, integration: facts };
+
+    await spawnSubagentTool(port).run(
+      {
+        tasks: [
+          { id: "auth", title: "Auth", instructions: "Add auth." },
+          { id: "users", title: "Users", instructions: "Add users." },
+        ],
+      },
+      context(port),
+    );
+
+    const review = await reviewIntegrationTool({ ...port, facts }).run({ approved: ["auth", "users"] }, context(port));
+    expect(review.ok).toBe(true);
+    // The join that matters: the review can name the branches the host allocated. Before host.branches()
+    // existed this review had nothing to advise merging.
+    expect(review.content).toContain("agent/auth-auth");
+    expect(review.content).toContain("agent/users-users");
+    // Nothing completed is held, so the plan is about integrating rather than about problems.
+    expect(review.content).not.toContain("Held (do not integrate)");
+    // And it merged nothing, because §11 forbids it.
+    expect(review.content).toContain("This tool merged nothing.");
+  });
+
+  it("respects the §7 limit while doing all of the above, and the queue still finishes", async () => {
+    // The limit is the part most likely to be mis-wired under a real workload: five tasks at a limit of two
+    // must produce two at a time, not five.
+    const git = fakeRepository();
+    const runner = recordingRunner();
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 2,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    const port: SubagentPort = { host, waitMs: 5000, integration: facts };
+
+    await spawnSubagentTool(port).run(
+      {
+        tasks: ["a", "b", "c", "d", "e"].map((id) => ({ id, title: id, instructions: `do ${id}` })),
+      },
+      context(port),
+    );
+
+    expect(host.tree()).toHaveLength(5);
+    expect(host.tree().every((task) => task.status === "completed")).toBe(true);
+    expect(new Set(runner.runs.map((run) => run.worktreePath)).size).toBe(5);
+  });
+
+  it("does not let a failed task stop the others, and the review holds it (§13.3, §11)", async () => {
+    const git = fakeRepository();
+    let call = 0;
+    const runner: SubagentRunner = {
+      run: async ({ task }) => {
+        call += 1;
+        if (task.id === "broken") throw new Error("provider exploded");
+        return outcome([`src/${task.id}.ts`]);
+      },
+    };
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 3,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    const port: SubagentPort = { host, waitMs: 5000, integration: facts };
+
+    const spawn = await spawnSubagentTool(port).run(
+      {
+        tasks: [
+          { id: "broken", title: "Broken", instructions: "will fail" },
+          { id: "fine", title: "Fine", instructions: "will work" },
+        ],
+      },
+      context(port),
+    );
+
+    expect(spawn.ok).toBe(true);
+    expect(call).toBe(2);
+    // The sibling completed despite its sibling's failure.
+    expect(host.tree().find((task) => task.id === "fine")?.status).toBe("completed");
+    expect(host.tree().find((task) => task.id === "broken")?.status).toBe("failed");
+
+    const review = await reviewIntegrationTool({ ...port, facts }).run({ approved: ["broken", "fine"] }, context(port));
+    // The failed one is held with a reason, so a foreground agent cannot merge it by accident.
+    expect(review.content).toContain("broken");
+    expect(review.content).toMatch(/Held|failed/);
+  });
+
+  it("keeps the tree visible after the wait, so a slow task is never silently lost (§16)", async () => {
+    const git = fakeRepository();
+    let release: (() => void) | null = null;
+    const runner: SubagentRunner = {
+      run: async ({ task }) => {
+        if (task.id === "slow") {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return outcome([`src/${task.id}.ts`]);
+      },
+    };
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 2,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    const port: SubagentPort = { host, waitMs: 30, integration: facts };
+
+    const spawn = await spawnSubagentTool(port).run(
+      { tasks: [{ id: "slow", title: "Slow", instructions: "takes a while" }] },
+      context(port),
+    );
+
+    // The tool returned while the task still runs, and said so rather than implying completion.
+    expect(spawn.content).toContain("Still running");
+    // The task is still in the registry, discoverable through the other tool -- not lost.
+    const listed = await listSubagentsTool(port).run({}, context(port));
+    expect(listed.content).toContain("slow");
+
+    release?.();
+    await host.settled();
+    expect(host.tree()[0]?.status).toBe("completed");
+  });
+});

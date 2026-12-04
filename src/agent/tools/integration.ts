@@ -137,10 +137,22 @@ export function reviewIntegrationTool(port: IntegrationPort): AgentTool {
     },
     async (args) => {
       const tree = port.host.tree();
+      // Terminal tasks with NO result are the ones to be most careful about: a run that failed before
+      // producing anything has nothing to integrate *and* a reason worth reporting. Filtering them out with
+      // the still-running tasks made a failure invisible in the review, which is the "silently lost work"
+      // §16 forbids. They are reported separately, below.
+      const withoutResult = tree.filter(
+        (task) => task.result === null && (task.status === "failed" || task.status === "cancelled"),
+      );
       const candidates = tree.filter((task) => task.result !== null);
-      if (candidates.length === 0) {
+      if (candidates.length === 0 && withoutResult.length === 0) {
         // Honest empty: there is nothing to integrate, which is different from "everything is clean".
         return success("No subagent has produced a result yet, so there is nothing to integrate.", []);
+      }
+      if (candidates.length === 0) {
+        const lines = ["Nothing to integrate: these tasks ended without producing a result.", ""];
+        for (const task of withoutResult) lines.push(`- ${task.id}: ${task.status}`);
+        return success(lines.join("\n"), withoutResult.map((task) => ({ id: task.id, status: task.status })));
       }
 
       const approved = Array.isArray(args.approved)
@@ -180,7 +192,11 @@ export function reviewIntegrationTool(port: IntegrationPort): AgentTool {
       });
 
       const verdict = conflictFreeVerdict(plan.report);
-      const content = `${describePlan(plan)}\n\nConflict check: ${verdict}. This tool merged nothing.`;
+      const failedNote =
+        withoutResult.length === 0
+          ? ""
+          : `\n\nEnded without a result (nothing to merge): ${withoutResult.map((task) => `${task.id} (${task.status})`).join(", ")}.`;
+      const content = `${describePlan(plan)}${failedNote}\n\nConflict check: ${verdict}. This tool merged nothing.`;
       return success(content, { plan, verdict });
     },
   );

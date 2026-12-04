@@ -55,6 +55,14 @@ import { explainWorkerEvent, type WorkerEvent } from "@/agent/worker-protocol";
 export interface TaskSpec {
   id: string;
   prompt: string;
+  /**
+   * A short name for the task, used to build its branch (`agent/<id>-<slug>`, §8.2).
+   *
+   * Separate from `prompt` because a branch name must stay readable and short: deriving it from the prompt
+   * produced `agent/auth-add-authentication-implement-a-login-form-with-tests`, which is unreadable in
+   * `git branch` and gains nothing. Falls back to the prompt's first line when absent.
+   */
+  slug?: string;
   /** Prerequisites (§9). Validated by the caller's gate; carried through so a plan can read it. */
   dependsOn?: readonly string[];
 }
@@ -73,6 +81,8 @@ export type RegistryStatus = TaskStatus | "partial" | "needs-intervention";
 export interface RegistryTask extends Omit<TaskNode, "status"> {
   status: RegistryStatus;
   prompt: string;
+  /** The short name a branch is built from (§8.2). Absent when the caller gave none. */
+  slug?: string;
   /** The validated result, once one arrived. Null until then, and never inferred from silence. */
   result: SubagentResult | null;
   /**
@@ -200,6 +210,7 @@ export function createTaskRegistry(options: TaskRegistryOptions = {}): TaskRegis
       status: "queued",
       result: null,
       lastProblem: null,
+      ...(spec.slug === undefined ? {} : { slug: spec.slug }),
       ...(spec.dependsOn === undefined ? {} : { dependsOn: spec.dependsOn }),
     };
     tasks.set(task.id, task);
