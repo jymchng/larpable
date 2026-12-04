@@ -60,7 +60,7 @@ repo installs one.
 ## Cannot be completed or verified in this environment
 
 - **Full Chromium acceptance renders** (`bun run acceptance:ports`, `acceptance:hmr`): both need a headless browser plus a ~5 min guest boot per viewport. Chromium and network exist, but `docs/evidence/ports/summary.md` shows the guest's `bun` download failing on TLS, so these runs are flaky by environment rather than by code.
-- **PRD 09 end-to-end**: needs a real `git` binary inside the guest; no git or worktree support exists anywhere in the repo yet, so the prerequisite itself is unverified.
+- **PRD 09 §8 (worktrees)** — prerequisite now **measured, not assumed**: `scripts/probe-guest-git.mjs` boots the real image and finds `git: not found` (exit 127) for `init`, `commit` and `worktree add`; `/workspace` is not a repository either. See `docs/evidence/guest-git.md`. Blocked on a **distro change** (install `git` into the EROFS image), not on application code.
 - **Multi-workspace isolation** (07 §8/§15, 09's "one shared Unkernel workspace"): the app boots exactly one `ExecutionEnvironment` (`src/ui/use-environment.ts`), so cross-workspace routing is unit-tested only.
 - **Separate preview origin** is user-deferred (`docs/preview-origin-plan.md`): not missing work, do not implement without the user asking.
 
