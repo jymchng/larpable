@@ -4,6 +4,32 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — subagent orchestration: the concurrency gate and dependency graph (PRD 09 §7, §9)
+
+### Added
+- **`src/agent/orchestration.ts`** — the two requirements in PRD 09 that are *decisions* rather than
+  plumbing, so they can be proven without a browser, a guest or a repository.
+  - **§7 concurrency:** one gate for the whole workspace tree, default 3, bounded at 12, queued tasks
+    started in insertion order as capacity frees, active/queued counts exposed, and lowering the limit
+    never preempts a running task (which would throw away its work and its worktree).
+  - **§9 dependencies:** validates references, detects cycles including a self-dependency, blocks
+    dependants of a *failed* prerequisite rather than waiting forever, and exposes per-task state so the
+    UI can name what a task waits on.
+
+### Two rules worth the tests they cost
+- **The limit is workspace-wide, not per parent.** §7 says so explicitly, and the natural implementation
+  — a semaphore per parent — runs nine tasks at a limit of three. A test states both numbers side by
+  side: three separate gates run 9, one gate runs 3.
+- **A cycle must be detected, not waited on.** A scheduler that only asks "are all prerequisites done?"
+  hangs silently on A↔B. Validation is a separate synchronous pass, and a diamond (two paths to one
+  node) is asserted *not* to be mistaken for a cycle — the false positive that would refuse good graphs.
+
+### Mutation note
+The first mutation of the workspace-wide cap **survived**: `start()` independently enforces the limit,
+so an unbounded `ready()` is invisible from outside. `ready()` is public and promises the cap, so the
+assertion moved to the query — and both a genuinely per-parent `ready()` and an unbounded `fill()` now
+fail it.
+
 ## [Unreleased] — `browser_press`, and goal 1/2 evidence committed to the repo
 
 ### Added

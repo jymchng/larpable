@@ -1,5 +1,42 @@
 # Progress
 
+## Started: PRD 09, the concurrency gate and dependency graph (2026-12-03)
+
+PRD 09 is seven phases and most of them need things this environment cannot provide — a real git
+repository for worktree isolation, real workers for §6, a real model conversation for messaging. So I
+started with the two phases that are **decisions rather than plumbing**, where correctness is provable
+without any of that: §7's concurrency limit and §9's dependency graph.
+
+**§7, and the bug it prevents.** The PRD is explicit that the limit applies "to the entire workspace
+orchestration tree, not separately to each parent". Every natural implementation gets this wrong:
+a semaphore per parent means three parents with a limit of three run nine subagents. The test states
+both numbers so the rule cannot be read two ways — three gates run 9, one gate runs 3.
+
+**§9, and the failure that hides.** A scheduler that only asks "are all prerequisites done?" does not
+report a cycle: A waits on B, B waits on A, nothing runs, nothing errors. Validation is therefore a
+separate synchronous DFS with three colours, and the *false positive* matters as much as the true one —
+a diamond (two paths to a shared node) is the common fan-in shape, and a naive "have I seen this?"
+check refuses it. Both are asserted.
+
+**A failed prerequisite blocks, it does not wait.** Treating `failed` as "not done yet" leaves the tree
+waiting on something that will never finish. The distinction is asserted directly: a blocked task must
+never be reported as merely waiting, because "waiting" implies eventual progress.
+
+**A surviving mutation, and what it taught.** My first mutation of the workspace-wide cap passed —
+because `start()` independently enforces the limit, so an unbounded `ready()` looks identical from
+outside. That is not a weak test but a *shadowed* one: `ready()` is public and promises the cap, so the
+assertion belongs at the query. Moved there, both a per-parent `ready()` and an unbounded `fill()` now
+fail it.
+
+**Verified.** 31 tests; six mutations, each caught once the shadowed one was rewritten (per-parent cap,
+unbounded `fill()`, cycle detection off, failed-as-waiting, accepting a broken graph, preempting on
+lower). Typecheck clean via the pre-commit hook.
+
+**Deliberately not done:** §6 workers, §8 worktrees (the guest has `apt` and passwordless sudo but no
+`git`, and `/workspace` is not a repository), §10 reporting, §11 conflict resolution, §12 messaging,
+§13 cancellation. Those need a real repository or a real worker; building them atop an unproven
+scheduler would be building on sand.
+
 ## Added: `browser_press`, and evidence committed rather than asserted (2026-12-03)
 
 **The evidence file first.** Goals 1 and 2 were verified in earlier turns but only in chat, so I
