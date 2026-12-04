@@ -16,11 +16,11 @@
  */
 
 import { ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { BuildResult } from "@/build/manager";
 import { IconButton } from "@/ui/components/icon-button";
-import type { BuildStatus } from "@/ui/build-state";
+import { describeBuildProgress, type BuildStatus } from "@/ui/build-state";
 import { cn } from "@/lib/utils";
 
 export interface BottomPanelProps {
@@ -89,6 +89,41 @@ export interface BuildOutputViewProps {
    * nearest the live status row above it.
    */
   history?: readonly BuildResult[];
+  /**
+   * The clock the elapsed time is read from. Injected so a test can assert that the number
+   * grows without waiting for a real second; the app leaves it at `Date.now`.
+   */
+  now?: () => number;
+}
+
+/**
+ * How long the run in flight has been going, or null when nothing is running.
+ *
+ * Measured from the command the manager named when it named one, and from the start of the run
+ * before that (the warm-runtime gate is a real part of the wait, and it can be a 147 s
+ * download). Never measured from a "when did this component mount" guess.
+ */
+export function runningElapsedMs(status: BuildStatus, nowMs: number): number | null {
+  if (status.kind !== "running") return null;
+  const since = status.attempt?.startedAt ?? status.startedAt;
+  if (since === undefined) return null;
+  return Math.max(0, nowMs - since);
+}
+
+/**
+ * The pane's own clock: a re-render every second while a run is in flight.
+ *
+ * Nothing else in the app needs this — the status is published on every real change — but
+ * "elapsed" changes without any event, and a build that is alive must not look frozen. The
+ * timer is torn down the moment the run is not running, so a finished build costs nothing.
+ */
+function useRunTick(active: boolean, intervalMs = 1000): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setTick((tick) => tick + 1), intervalMs);
+    return () => clearInterval(id);
+  }, [active, intervalMs]);
 }
 
 export function BuildOutputView({
@@ -96,7 +131,10 @@ export function BuildOutputView({
   lastSuccessful,
   packageManager,
   history,
+  now = () => Date.now(),
 }: BuildOutputViewProps): ReactNode {
+  useRunTick(status.kind === "running");
+
   if (status.kind === "none" && lastSuccessful === null) {
     return (
       <div data-testid="build-output-empty" className="px-1">
@@ -109,6 +147,8 @@ export function BuildOutputView({
       </div>
     );
   }
+
+  const elapsedMs = runningElapsedMs(status, now());
 
   return (
     <div className="space-y-2 px-1">
@@ -137,6 +177,68 @@ export function BuildOutputView({
             <span className="text-muted-foreground"> — {status.summary}</span>
           ) : null}
         </BuildRow>
+
+        {/* The live half: only while a run is in flight, and only out of facts the manager and
+            the guest produced. Each row is omitted entirely when its fact is absent — a
+            "waiting…" line here would be the invented progress this pane exists to avoid. */}
+        {status.kind === "running" ? (
+          <>
+            {status.attempt !== undefined ? (
+              <BuildRow label="Command">
+                <span data-testid="build-output-command" title={status.attempt.command}>
+                  {status.attempt.command}
+                </span>
+              </BuildRow>
+            ) : null}
+            {elapsedMs !== null ? (
+              <BuildRow label="Elapsed">
+                <span data-testid="build-output-elapsed" data-elapsed-ms={String(Math.round(elapsedMs))}>
+                  {formatDuration(elapsedMs)}
+                </span>
+                {status.attempt !== undefined ? (
+                  <span
+                    data-testid="build-output-budget"
+                    className="text-muted-foreground"
+                  >
+                    {" "}
+                    of {formatDuration(status.attempt.timeoutMs)}
+                  </span>
+                ) : null}
+              </BuildRow>
+            ) : null}
+            <BuildRow label="Latest output">
+              {status.detail !== undefined && status.detail.length > 0 ? (
+                <span data-testid="build-output-detail" data-empty="false">
+                  {status.detail}
+                </span>
+              ) : (
+                // Absence, stated as absence. No ellipsis, no "please wait": a build that has
+                // printed nothing must read as a build that has printed nothing.
+                <span
+                  data-testid="build-output-detail"
+                  data-empty="true"
+                  className="text-muted-foreground"
+                >
+                  the guest has printed nothing yet
+                </span>
+              )}
+            </BuildRow>
+            {/*
+              What a screen-reader user has instead of this pane. The toast announced the stage
+              once; this region carries the changing detail. `describeBuildProgress` is the
+              single owner of the sentence, so the two cannot drift.
+            */}
+            <p
+              data-testid="build-output-announcer"
+              role="status"
+              aria-live="polite"
+              className="sr-only"
+            >
+              {describeBuildProgress(status)}
+            </p>
+          </>
+        ) : null}
+
         {lastSuccessful !== null ? (
           <>
             <BuildRow label="Command">{lastSuccessful.command}</BuildRow>

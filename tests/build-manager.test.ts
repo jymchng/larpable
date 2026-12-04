@@ -388,3 +388,68 @@ describe("the framework hint", () => {
     expect(build.ok).toBe(true);
   });
 });
+
+describe("the progress hooks a caller is given", () => {
+  it("names the install command and its budget before the command runs", async () => {
+    const { manager } = await harness({
+      handlers: { [INSTALL]: () => ({ stdout: "added 42 packages\n" }) },
+    });
+    const notices: { command: string; timeoutMs: number }[] = [];
+
+    await manager.install({ onCommand: (notice) => notices.push(notice) });
+
+    expect(notices).toEqual([{ command: INSTALL, timeoutMs: 600_000 }]);
+  });
+
+  it("names the build command with its own, smaller budget", async () => {
+    const { manager } = await harness({ handlers: { [BUILD]: writesEntry("dist") } });
+    const notices: { command: string; timeoutMs: number }[] = [];
+
+    await manager.build({ onCommand: (notice) => notices.push(notice) });
+
+    expect(notices).toEqual([{ command: BUILD, timeoutMs: 300_000 }]);
+  });
+
+  it("reports the budget a caller overrode, not the default", async () => {
+    const { manager } = await harness({
+      handlers: { [INSTALL]: () => ({ stdout: "ok\n" }) },
+    });
+    const notices: { command: string; timeoutMs: number }[] = [];
+
+    await manager.install({ timeoutMs: 1_234, onCommand: (notice) => notices.push(notice) });
+
+    expect(notices[0]?.timeoutMs).toBe(1_234);
+  });
+
+  it("passes the guest's own output through while the install runs", async () => {
+    const { manager } = await harness({
+      handlers: {
+        [INSTALL]: () => ({ stdout: "Resolving dependencies\nadded 42 packages\n" }),
+      },
+    });
+    const text: string[] = [];
+
+    await manager.install({ onOutput: (chunk) => text.push(chunk.text) });
+
+    expect(text.join("")).toContain("added 42 packages");
+  });
+
+  it("passes the guest's own output through while the build runs", async () => {
+    const { manager } = await harness({ handlers: { [BUILD]: writesEntry("dist") } });
+    const text: string[] = [];
+
+    await manager.build({ onOutput: (chunk) => text.push(chunk.text) });
+
+    expect(text.join("")).toContain("vite v5.4.11 building for production");
+  });
+
+  it("names no command for a planning failure, because nothing ran", async () => {
+    const { manager } = await harness({ tree: { "package.json": JSON.stringify({ name: "x" }) } });
+    const seen: string[] = [];
+
+    const build = await manager.build({ onCommand: (notice) => seen.push(notice.command) });
+
+    expect(build.ok).toBe(false);
+    expect(seen).toEqual([]);
+  });
+});

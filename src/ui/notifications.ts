@@ -68,8 +68,15 @@ function buildNotification(status: BuildStatus): Notification | null {
     case "none":
       return null;
     case "running":
-      // Blue: work in progress. The step's own words, so "install" and "build" say which.
-      return { id: "build", message: describeBuildProgress(status), tone: "info" };
+      // Blue: work in progress. The step's own words, so "install" and "build" say which — and
+      // *without* the live detail, deliberately. A toast is news and must not be re-raised once
+      // per output line (`use-notifications.ts` announces a message it has not seen before), so
+      // the guest's newest line stays in the pane, where it changes without shouting.
+      return {
+        id: "build",
+        message: describeBuildProgress(status, { includeDetail: false }),
+        tone: "info",
+      };
     case "ok":
       // Green: something finished, and the sentence carries the id and the duration.
       return { id: "build", message: describeBuildProgress(status), tone: "success" };
