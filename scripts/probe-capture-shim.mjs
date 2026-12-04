@@ -49,6 +49,11 @@ window.addEventListener("load", async () => {
   console.error("boom: request failed", { status: 500 });
   console.debug("debug line");
   try { throw new Error("thrown while rendering"); } catch (error) { console.error(error.message); }
+  // Genuinely uncaught: these never pass through console.*, so they are only captured by the shim's
+  // error / unhandledrejection handlers. Kept after the caught one so a duplicate-detection bug
+  // cannot be masked by an identical message arriving first.
+  setTimeout(function () { throw new Error("uncaught during mount"); }, 0);
+  Promise.reject(new Error("unhandled promise rejection"));
   await fetch("/api/five-hundred").catch(() => undefined);
   await fetch("http://127.0.0.1:1/nope").catch(() => undefined);
   const xhr = new XMLHttpRequest();
@@ -103,7 +108,12 @@ for (const message of networkMessages) {
 const levels = new Set(consoleMessages.map((message) => message.level));
 const checks = [
   ["all five console levels arrived", ["log", "info", "warn", "error", "debug"].every((level) => levels.has(level))],
-  ["the thrown error arrived", consoleMessages.some((message) => message.text.includes("thrown while rendering"))],
+  ["the caught-and-rethrown error arrived via console", consoleMessages.some((message) => message.text.includes("thrown while rendering"))],
+  // These two are the cases the panel used to miss entirely: an uncaught exception never reaches
+  // `console.error`, so before the error handlers existed the panel said "the page has logged
+  // nothing" for the most common way a broken build announces itself.
+  ["an UNCAUGHT exception was captured", consoleMessages.some((message) => message.text.includes("uncaught during mount"))],
+  ["an UNHANDLED rejection was captured", consoleMessages.some((message) => message.text.includes("unhandled promise rejection"))],
   ["an object argument was stringified", consoleMessages.some((message) => message.text.includes("items") || message.text.includes("status"))],
   ["a 500 was reported as a failure", networkMessages.some((message) => message.status === 500 && message.failed)],
   ["a 404 was reported as a failure", networkMessages.some((message) => message.status === 404 && message.failed)],

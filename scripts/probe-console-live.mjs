@@ -70,14 +70,18 @@ if (!framed) {
 
 // 3. Make the page log something unmistakable, from INSIDE the frame.
 //
-//    The shim patches `console.*` and `window.onerror` in the frame's own realm and reports over
-//    `postMessage` to `window.top`. Posting a message from the parent (what an earlier version of
-//    this probe did) exercises nothing: nothing in the frame listens for a probe message, so it
-//    planted no console entry and the run reported "no rows" for a probe that never planted one.
+//    The shim patches `console.*` in the frame's own realm and reports over `postMessage` to
+//    `window.top`. Posting a message from the parent (what an earlier version of this probe did)
+//    exercises nothing: nothing in the frame listens for a probe message, so it planted no console
+//    entry and the run reported "no rows" for a probe that never planted one.
 //
-//    A thrown error is used rather than a bare `console.error` because it is what a broken build
-//    actually produces, and it carries a real `file:line:column` for the source-map resolver to
-//    work on — which is the whole point of the click-through.
+//    CORRECTION (2026-12-05): this used to plant a `throw` and describe it as covered by the shim's
+//    "`window.onerror`" handling. The shim did not handle uncaught errors at all, so the probe was
+//    measuring its own wrong assumption — it reported "captured nothing" for a message the shim was
+//    never asked to capture. The shim now really does handle `error`/`unhandledrejection`, so both
+//    signals are planted here: a `console.error` (always supported) and an uncaught throw (the
+//    "my build is broken" case). The row count proves the console path; `PAGE_ERRORS` proves the
+//    throw reached the document.
 const planted = await page.evaluate(() => {
   const frame = document.querySelector("iframe");
   const win = frame?.contentWindow;

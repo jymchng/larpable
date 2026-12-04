@@ -11,6 +11,12 @@
  * WHAT IS PATCHED
  *   - `console.log/info/warn/error/debug` — the original is always called first, so the app's own
  *     devtools behaviour is unchanged, and a failure inside this shim can never swallow a log.
+ *   - `window.onerror` (via the `error` event) — an *uncaught exception*, which never passes through
+ *     `console.error`. Without this, a page that threw during mount left the Console panel claiming
+ *     "the page has logged nothing", which is confident and false. Resource-load errors (`<img>`,
+ *     `<script>`) also fire `error` but carry no message, and are skipped.
+ *   - `unhandledrejection` — the async counterpart, same reason, deduplicated against the `error`
+ *     event in case a browser reports one exception through both.
  *   - `fetch` — status, duration and network errors.
  *   - `XMLHttpRequest` — the same facts for apps that have not moved to `fetch`.
  *   Deliberately NOT patched: `new Image()`, `<script>` tags, resource timing. A page making
@@ -194,6 +200,75 @@
       return originalSend.apply(this, arguments);
     };
   }
+
+  // ------------------------------------------------------- uncaught errors
+  //
+  // WHY THIS IS SEPARATE FROM THE console PATCH
+  //   An uncaught exception never passes through `console.error`. A page whose bundle threw during
+  //   mount — the archetypal "my build is broken" — used to leave the Console panel saying "the page
+  //   has logged nothing", which is the worst possible answer: it is confident and false. The panel
+  //   showed only what the page itself chose to print.
+  //
+  //   Errors are deduplicated within one tick: the same exception reaches both `window.onerror` and
+  //   `unhandledrejection` in some browsers, and a duplicated row would misreport how many errors the
+  //   page produced.
+  var lastErrorAt = 0;
+  var lastErrorText = null;
+
+  function reportError(text, source) {
+    var now = Date.now();
+    if (text === lastErrorText && now - lastErrorAt < 50) return;
+    lastErrorText = text;
+    lastErrorAt = now;
+    if (overBudget()) return;
+    post({
+      type: "larpable:capture",
+      kind: "console",
+      level: "error",
+      text: text,
+      source: source || null,
+      at: now,
+    });
+  }
+
+  window.addEventListener("error", function (event) {
+    try {
+      // A resource element (`<img>`, `<script>`) fires `error` on the element, which reaches here with
+      // no `message`. Those are deliberately out of scope (see WHAT IS PATCHED) while an exception is
+      // not, so only a real error object or message is reported.
+      var error = event && event.error;
+      var message = event && event.message;
+      if (!error && !message) return;
+      var text = error && typeof error.message === "string" ? error.message : String(message);
+      var source = null;
+      if (event && typeof event.filename === "string" && event.filename.length > 0) {
+        source = event.filename;
+        if (typeof event.lineno === "number" && event.lineno > 0) source += ":" + event.lineno;
+      }
+      reportError("Uncaught " + text, source);
+    } catch (_error) {
+      /* Reporting must never be why an error is unreported. */
+    }
+  });
+
+  window.addEventListener("unhandledrejection", function (event) {
+    try {
+      var reason = event && event.reason;
+      var text;
+      if (reason instanceof Error) text = reason.message;
+      else if (typeof reason === "string") text = reason;
+      else {
+        try {
+          text = JSON.stringify(reason);
+        } catch (_error) {
+          text = String(reason);
+        }
+      }
+      reportError("Unhandled rejection: " + String(text));
+    } catch (_error) {
+      /* as above */
+    }
+  });
 
   post({ type: "larpable:capture", kind: "ready", at: Date.now() });
 })();
