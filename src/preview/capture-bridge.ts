@@ -61,7 +61,11 @@ export interface CaptureBridge {
   /** The facts §18.5's transcript line wants. */
   summary(): { console: number; errors: number; requests: number; failed: number };
   /** A tool-ready description, already fenced. */
-  describeConsole(limit?: number): string;
+  /**
+   * A tool-ready console description. `resolveSource` maps a generated location to a source one
+   * (PRD 07 P6); return null when the build shipped no usable map, and the generated location stands.
+   */
+  describeConsole(limit?: number, resolveSource?: (source: string) => string | null): string;
   describeNetwork(limit?: number): string;
   /** Forget everything (a new page means the old history is about a different page). */
   clear(): void;
@@ -104,8 +108,8 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
       requests: networkBuffer.size,
       failed: failedRequests(networkBuffer.list()).length,
     }),
-    describeConsole: (limit?: number) =>
-      describeConsole(consoleBuffer.list(), CAPTURE_FENCE, limit),
+    describeConsole: (limit?: number, resolveSource?: (source: string) => string | null) =>
+      describeConsole(consoleBuffer.list(), CAPTURE_FENCE, limit, resolveSource),
     describeNetwork: (limit?: number) =>
       describeNetwork(networkBuffer.list(), CAPTURE_FENCE, limit),
     clear: () => {

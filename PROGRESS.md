@@ -1,5 +1,42 @@
 # Progress
 
+## 07 P6: source maps, resolved rather than served (2026-12-03)
+
+I had been recording "source maps" as **blocked on real guest-build `.map` files**. Re-checking that
+claim rather than repeating it showed it was half wrong: `src/preview/routing.ts` already serves `.map`
+bytes byte-for-byte (`isSourceMap`), so the *serving* half was done and what was missing was a **reader**.
+
+`src/preview/source-map.ts` is that reader: `parseConsoleSource` (browser-reported `file:line:column`,
+last-colon parsed so a port is never read as a line), `resolvePosition` (through `source-map-js`),
+`normaliseSourcePath` (project-relative, refuses to escape), `describeOriginal`. `browser_console` now
+prints `assets/app.js:1:88123 → src/App.tsx:31:7`, generated location first.
+
+**The honesty rule is the design.** Unresolvable is a first-class answer, not an error to paper over:
+a malformed map, a position the map does not cover, and a source path that escapes the project all
+return null and the generated location stands. A guessed mapping would send a person to the wrong line
+of the right file and they would trust it. The resolved location is *appended* to the generated one, so
+an inference is never mistaken for evidence.
+
+**Verified against real maps, not fixtures.** The tests generate maps with **esbuild** from real
+TypeScript, so the positions are what a build emits. Two things this exposed that a fixture would have
+hidden:
+
+- esbuild folds a constant into the statement that uses it, so a literal written on line 2 maps to the
+  `return` on line 3. That is the map being *correct* — my first expectation was wrong, not the code.
+  The tests now build unminified, because position fidelity is what is under test, not the optimiser.
+- `transform` does not mangle identifiers, so `names` comes back empty. Rather than assert a name the
+  tool never emits, the test asserts the honest pair: no names → `null` (a bare location, no invented
+  identifier), and a hand-built single-segment map → the name.
+
+Five mutations caught, one of which survived at first: passing the console's 1-based column straight
+into the 0-based map. At an unminified single mapping the off-by-one lands on the same entry, so it was
+invisible — a fixture with two mappings one column apart now catches it.
+
+**Still open, and now narrower:** clicking an error in the preview to open the source in the editor
+(the resolver exists; the click-through does not), and downloads/uploads through the gateway, which
+needs a product decision I do not get to make (`allow-downloads` is measured, see
+`docs/evidence/allow-downloads.md`).
+
 ## The standing test failures were real bugs (2026-12-03)
 
 Nine suites had been recorded as "pre-existing, not mine" for sessions. That label was already known to

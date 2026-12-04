@@ -262,6 +262,48 @@ describe("describeConsole", () => {
     expect(text).toContain("line 59");
     expect(text).not.toContain("line 0 ");
   });
+
+  describe("with a source map (PRD 07 P6)", () => {
+    const entry = consoleEntry({ level: "error", source: "assets/app.js:1:88123", text: "boom" });
+
+    it("shows the source location next to the generated one, not instead of it", () => {
+      // Both are kept: the generated location is evidence, the mapped one is an inference on top of
+      // it. A reader debugging a build wants to know which is which.
+      const text = describeConsole([entry], FENCE, 50, () => "src/App.tsx:31:7");
+      expect(text).toContain("assets/app.js:1:88123");
+      expect(text).toContain("→ src/App.tsx:31:7");
+    });
+
+    it("falls back to the generated location when the map cannot say", () => {
+      // The case a real build hits: no .map shipped, or the position is not covered. Inventing
+      // "src/index.tsx" here would send someone to the wrong file and they would trust it.
+      const text = describeConsole([entry], FENCE, 50, () => null);
+      expect(text).toContain("(assets/app.js:1:88123)");
+      expect(text).not.toContain("→");
+    });
+
+    it("is unchanged when no resolver is supplied, so console reading still works without one", () => {
+      const text = describeConsole([entry], FENCE);
+      expect(text).toContain("(assets/app.js:1:88123)");
+      expect(text).not.toContain("→");
+    });
+
+    it("asks the resolver only about entries that have a source", () => {
+      // A message with no location ("Uncaught Error") cannot be mapped, and asking would invite the
+      // resolver to answer for something it has no position for.
+      const asked: string[] = [];
+      describeConsole(
+        [consoleEntry({ text: "no location", source: null }), entry],
+        FENCE,
+        50,
+        (source) => {
+          asked.push(source);
+          return null;
+        },
+      );
+      expect(asked).toEqual(["assets/app.js:1:88123"]);
+    });
+  });
 });
 
 describe("describeNetwork", () => {
