@@ -1,0 +1,21 @@
+<!doctype html>
+<!--
+  Dev-only harness document for `scripts/prd09-git-guest-probe.ts`.
+
+  It exists so the probe can boot the real guest through the app's own factory
+  (`createBrowserEnvironment`) and import `src/agent/subagent-runner.ts` unmodified, without
+  driving the whole UI. The dev server is the only thing that serves it; nothing in the app links
+  to it, and it is not part of the build (`vite build` only takes `index.html`).
+
+  Do not move this into `public/`: `public/` is copied verbatim into `dist/`, and a probe page in
+  the shipped build would be a surface the product does not need.
+-->
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <title>PRD 09 guest git probe — harness (dev only)</title>
+  </head>
+  <body>
+    <p>Harness page for scripts/prd09-git-guest-probe.ts. It boots the guest and runs git in it; a person opening this page sees nothing useful.</p>
+  </body>
+</html>
