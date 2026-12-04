@@ -1,5 +1,30 @@
 # Progress
 
+## PRD 09 §6: the worker boundary, measured decisions only (2026-12-03)
+
+`src/agent/worker-protocol.ts` — the typed `WorkerCommand`/`WorkerEvent` protocol from §6.2 and the
+pool's bookkeeping from §6.3. The `Worker` thread itself is the caller's; everything that can be decided
+without a DOM is here, which is what makes it testable.
+
+Two rules drove the design, both from §6.3's closing sentences:
+
+- **`crash()` yields `unknown`, never `failed`.** The worker may have written its result and died before
+  posting `COMPLETED`. `failed` invites a re-run that duplicates the side effect; `running` hangs forever.
+  `unknown` asserts nothing unmeasured and forces the orchestrator to look, which is what §6.3 asks for.
+- **`reconcile()` demotes to `unknown` against the authoritative set, not against silence.** After a
+  browser refresh that set is empty and every task really has ceased to exist. An optimistic pool keeps
+  them "running" — never reaped, never re-queued — and the user watches a spinner for work that is gone.
+
+Validation rejects rather than coerces: a message with no `taskId` is dropped, not defaulted to `""`,
+because attributing one task's progress to another is silent and unrecoverable. The bounded-payload rule
+is enforced, not advised, because a large progress message is a file crossing the worker boundary on every
+token.
+
+Six mutations tried; **all six caught**, including the two that matter most (crash reporting `failed`,
+and an optimistic reconcile). 20 tests.
+
+Still open in §6: worker *hosting* — constructing the `Worker` and running the agent loop inside it.
+
 ## 07 P6: source maps, resolved rather than served (2026-12-03)
 
 I had been recording "source maps" as **blocked on real guest-build `.map` files**. Re-checking that
