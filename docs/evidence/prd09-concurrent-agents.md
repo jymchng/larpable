@@ -223,3 +223,47 @@ directories" prevents the corruption it warns about. Nothing in the worktree cod
 So §8.5 is not implemented and §8.6's test-report clause cannot be satisfied in a real repository. Being
 fixed by provisioning shareable dependency directories into a new worktree with an explicit, argued safety
 story — and by reporting, not hiding, the case where linking fails.
+
+## The unwired-module count, measured (2026-12-05)
+
+PRD 09's original failure was six modules with 189 passing tests and zero importers. This audit asks the same
+question of what is on `main` now, export by export, with a positive control so "zero callers" is not just a
+broken grep:
+
+```
+$ for f in <export>; do grep -rn "$f" src/ | grep -v cancellation.ts | wc -l; done
+recordWorkerFailure:         0
+decideRetry:                 0
+reviewEvents:                0
+sendInstruction:             0
+requiresForegroundDecision:  0
+summariseEvent:              0
+planFailureIsolation:        2
+positive control — planCancellation: 5
+```
+
+`planCancellation`'s 5 callers are the control: the command finds callers when there are callers. So those
+six really are unreachable from `src/`.
+
+What that means clause by clause:
+
+- **§13.4 (worker failure) is not implemented in the call path.** `recordWorkerFailure` exists, is tested, and
+  nothing calls it. The host's own behaviour when a runner throws is to settle the task failed — it does not
+  mark a worker state, and it does not reconcile. Worse, the throw path `return`s *before* the worktree block,
+  so a crashed run's worktree is not preserved through `planCleanup` and no `worktree-preserved` event is
+  emitted. Git leaves the directory on disk, so nothing is destroyed — but the reason is never recorded, which
+  is exactly what `planCleanup`'s own comment says it exists to avoid.
+- **§13.4's retry policy is not implemented, in the safe direction.** `decideRetry` has no caller, and nothing
+  retries automatically. "Retries must be explicit or governed by a safe retry policy" is satisfied by *not
+  retrying*, so this is a feature gap rather than a violation — but it is unwired code, and should either be
+  used or removed rather than kept as a second source of truth for a decision nobody makes.
+- **§12's instruction delivery has two implementations and neither worked.** `sendInstruction` in
+  `cancellation.ts` (unwired) and `host.instruct` (wired, but drops the instruction — see above).
+- **§12's "requests for clarification" is partly covered by accident.** `requiresForegroundDecision` and
+  `reviewEvents` are unwired, but `classifyResult` does produce a `needs-intervention` status, so a subagent's
+  blockers do reach the parent's result. What is missing is the UI/foreground path that *notices* a
+  clarification is being asked for rather than merely reading blockers as text.
+
+This is the same shape of bug the PRD's own diagnosis recorded: correct, tested, unreachable. Recorded here
+rather than fixed in one pass because each item needs its own decision about whether the module or the call
+path is wrong.
