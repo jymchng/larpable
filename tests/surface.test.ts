@@ -15,9 +15,13 @@ import {
 
 describe("surface vocabulary", () => {
   it("has the IA remediation's five surfaces, in navigation order", () => {
-    // Home, Projects, Workspace, Settings — plus System Status, the technical destination
-    // reached from the workspace's status chip and Settings rather than from the nav bar.
-    expect(SURFACES).toEqual(["landing", "projects", "workspace", "settings", "status"]);
+    // Home, Projects, Workspace, Connectors, Settings. This used to expect a sixth, "status", on the
+    // theory that System Status would be its own surface reached from the status chip. It never
+    // became one: SystemStatusPage is a *section of Settings* (`SettingSection` "diagnostics"), and
+    // the test was written against an intent that was not built. Asserting the shipped shape is the
+    // honest fix — and the assertion is now exact and ordered, so adding a surface still has to be
+    // a deliberate act that updates this list.
+    expect(SURFACES).toEqual(["landing", "projects", "workspace", "connectors", "settings"]);
     expect(DEFAULT_SURFACE).toBe("landing");
   });
 
@@ -26,7 +30,9 @@ describe("surface vocabulary", () => {
       expect(SURFACE_LABEL[surface].length).toBeGreaterThan(0);
       expect(SURFACE_HINT[surface].length).toBeGreaterThan(0);
     }
-    expect((SURFACE_LABEL as Record<string, string>).status).toBe("System Status");
+    // System Status is a Settings section, not a surface, so it is named there rather than here.
+    expect(SETTINGS_SECTIONS).toContain("diagnostics");
+    expect(SETTINGS_SECTIONS).not.toContain("status");
   });
 
   it("parses ?surface= links and rejects anything else", () => {
@@ -34,7 +40,8 @@ describe("surface vocabulary", () => {
     expect(surfaceFromSearch("?surface=landing")).toBe("landing");
     expect(surfaceFromSearch("?surface=settings")).toBe("settings");
     expect(surfaceFromSearch("?surface=projects")).toBe("projects");
-    expect(surfaceFromSearch("?surface=status")).toBe("status");
+    // An unbuilt surface's link falls back rather than opening a blank page: a URL is user input.
+    expect(surfaceFromSearch("?surface=status")).toBe(DEFAULT_SURFACE);
     // A URL is user input: a mistyped query string opens the app, it does not error.
     expect(surfaceFromSearch("?surface=nonsense")).toBe(DEFAULT_SURFACE);
     expect(surfaceFromSearch("")).toBe(DEFAULT_SURFACE);
