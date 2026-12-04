@@ -30,5 +30,12 @@
  * Deliberately still absent: `allow-top-navigation` (leaving the app), `allow-popups` (a
  * `window.open` in guest code must not escape), `allow-modals` (`alert()` would freeze the
  * editor) and `allow-downloads`.
+ *
+ * The last one was re-measured rather than re-read (a comment explaining an absence is not
+ * evidence of the absence): `scripts/probe-allow-downloads.mjs` in real Chromium shows the click
+ * is dropped *silently* without the token — no download event, no error in the frame — and that
+ * adding it changes nothing else a preview needs. It is a one-word change with no visible signal
+ * that it opened a channel, which is why it stays out until the product decides whether a
+ * previewed site may save files. See `docs/evidence/allow-downloads.md`.
  */
 export const PREVIEW_IFRAME_SANDBOX = "allow-scripts allow-forms allow-same-origin";
