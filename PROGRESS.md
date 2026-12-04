@@ -1993,3 +1993,68 @@ footer bubbles into exactly the Menu bug.
 That is now pinned: "keeps the rail's own box unscrollable, so a bubble cannot drag it" asserts the
 nav carries no overflow declaration of its own. Mutation-checked by adding `overflow-y-auto` to the
 nav, which fails it. 19 tests pass in `tests/app-sidebar.test.tsx`.
+
+## PRD 09 — concurrent agents (in progress)
+
+Goal: *one foreground agent must be able to delegate multiple independent coding tasks, execute them
+concurrently in isolated Git worktrees within one shared Unkernel workspace, and reliably integrate their
+results.* Plan and the §22 inspection findings: `docs/prd09-implementation-plan.md`.
+
+### Where PRD 09 actually stood before this work
+
+`orchestration.ts`, `task-registry.ts`, `worker-protocol.ts`, `cancellation.ts`, `subagent-result.ts` and
+`integration.ts` were **2759 lines with 189 passing tests and zero importers in `src/`**. Every test planned
+against a tree it built itself. Nothing constructed an orchestrator, created a task, or ran
+`git worktree add`. That is why the PRD had no capability despite a green suite: a module plus its tests is
+not a call path.
+
+Also checked, because the goal asked for a revival: `.claude/worktrees/prd-09` is **107 commits behind
+`origin/main` with no unique commits** (its only artifacts, `src/agents/{types,settings}.ts`, are superseded
+by `src/agent/orchestration.ts`), and the seven `agent-*` worktrees hold PRD 07 gateway and sidebar work,
+**no agent code**. There was nothing to revive; PRD 09 is built forward from `main`.
+
+### Landed (all on `main`, all mutation-checked)
+
+| Commit | Phase | What it is |
+| --- | --- | --- |
+| `02a8c16` | §8 / 3 | `src/agent/worktree.ts` — worktree allocation, path validation, cleanup that cannot delete unmerged work. **26 tests**, 9 mutations caught. The product had no worktree capability at all before this. |
+| `23a6bff` | §4, §6 / 1, 4 | `src/agent/subagent-host.ts` — the production call path. Enforces the §7 limit, §9 dependency gate, §13.1/§13.3 cancellation and isolation, §10 evidence-based classification, §8.1/§8.3 worktree lifecycle. **24 tests**, 12 mutations. |
+| `3dc5853` | §4 / 2 | `src/agent/tools/subagents.ts` — `spawn_subagent`, `list_subagents`, gated on a `SubagentPort` so a session with delegation off is never offered them. **16 tests**. |
+| `fe3e6f1` | §22 | `docs/prd09-implementation-plan.md` — the plan the PRD requires before architecture changes. |
+| `1fedb87` | §14 / 6 | `src/ui/subagent-view.ts` — the pane's pure view model. **19 tests**, 8 mutations. |
+
+Verified on the landing branch: `tsc -p tsconfig.json --noEmit` exit 0; **134 tests pass** across
+`worktree`, `subagent-host`, `subagent-tools`, `task-registry`, `orchestration` (and `subagent-view` after
+`1fedb87`).
+
+### Deviations, stated not buried
+
+- **§6 worker hosting is an injected `SubagentRunner`, not a Web Worker.** `runAgentLoop` is already async and
+  does not block the UI thread; a Worker cannot hold the live `ToolContext` ports and §6.3 says it is not
+  durable execution anyway. The runner is the only thing a real Worker host would implement, so this is a
+  deferred detail, not a design change. Everything that *is* enforced — limit, gate, lifecycle, cancellation,
+  isolation, classification — lives in the host regardless.
+- **`spawn_subagent` waits, bounded.** The conversation is not blocked, but handing control back to the model
+  mid-task is not implemented. `list_subagents` exists so a bounded wait is honest rather than silently lossy.
+
+### Verified the hard way (mistakes worth keeping)
+
+Three of my own tests were green for the wrong reason and a mutation sweep found them:
+
+1. An assertion on `runner.runs.length` could not fail — the double's push was not ordered against the
+   `settled()` await. Replaced with the per-run invariant *"if it ran, it had a worktree"*.
+2. The probe itself **threw inside the code path it measured** (`undefined.path`) and the host's own catch
+   swallowed it, so it recorded nothing and passed on exactly the state it was meant to reject.
+3. Forcing `taskSpec.worktree = null` was invisible, because the other tests asserted on the runner's
+   `worktree` argument rather than the task the host publishes.
+
+One mutation survives by design: deleting the host's own `signal.aborted` check still reports `cancelled`,
+because `task-registry.ts` refuses to move a terminal task (§5.1). Two layers, documented in the test.
+
+### Next
+
+- Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired into `createAgentSession`.
+- Concurrency + delegation settings (§7, §15), validated on read.
+- The React pane over `subagent-view.ts`.
+- Integration review (§11): surface candidates and blockers; never auto-merge.
+- The acceptance criterion end to end: one foreground agent, three tasks, three worktrees, integrated.
