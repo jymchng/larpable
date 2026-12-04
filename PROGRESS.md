@@ -1,5 +1,28 @@
 # Progress
 
+## PRD 09 §11: integration that refuses to merge on completion alone (2026-12-03)
+
+Delegated (branch `feat/prd11-integration`, commit `40a0897`), reviewed and mutation-checked by me, merged
+as `5cd2f95`. 40 tests. I broke its two central guards myself:
+
+- **The verdict cannot be fooled by an empty list.** Deleting the `incomplete` branch makes `[]` read as
+  `clean`, and **4 tests** fail — including "is `incomplete` when nothing was found but checks were
+  skipped". This is the exact bug this repo has shipped before (`[]` meaning both "looked, found nothing"
+  and "never looked"), so it gets a three-valued verdict rather than a boolean: `clean` is the only state
+  where absence of evidence is evidence of absence.
+- **A plan cannot merge work that is not `completed`.** Filtering out the `isReadyToIntegrate` hold makes
+  2 tests fail. §11.2's last line is "a subagent's completion does not imply its changes are integrated";
+  with no explicit `approved` list the plan contains review and test steps and not one merge.
+
+**What it deliberately does not measure:** §11.1 asks for "conflicting commits" and "merge conflicts".
+Neither is decidable from branch names and file lists — the first needs the commit graph, the second needs
+`git merge-tree`. Approximating them with file overlap would be a plausible phrase in a report and a lie in
+fact, so both are reported `not-performed` with the reason the caller can act on. File overlap, stale base
+and shared generated files *are* decided, because the caller supplies what those need.
+
+PRD 09 now stands at: **§6, §7, §9, §10, §11, §12, §13 done; §8 blocked on a distro change** (measured: the
+guest has no `git`).
+
 ## PRD 09 §12/§13: cancellation that refuses by default (2026-12-03)
 
 Delegated to a subagent (branch `feat/prd13-cancel`, commit `34634f8`), reviewed and mutation-checked by
