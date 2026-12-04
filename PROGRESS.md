@@ -1,5 +1,32 @@
 # Progress
 
+## PRD 09: the honest status is "decision logic, unwired" (2026-12-03)
+
+The §12/§13 subagent's final report closed with a sentence I had treated as a footnote and should have
+treated as the headline: *"No integration into an existing orchestrator/UI was attempted: nothing in the
+repo currently owns tasks, so wiring would have meant inventing a consumer."*
+
+I checked it rather than accept it. `grep -rn subagent src/` outside the five new modules returns
+**nothing**. `OrchestrationGate` is referenced only by other pure modules. There is no subagent runtime, no
+task registry and no worker host in this app at all.
+
+So the accurate description of PRD 09 is: **every phase now has its decision logic, and none of it runs.**
+`OrchestrationGate`, `WorkerPool`, `classifyResult`, `detectConflicts`/`planIntegration`,
+`planCancellation`/`planFailureIsolation`/`decideRetry`/`sendInstruction` are libraries waiting for an
+execution model that §6 and §7 assume but the repo has never had.
+
+That is a materially different claim from "§6–§13 done", which is what I wrote before re-checking. The
+queue now says so in the row itself rather than in a footnote, because a status table that reads green
+while nothing executes is exactly the kind of document this repo has learned not to trust.
+
+**Why wiring was not attempted:** it would mean inventing the subagent runtime — spawning, lifecycle,
+result collection, UI — which is a larger piece of work than the seven phases describe and is not the same
+task. Recorded as the actual next step rather than quietly counted as done.
+
+This is also a correction of my own process: I labelled phases "DONE" when their tests passed, without
+asking what would call them. The source-map resolver had the same defect an hour earlier and I caught that
+one only because I happened to grep for callers.
+
 ## Corrected: the guest CAN install git, so PRD 09 §8 is not blocked (2026-12-03)
 
 I closed the previous session saying §8 was "blocked on a distro change" because the probe found
