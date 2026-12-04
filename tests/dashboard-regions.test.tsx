@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Dashboard, DEBUG_POPOVER_ID } from "../src/ui/dashboard";
+import { Dashboard } from "../src/ui/dashboard";
 import { InspectorPanel } from "../src/ui/inspector-panel";
 import { summarizeDistro, type DistroAssetStatus } from "../src/env/distro";
 import { describeEnvironment, INITIAL_ENVIRONMENT, statusLabel } from "../src/env/status";
@@ -46,7 +46,11 @@ describe("Dashboard's new regions", () => {
     const html = render();
     expect(html).toContain("Larpable");
     expect(html).toContain(`Linux: ${statusLabel("idle")}`);
-    expect(html).toContain(DEBUG_POPOVER_ID);
+    // This used to assert the debug popover's id was in the shell. The popover was removed in
+    // 50d5f16 and its facts moved to System Status, which is its own surface — so the shell must
+    // NOT carry them, and the absence is the assertion. (The successor lives in
+    // tests/debug-popover.test.tsx, which now asserts System Status owns each fact once.)
+    expect(html).not.toContain("diagnostics-popover");
     // The new regions are absent, not hidden-empty: no props, no markup.
     expect(html).not.toContain('data-testid="inspector-pane"');
     expect(html).not.toContain('data-testid="bottom-panel-region"');
