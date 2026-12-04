@@ -27,19 +27,27 @@
  *
  * ## Exit codes
  *
- * 0 = a preview frame appeared (the build finished; anything downstream can be tested).
+ * 0 = a preview frame appeared (the build finished and published; anything downstream can be
+ *     tested).
  * 1 = the build finished and FAILED, with the app's own reason (a real defect or a real
  *     environment failure — both are findings, neither is "could not look").
- * 2 = nothing could be decided inside the budget: no status ever rendered, or the status was
- *     still "running" when the budget ran out. 2 is deliberately *not* 1: "I could not look" must
- *     never be reported as "it is broken".
+ * 2 = nothing could be decided inside the budget: no status ever rendered, the status was still
+ *     "running" when the budget ran out, or the build succeeded and nothing published within
+ *     300 s. 2 is deliberately *not* 1: "I could not look" must never be reported as "it is
+ *     broken". A successful build that publishes nothing is reported as 2 with
+ *     `SETTLED=ok-no-frame` rather than 1, because publishing has a budget of its own and a
+ *     probe that gives up early must not accuse the app.
  */
 import { chromium } from "playwright-core";
 
 const BASE = process.env.PROBE_URL ?? "http://127.0.0.1:5173/";
 /** Total budget. Default 26 min: a 600 s install, a possible 600 s npm fallback, then a 300 s build. */
 const BUDGET_MS = Number(process.env.PROBE_BUDGET_MS ?? 26 * 60_000);
+/** How long to wait for the preview to publish once the build reports success. 300 s = the controller's `startTimeoutMs`. */
+const PUBLISH_BUDGET_MS = Number(process.env.PROBE_PUBLISH_BUDGET_MS ?? 300_000);
 const SAMPLE_MS = 15_000;
+/** When the build reported success, or null. Separates "build is running" from "publishing is running". */
+let publishedAt = null;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
@@ -133,16 +141,23 @@ while (Date.now() - started < BUDGET_MS) {
   }
   last = now;
   if (now.iframes > 0) {
-    settled = "ok";
+    settled = "frame";
     break;
   }
   if (now.state === "failed") {
     settled = "failed";
     break;
   }
-  // A finished-but-not-failed state with no frame is also decisive: the build said it worked
-  // and published nothing, which is a defect rather than something to keep waiting for.
-  if (now.state === "ok") {
+  // A finished build is NOT the end of the story. `App.tsx` passes `onBuilt` to
+  // `preview.refresh(result.id)`, and the controller's `startTimeoutMs` is 300 s: reading `dist/`,
+  // starting a server and answering the probe all happen *after* the build reports success. An
+  // earlier version of this probe broke out on `ok` and reported "no frame" — which measured its
+  // own impatience, not the app. So `ok` only starts the publish budget.
+  if (now.state === "ok" && publishedAt === null) {
+    publishedAt = Date.now();
+    console.log(`[${elapsed()}] build ok — waiting up to 300 s for the preview to publish`);
+  }
+  if (publishedAt !== null && Date.now() - publishedAt > PUBLISH_BUDGET_MS) {
     settled = "ok-no-frame";
     break;
   }
@@ -165,5 +180,7 @@ await page.screenshot({ path: "/tmp/build-progress.png" });
 await browser.close();
 
 if (settled === "failed") process.exit(1);
-if (settled === null) process.exit(2);
-process.exit(0);
+// Only a real frame is a pass. `ok-no-frame` is "the build worked and nothing published inside
+// the budget", which is a fact to report, not a verdict to invent — and not a pass either.
+if (settled === "frame") process.exit(0);
+process.exit(2);

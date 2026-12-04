@@ -127,6 +127,25 @@ p {
 }
 `;
 
+/**
+ * The `build` block every template's Vite config carries.
+ *
+ * `sourcemap: true` is load-bearing, not a nicety. `src/preview/source-map.ts` resolves a console
+ * error's generated position back to the file and line that produced it, and the Console panel's
+ * click-through opens that location. Without maps there is nothing to resolve, so every row falls
+ * back to its generated location and the click-through is dead. Vite's default is `false` — the
+ * feature would silently do nothing on exactly the projects this app generates.
+ *
+ * Measured, not assumed: the scaffolded React project built in the real guest emitted
+ * `dist/assets/index-<hash>.js` and no `.map` before this line, and `browser_console` therefore
+ * had no resolver input. The maps cost build time and bytes in `dist/`, which is the trade
+ * for an error that can name its own source.
+ */
+const VITE_BUILD = `  build: {
+    sourcemap: true,
+  },
+`;
+
 const README = (name: string) => `# ${name}
 
 Scaffolded by Larpable and built inside Linux, in the browser.
@@ -158,7 +177,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-});
+${VITE_BUILD}});
 `,
     "tsconfig.json": `{
   "compilerOptions": {
@@ -217,7 +236,7 @@ import vue from "@vitejs/plugin-vue";
 
 export default defineConfig({
   plugins: [vue()],
-});
+${VITE_BUILD}});
 `,
     "src/main.js": `import { createApp } from "vue";
 
@@ -255,7 +274,7 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 export default defineConfig({
   plugins: [svelte()],
-});
+${VITE_BUILD}});
 `,
     "src/main.js": `import { mount } from "svelte";
 
@@ -282,6 +301,13 @@ function vanillaFiles(name: string): Record<string, string> {
   return {
     "package.json": packageJson(name, {}, { vite: "^5.4.11" }),
     "index.html": indexHtml(name, "/src/main.js", name),
+    // The other three templates get this file from their plugin's own config; vanilla has no
+    // plugin to hang it on, and it still needs the `build` block for the same reason.
+    "vite.config.js": `import { defineConfig } from "vite";
+
+export default defineConfig({
+${VITE_BUILD}});
+`,
     "src/main.js": `import "./style.css";
 
 const heading = document.createElement("h1");

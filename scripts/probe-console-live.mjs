@@ -68,16 +68,31 @@ if (!framed) {
   process.exit(2);
 }
 
-// 3. Make the page log something unmistakable, from inside the frame. A console error is what a broken
-//    build produces in practice, and it is what the panel is for.
+// 3. Make the page log something unmistakable, from INSIDE the frame.
+//
+//    The shim patches `console.*` and `window.onerror` in the frame's own realm and reports over
+//    `postMessage` to `window.top`. Posting a message from the parent (what an earlier version of
+//    this probe did) exercises nothing: nothing in the frame listens for a probe message, so it
+//    planted no console entry and the run reported "no rows" for a probe that never planted one.
+//
+//    A thrown error is used rather than a bare `console.error` because it is what a broken build
+//    actually produces, and it carries a real `file:line:column` for the source-map resolver to
+//    work on — which is the whole point of the click-through.
 const planted = await page.evaluate(() => {
   const frame = document.querySelector("iframe");
+  const win = frame?.contentWindow;
+  if (!win) return "no-frame-window";
   try {
-    frame?.contentWindow?.postMessage({ __larpableProbe: true }, "*");
-  } catch {
-    // cross-origin is expected; the shim inside the frame is the thing that reports
+    // Same realm as the page: the shim's console.error wrapper runs, and the reported location is
+    // this script's own generated position.
+    win.eval(
+      'console.error("larpable probe: planted error");\n' +
+        'setTimeout(function () { throw new Error("larpable probe: planted throw"); }, 0);',
+    );
+    return "ok";
+  } catch (error) {
+    return "threw:" + String(error).slice(0, 120);
   }
-  return frame === null ? "no-frame" : "ok";
 });
 console.log("PLANT=" + planted);
 

@@ -61,13 +61,16 @@ describe("InspectorPanel", () => {
   const bodies = {
     files: <p>files-body</p>,
     changes: <p>changes-body</p>,
+    console: <p>console-body</p>,
   };
 
   it("renders one tab per view, showing the active body and keeping the other mounted but hidden", () => {
     const html = renderToStaticMarkup(<InspectorPanel tab="files" onTabChange={() => undefined} bodies={bodies} />);
-    // Two tabs, not four: environment and diagnostics moved to System Status, and the
-    // removal is the point of the consolidation, not a regression.
-    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual(["files", "changes"]);
+    // Three tabs, not four: environment and diagnostics moved to System Status, and the
+    // removal is the point of the consolidation, not a regression. `console` joined after
+    // that consolidation: it is the preview's own console, so it belongs beside the files
+    // whose lines it links to rather than in System Status.
+    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual(["files", "changes", "console"]);
     // PRD 06: switching tabs must not unmount the Explorer (open tabs, unsaved edits).
     expect(html).toMatch(/<div class="min-h-0 flex-1 flex-col flex">[^]*files-body/);
     expect(html).toMatch(/<div class="min-h-0 flex-1 flex-col hidden">[^]*changes-body/);

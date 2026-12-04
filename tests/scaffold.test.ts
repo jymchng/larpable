@@ -185,3 +185,25 @@ describe("writing the scaffold into the workspace", () => {
     expect(await environment.listFiles("/workspace/site")).not.toHaveLength(0);
   });
 });
+
+/**
+ * Every template must emit source maps, because the Console panel's click-through resolves a
+ * console error back to its source file through the build's `.map`.
+ *
+ * This is a config fact, not a preference: Vite's default is `build.sourcemap = false`, so a
+ * template that omits the block ships no `.map` and the resolver silently has nothing to read.
+ * The failure is invisible — every console row simply falls back to its generated location and
+ * the click-through never opens anything — which is exactly why it is pinned per template
+ * rather than left to a comment in `vite.config`.
+ */
+describe("source maps", () => {
+  it.each(FRAMEWORKS)("emits a source map for %s", (framework) => {
+    const project = scaffoldProject({ framework });
+    const configName = Object.keys(project.files).find((file) => file.startsWith("vite.config"));
+    expect(configName, `${framework} has no vite config at all`).toBeDefined();
+    const config = project.files[configName as string] as string;
+    expect(config, `${framework} would build without a source map`).toMatch(
+      /build:\s*\{\s*sourcemap:\s*true\s*,?\s*\}/,
+    );
+  });
+});
