@@ -34,6 +34,7 @@ tests/.cassette/
 
 # Agent git worktrees
 .claude/worktrees/
+.claude/shots/
 
 # Worktrees created by agent tooling (never part of the project).
 .sxh-worktrees/
