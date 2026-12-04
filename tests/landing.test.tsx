@@ -98,7 +98,10 @@ describe("Landing", () => {
       <Landing {...landingProps({ projectsUnavailable: true, readinessNotice: readinessNoticeFor({ machineStatus: "booting", supportOk: true, providerProblem: null }) })} />,
     );
     expect(html).toContain("Linux is starting");
-    expect(html).toContain("your prompt is kept");
+    // The booting notice is headline-only by design: no "your prompt is kept" reassurance and no
+    // action. Changed 2026-12-04 at the user's request.
+    expect(html).not.toContain("your prompt is kept");
+    expect(html).not.toContain("Type now");
   });
 
   it("offers early access to templates and projects from the hero", () => {

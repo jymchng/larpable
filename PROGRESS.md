@@ -1,5 +1,36 @@
 # Progress
 
+## The booting notice is a headline now, nothing else (2026-12-04)
+
+Asked to remove the "Type now: your prompt is kept…" line and the "Open diagnostics in Settings"
+action from the startup notice. Both are gone, on both surfaces (the landing hero is the only place
+that renders it; the workspace reads the same `readinessNoticeFor`).
+
+The change is in `readiness.ts` / the `initializing` + `booting` branch: `detail: null, actions: []`.
+Verified by rendering every machine state and printing the notice markup:
+
+| state | buttons in the notice | text |
+| --- | --- | --- |
+| booting | **0** | "Linux is starting — …" only |
+| initializing | **0** | same |
+| idle | 1 | keeps its detail and its diagnostics action |
+| error | 1 | keeps its retry sentence and action |
+
+`idle` and `error` deliberately keep theirs: those states have something the reader should go and
+do, whereas a boot in progress is the machine doing what it is supposed to. The renderer already
+skipped a null `detail` and an empty `actions` list, so no component changed.
+
+Mutation-checked: restoring the detail line fails 4 tests (M30), restoring only the action fails 2
+(M31).
+
+### The 20-second timeout was a margin, not a hang
+
+`first-run-readiness > renders the booting notice…` had been failing in full runs for a while and I
+had recorded it as a pre-existing 20 s timeout. Running it alone showed it **passes in 15.4 s**: the
+cost is the file's first dynamic `import("../src/ui/landing")`, and under full-suite contention that
+crosses the default. It now has a 60 s timeout on that test only, with a comment naming the import as
+the reason, and its name no longer claims an action that was removed.
+
 ## Two reports from looking at it: an overlap, and the launcher in the bottom half (2026-12-04)
 
 Both were geometric claims, so both were measured rather than reasoned about.
