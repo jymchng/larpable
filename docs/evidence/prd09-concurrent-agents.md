@@ -199,3 +199,27 @@ before the claim can be restored.
 
 Also in the audit: `InstruseOutcome` — a typo in an exported type of the host's public API (`instruct`'s
 return type), misspelled in both the definition and the single use. Fixed.
+
+## §8.5/§8.6: a fresh worktree cannot run tests, so no subagent can report test evidence
+
+`src/agent/worktree.ts` creates a worktree with `git worktree add -b <branch> <path> <baseRef>` and nothing
+else. Git copies tracked files and nothing else, so the new worktree has **no `node_modules`** — and this
+repo cannot run its tests without one. (Every manual worktree in this repository symlinks `node_modules`
+before anything works; that is not a convenience, it is the difference between running and not running.)
+
+The consequence is structural rather than incidental:
+
+- `testsFrom` in `subagent-runner.ts` derives counts from `execute_command` calls the subagent actually made.
+  In a fresh worktree those calls fail with a missing module, so the report is `passed: 0, failed: 0` plus a
+  finding, and `classifyResult` returns `partial`.
+- `partial` is honest — it does not claim a pass — but it means **every delegated task is incapable of
+  producing test evidence**. §8.6 requires "Report tests executed"; §11 wants to decide what to integrate
+  partly on that evidence. Without it, "reliably integrate their results" rests on the subagent's own summary.
+
+Two failure modes §8.5 names are also live and unhandled: subagents have `execute_command`, so several of
+them can run an install concurrently, and only §8.5's "use repository-specific locking or isolated dependency
+directories" prevents the corruption it warns about. Nothing in the worktree code does either.
+
+So §8.5 is not implemented and §8.6's test-report clause cannot be satisfied in a real repository. Being
+fixed by provisioning shareable dependency directories into a new worktree with an explicit, argued safety
+story — and by reporting, not hiding, the case where linking fails.
