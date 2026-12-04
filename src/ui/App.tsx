@@ -22,6 +22,7 @@ import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
 import { createCaptureBridge } from "@/preview/capture-bridge";
+import { conventionalMapPath, createConsoleMapRegistry } from "@/preview/console-map-registry";
 import { TabArbiter } from "@/ui/tab-arbiter";
 import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
@@ -251,6 +252,41 @@ export function App() {
   }, []);
   useEffect(() => () => captureBridge?.dispose(), [captureBridge]);
 
+  // The base URL of the build being served, read through a ref so the map loader below does not capture a
+  // stale phase and close over it (which would fetch a previous build's `.map` after a republish).
+  const previewPhaseRef = useRef<string | null>(null);
+  useEffect(() => {
+    previewPhaseRef.current = preview.phase.kind === "ready" ? preview.phase.url : null;
+  }, [preview.phase]);
+
+  // PRD 07 P6: the build's source maps, so a console line's minified location can be improved to the
+  // file someone wrote. Synchronous and cache-only on purpose — `resolve` runs inside a render path and
+  // must never fetch. The first read after a new generated file appears is therefore unmapped (it prints
+  // the generated location and starts a fetch); the next read maps. That is the deliberate trade: a
+  // blocking fetch mid-render, or a guessed location, would both be worse.
+  const consoleMaps = useMemo(
+    () =>
+      createConsoleMapRegistry(async (path) => {
+        // Read through the same preview URL the pane uses, so the bytes are the ones being served — a
+        // `.map` fetched from anywhere else could describe a different build.
+        const base = previewPhaseRef.current;
+        if (base === null) return null;
+        try {
+          const response = await fetch(new URL(path, base).toString());
+          if (!response.ok) return null;
+          return await response.text();
+        } catch {
+          return null;
+        }
+      }),
+    [],
+  );
+  // A new build means new bytes, so the cached maps are about a different build and must not be reused.
+  const buildKey = preview.phase.kind === "ready" ? preview.phase.buildId : null;
+  useEffect(() => {
+    consoleMaps.forget();
+  }, [buildKey, consoleMaps]);
+
   const browserPort = useMemo(
     () =>
       createBrowserPort(
@@ -262,7 +298,18 @@ export function App() {
             : {
                 console: {
                   available: true,
-                  text: captureBridge.describeConsole(),
+                  text: (() => {
+                    // Load what this read needs, then describe. The prefetch starts fetches whose results
+                    // land on a *later* read: a synchronous describe cannot await a map, so the first read
+                    // after a new generated file appears prints the generated location only. The
+                    // alternative is a guessed location, which is the thing this whole module refuses.
+                    const sources = captureBridge.consoleSources();
+                    consoleMaps.prefetch(sources, (file) => {
+                      const base = previewPhaseRef.current;
+                      return base === null ? conventionalMapPath(file) : new URL(conventionalMapPath(file), base).pathname;
+                    });
+                    return captureBridge.describeConsole(undefined, (source) => consoleMaps.resolve(source));
+                  })(),
                   counts: captureBridge.summary(),
                 },
                 network: {

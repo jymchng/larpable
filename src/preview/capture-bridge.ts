@@ -60,12 +60,19 @@ export interface CaptureBridge {
   network(): readonly NetworkEntry[];
   /** The facts §18.5's transcript line wants. */
   summary(): { console: number; errors: number; requests: number; failed: number };
-  /** A tool-ready description, already fenced. */
   /**
    * A tool-ready console description. `resolveSource` maps a generated location to a source one
    * (PRD 07 P6); return null when the build shipped no usable map, and the generated location stands.
    */
   describeConsole(limit?: number, resolveSource?: (source: string) => string | null): string;
+  /**
+   * The distinct `source` strings the console has reported, so a caller can load the maps they need.
+   *
+   * Separate from `describeConsole` because the two must happen at different times: maps have to be
+   * fetched *before* the render that builds the description, and a synchronous describe cannot start a
+   * fetch. Reporting the sources is how a caller knows what to prefetch.
+   */
+  consoleSources(): readonly string[];
   describeNetwork(limit?: number): string;
   /** Forget everything (a new page means the old history is about a different page). */
   clear(): void;
@@ -110,6 +117,11 @@ export function createCaptureBridge(options: CaptureBridgeOptions): CaptureBridg
     }),
     describeConsole: (limit?: number, resolveSource?: (source: string) => string | null) =>
       describeConsole(consoleBuffer.list(), CAPTURE_FENCE, limit, resolveSource),
+    consoleSources: () => {
+      const seen = new Set<string>();
+      for (const entry of consoleBuffer.list()) if (entry.source !== null) seen.add(entry.source);
+      return [...seen];
+    },
     describeNetwork: (limit?: number) =>
       describeNetwork(networkBuffer.list(), CAPTURE_FENCE, limit),
     clear: () => {

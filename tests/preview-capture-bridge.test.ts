@@ -162,4 +162,31 @@ describe("createCaptureBridge: lifecycle", () => {
     expect(bridge.describeConsole()).toContain("logged nothing");
     expect(bridge.describeNetwork()).toContain("made no requests");
   });
+
+  it("reports the distinct console sources so a caller can prefetch their maps (PRD 07 P6)", () => {
+    // Without this, `describeConsole` takes a resolver that nothing can ever prime, and the feature is
+    // dead code that passes its own tests. The prefetch has to know which files to fetch.
+    const { bridge, deliver } = harness();
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "a", source: "assets/app.js:1:88123" });
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "b", source: "assets/app.js:1:99" });
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "c", source: "assets/vendor.js:2:3" });
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "no location" });
+
+    // Distinct, and no empty string for the message that carries no location — a source of "" is not a
+    // file to fetch, and letting one through would make the caller request `.map` on the preview root.
+    expect([...bridge.consoleSources()].sort()).toEqual(["assets/app.js:1:88123", "assets/app.js:1:99", "assets/vendor.js:2:3"]);
+  });
+
+  it("returns no sources when nothing reported one", () => {
+    const { bridge, deliver } = harness();
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "log", text: "no location" });
+    expect(bridge.consoleSources()).toEqual([]);
+  });
+
+  it("forgets the sources on clear, along with the history they came from", () => {
+    const { bridge, deliver } = harness();
+    deliver({ type: CAPTURE_MESSAGE, kind: "console", level: "error", text: "a", source: "assets/app.js:1:1" });
+    bridge.clear();
+    expect(bridge.consoleSources()).toEqual([]);
+  });
 });

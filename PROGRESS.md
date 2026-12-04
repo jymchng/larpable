@@ -1,5 +1,32 @@
 # Progress
 
+## 07 P6 follow-up: the resolver was unreachable, so I wired it (2026-12-03)
+
+The previous commit shipped `source-map.ts` and made `describeConsole` accept a resolver — and then
+nothing supplied one. `grep describeConsole src/` returned exactly one call site, and it passed no
+resolver. The feature existed only in its own test file. That is the failure mode this repo keeps
+hitting in a different costume: a module plus tests is not a capability; a *call path* is.
+
+Three pieces close it:
+
+- `src/preview/console-map-registry.ts` — holds the build's maps. `resolve` is synchronous and
+  cache-only (it runs inside a render path, so it must never fetch); `prefetch` starts the fetches;
+  misses are remembered so a build that ships no `.map` does not put an HTTP request behind every
+  console read.
+- `CaptureBridge.consoleSources()` — the distinct `source` strings the console has reported. Needed
+  because the fetch has to happen *before* the render that builds the description, and a synchronous
+  describe cannot start one.
+- `App.tsx` — builds the registry over the preview's own served bytes (so a `.map` cannot describe a
+  different build), prefetches on each console read, and drops the cache when the build id changes.
+
+**The honest limitation, stated in the module:** the first read after a new generated file appears is
+unmapped. It prints the generated location and starts a fetch; the next read maps. The alternatives were a
+blocking fetch mid-render or a guessed location, and both are worse than one read that is merely
+un-improved.
+
+Five mutations tried; **all five caught**, including "resolve guesses before the map loads" and "retry a
+known-missing map on every read". 9 registry tests + 3 bridge tests.
+
 ## PRD 09 §6: the worker boundary, measured decisions only (2026-12-03)
 
 `src/agent/worker-protocol.ts` — the typed `WorkerCommand`/`WorkerEvent` protocol from §6.2 and the
