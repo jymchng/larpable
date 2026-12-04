@@ -56,15 +56,13 @@ describe("readinessNoticeFor", () => {
     expect(notice?.actions).toEqual([{ kind: "diagnostics", label: "Open diagnostics in Settings" }]);
   });
 
-  it("says only that the machine is starting while it boots", () => {
-    // Deliberately quiet: no "Type now…" reassurance and no action. There is nothing to fix while
-    // a boot is in progress, and a settings link beside a machine that is behaving correctly reads
-    // as a problem. Both were removed at the user's request (2026-12-04).
+  it("says nothing at all while the machine boots", () => {
+    // The whole notice is gone for this state, in three steps at the user's request: first the
+    // "Type now…" reassurance and the "Open diagnostics in Settings" action, then the
+    // "Linux is starting…" headline itself. A boot in progress is the machine doing what it is
+    // supposed to; there is nothing to explain and nowhere to send anyone.
     for (const machineStatus of ["initializing", "booting"] as const) {
-      const notice = readinessNoticeFor(input({ machineStatus }));
-      expect(notice?.message).toContain("Linux is starting");
-      expect(notice?.detail).toBeNull();
-      expect(notice?.actions).toEqual([]);
+      expect(readinessNoticeFor(input({ machineStatus })), machineStatus).toBeNull();
     }
   });
 
@@ -91,10 +89,10 @@ describe("readinessNoticeFor", () => {
     const notice = readinessNoticeFor(
       input({ machineStatus: "booting", providerProblem: "Choose a model: the provider needs a model id." }),
     );
-    // `detail` is null while booting, so there is nowhere for a provider sentence to appear —
-    // which is a stronger guarantee than the old `not.toContain("model")` on a string that had to
-    // exist for that assertion to mean anything.
-    expect(notice?.detail).toBeNull();
+    // There is no notice at all while booting, so there is nowhere for a provider sentence to
+    // appear — a stronger guarantee than asserting a substring is missing from a string that had
+    // to exist for that assertion to mean anything.
+    expect(notice).toBeNull();
   });
 });
 
@@ -123,11 +121,11 @@ describe("the landing's readiness notice", () => {
   // This is the first test in the file to import `../src/ui/landing`, and that dynamic import is
   // the expensive part: measured at 15.4 s in isolation. Under full-suite contention it crossed the
   // 20 s default and failed as a timeout while passing alone — a test that fails only when the
-  // machine is busy, which is the worst kind. The assertion is now headline-only, so it no longer
-  // needs an action; the timeout is raised for the import, not for the rendering.
-  it("renders the booting notice as a headline with no action", async () => {
+  // machine is busy, which is the worst kind. The timeout is for the import, not the rendering.
+  it("renders no notice block at all while the machine boots", async () => {
     await load();
     const notice = readinessNoticeFor(input({ machineStatus: "booting" }));
+    expect(notice).toBeNull();
     const html = renderToStaticMarkup(
       React.createElement(Landing, {
         ...baseProps(),
@@ -135,12 +133,11 @@ describe("the landing's readiness notice", () => {
         onOpenSystemStatus: () => undefined,
       }),
     );
-    expect(html).toContain("Linux is starting");
-    // ...and nothing else: the booting notice carries no detail and no action.
+    // The block itself is absent — not an empty block, not a blank status region.
+    expect(html).not.toContain('data-testid="landing-environment-note"');
+    expect(html).not.toContain("Linux is starting");
     expect(html).not.toContain("Type now");
-    expect(html).not.toContain('data-testid="readiness-action-diagnostics"');
     expect(html).not.toContain("Open diagnostics in Settings");
-    expect(html).toContain('role="status"');
   }, 60_000);
 
   it("renders the provider notice with its AI settings action and no machine claim", async () => {

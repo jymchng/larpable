@@ -81,17 +81,12 @@ export function readinessNoticeFor(input: ReadinessInput): ReadinessNotice | nul
   switch (machineStatus) {
     case "initializing":
     case "booting":
-      // The booting state is the one notice the user asked to be quiet: the headline says what is
-      // happening, and nothing else. The old version added "Type now: your prompt is kept…" (a
-      // reassurance that reads as another instruction to obey) and an "Open diagnostics in
-      // Settings" action (a destination with nothing to fix there — the machine is booting, which
-      // is what it is supposed to do). The fields are `null` / empty rather than removed, because
-      // `ReadinessNotice.detail` and `.actions` are required; the renderer skips empty ones.
-      return {
-        message: "Linux is starting — the machine that builds and previews your website is on its way.",
-        detail: null,
-        actions: [],
-      };
+      // Nothing at all while the machine boots. A boot in progress is the machine doing what it
+      // is supposed to do, so there is nothing to explain and nowhere to send anyone — every
+      // version of this notice (a "Type now…" reassurance, an "Open diagnostics" action, and
+      // finally the "Linux is starting…" headline) was one thing too many. Returning null hides
+      // the whole block, the same as a ready machine with a working provider.
+      return null;
     case "error":
       return {
         message: "The Linux environment failed to start.",

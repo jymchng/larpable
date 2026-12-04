@@ -1,5 +1,27 @@
 # Progress
 
+## The whole booting notice is gone (2026-12-04, later)
+
+Third and final trim, at the user's request: the "Linux is starting — the machine that builds and
+previews your website is on its way." headline is removed too. `readinessNoticeFor` now returns
+`null` for `initializing` and `booting`, so the notice block is not rendered at all — not an empty
+block, not a blank status region.
+
+Proven by rendering every machine state and printing the markup:
+
+| state | notice | block in HTML | text |
+| --- | --- | --- | --- |
+| booting | **absent** | **absent** | — |
+| initializing | **absent** | **absent** | — |
+| idle | present | present | "The Linux machine has not started yet…" |
+| error | present | present | "The Linux environment failed to start…" |
+| ready | absent | absent | — |
+
+`idle` and `error` keep their notice deliberately: both have something the reader should go and do,
+and both name the destination. Booting has nothing to fix, so it says nothing.
+
+Mutation-checked: restoring the headline fails 4 tests (M32).
+
 ## The booting notice is a headline now, nothing else (2026-12-04)
 
 Asked to remove the "Type now: your prompt is kept…" line and the "Open diagnostics in Settings"

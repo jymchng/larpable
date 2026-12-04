@@ -97,9 +97,9 @@ describe("Landing", () => {
     const html = renderToStaticMarkup(
       <Landing {...landingProps({ projectsUnavailable: true, readinessNotice: readinessNoticeFor({ machineStatus: "booting", supportOk: true, providerProblem: null }) })} />,
     );
-    expect(html).toContain("Linux is starting");
-    // The booting notice is headline-only by design: no "your prompt is kept" reassurance and no
-    // action. Changed 2026-12-04 at the user's request.
+    // No notice at all while booting: the block is absent, not blank. Changed 2026-12-04.
+    expect(html).not.toContain('data-testid="landing-environment-note"');
+    expect(html).not.toContain("Linux is starting");
     expect(html).not.toContain("your prompt is kept");
     expect(html).not.toContain("Type now");
   });
