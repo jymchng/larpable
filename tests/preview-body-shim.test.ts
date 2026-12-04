@@ -26,14 +26,19 @@ describe("previewBody: the capture shim", () => {
     expect(html).toContain("data-larpable-capture");
   });
 
-  it("points the shim at a URL inside the build, so the frame can load it", () => {
-    // The tag is injected *after* rebasing, so `rebaseDocument` has already rewritten its `src` to
-    // the preview's own scope. If it were injected before, the shim would ask the app's root for
-    // `/__preview__/capture-shim.js`, which the build does not contain.
+  it("points the shim at the path the service worker actually serves", () => {
+    // This assertion used to be two `toContain`s, and both were satisfied by a URL that was wrong:
+    // the tag was injected *before* rebasing, so `rebaseValue` rewrote its own `src` into
+    // `/__preview__/b-17/__preview__/capture-shim.js`. That contains `CAPTURE_SHIM_PATH` AND
+    // contains `/__preview__/b-17/`, so the test passed while every published build captured
+    // nothing. The worker (`public/preview-sw.js` `shimForRequest`) compares the pathname
+    // exactly, so the only correct value is the bare path — assert that, not a substring.
     const html = body("<!doctype html><html><head></head><body></body></html>");
     const tag = html.match(/<script[^>]*data-larpable-capture[^>]*>/)?.[0] ?? "";
-    expect(tag).toContain(CAPTURE_SHIM_PATH);
-    expect(tag).toContain("/__preview__/b-17/");
+    const src = tag.match(/src="([^"]*)"/)?.[1] ?? "";
+    expect(src).toBe(CAPTURE_SHIM_PATH);
+    // Stated separately so the failure names the bug rather than just "not equal".
+    expect(src).not.toContain("/__preview__/b-17/__preview__/");
   });
 
   it("injects it before the document's own scripts run", () => {

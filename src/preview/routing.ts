@@ -530,10 +530,23 @@ export function previewBody(path: string, body: Uint8Array, buildId: string): Ui
   if (!isDocument) return new TextEncoder().encode(rebaseStylesheet(text, base));
   // PRD 07 §18.5: a published build's document needs the capture shim exactly as a port preview's
   // does, or `browser_console`/`browser_network` silently report nothing the moment the user stops
-  // looking at a dev server and looks at a build. Injected BEFORE rebasing — the tag's `src` is
-  // absolute (`/__preview__/capture-shim.js`), and `rebaseDocument` is what turns an absolute path
-  // into one inside the build. Injected after, the tag would ask the app's root for a file the
-  // build does not contain, and the shim would 404 in the frame with nothing to show for it.
-  const injected = new TextDecoder().decode(injectIntoDocument(new TextEncoder().encode(text), CAPTURE_SHIM_TAG));
-  return new TextEncoder().encode(rebaseDocument(injected, base));
+  // looking at a dev server and looks at a build.
+  //
+  // ORDER IS LOAD-BEARING, and it is the opposite of what this code used to do. The shim is served
+  // by the service worker at a *fixed* preview-scope path (`public/preview-sw.js` `SHIMS`:
+  // `/__preview__/capture-shim.js`), not per build — `shimForRequest` compares that pathname
+  // exactly. So the tag must keep the absolute path, which means it must be injected **after**
+  // rebasing: rebase first, then the injected `src` is untouched. Injecting before rebasing
+  // rewrote the tag's own `src` through `rebaseValue` into
+  // `/__preview__/<buildId>/__preview__/capture-shim.js` (a doubled prefix), which the worker does
+  // not serve, so the shim 404'd inside the frame and every published build captured nothing.
+  //
+  // Measured 2026-12-05: a live published-build preview produced a frame and the planted error
+  // reached the document, yet the Console panel said "the page has logged nothing" with zero rows.
+  // `tests/preview-body-shim.test.ts` now asserts the exact pathname rather than a substring, which
+  // is what let the doubled prefix pass review.
+  const rebased = rebaseDocument(text, base);
+  return new TextEncoder().encode(
+    new TextDecoder().decode(injectIntoDocument(new TextEncoder().encode(rebased), CAPTURE_SHIM_TAG)),
+  );
 }
