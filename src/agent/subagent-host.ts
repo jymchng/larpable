@@ -145,6 +145,14 @@ export interface SubagentHost {
   tree(): readonly RegistryTask[];
   /** Active and queued counts for the UI (§7, §14.1). */
   counts(): { running: number; queued: number; max: number };
+  /**
+   * Which worktree belongs to which task (§14.2, §11).
+   *
+   * The host is the only thing that knows this: the registry holds the task, and git holds the worktree,
+   * but the mapping between them is created during allocation and exists nowhere else. Exposing it lets the
+   * integration review name a branch without the registry growing a second, drivable copy of the fact.
+   */
+  branches(): ReadonlyMap<string, string>;
   /** Cancels every running task and waits for them to settle (a page teardown, §13.2). */
   shutdown(): Promise<void>;
 }
@@ -176,6 +184,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
   const emit = (event: HostEvent): void => {
     options.onEvent?.(event);
   };
+
+  /** Task id -> branch, recorded when a worktree is allocated. Never cleared: a finished task's branch is
+   *  exactly what the integration review needs to name. */
+  const branchByTask = new Map<string, string>();
 
   const registry: TaskRegistry = createTaskRegistry({
     onChange: (tree) => {
@@ -235,6 +247,7 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
         worktree = allocated.worktree;
       }
       taskSpec.worktree = worktree;
+      if (worktree !== null) branchByTask.set(task.id, worktree.branch);
       emit({ type: "started", taskId: task.id, worktree });
 
       const report = (progress: SubagentProgress): void => {
@@ -415,6 +428,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
     counts() {
       return { running: gate.running, queued: gate.queued, max: gate.maxConcurrent };
+    },
+
+    branches() {
+      return branchByTask;
     },
 
     async shutdown() {

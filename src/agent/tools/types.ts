@@ -190,6 +190,11 @@ export interface SubagentPort {
   host: import("@/agent/subagent-host").SubagentHost;
   /** How long `spawn_subagent` waits before returning with tasks still running. */
   waitMs?: number;
+  /**
+   * How the integration review reads git facts (§11). Absent means `review_integration` is not offered,
+   * because a review that cannot read the repository could only guess.
+   */
+  integration?: import("@/agent/tools/integration").IntegrationFactsProbe;
 }
 
 export interface ToolContext {

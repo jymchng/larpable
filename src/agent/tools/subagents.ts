@@ -33,6 +33,7 @@
 
 import { defineTool, failure, success, type AgentTool, type SubagentPort, type ToolContext } from "@/agent/tools/types";
 import type { SubmitOutcome, SubagentHost } from "@/agent/subagent-host";
+import { reviewIntegrationTool } from "@/agent/tools/integration";
 import type { RegistryTask } from "@/agent/task-registry";
 
 /** PRD §4.2's fields, as the model supplies them. */
@@ -247,9 +248,18 @@ export function listSubagentsTool(port: SubagentPort): AgentTool {
   );
 }
 
-/** Both tools, so `toolsFor` can add them as a pair. */
+/**
+ * The delegation tools, plus the integration review when the port can read git facts.
+ *
+ * `review_integration` is gated separately on `port.integration` because a review that cannot read the
+ * repository could only guess, and §11's whole point is that integration is decided on evidence.
+ */
 export function subagentTools(port: SubagentPort): readonly AgentTool[] {
-  return [spawnSubagentTool(port), listSubagentsTool(port)];
+  const tools: AgentTool[] = [spawnSubagentTool(port), listSubagentsTool(port)];
+  if (port.integration !== undefined) {
+    tools.push(reviewIntegrationTool({ ...port, facts: port.integration }));
+  }
+  return tools;
 }
 
 /** Convenience for a caller that has a context and wants to know whether delegation is available. */
