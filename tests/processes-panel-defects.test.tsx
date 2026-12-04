@@ -150,6 +150,26 @@ describe("the confirming row", () => {
   });
 });
 
+describe("the row's type hierarchy", () => {
+  it("makes the command the largest text in the row, measured against its siblings", () => {
+    // The earlier guard only asserted the command *contains* `text-[12px]`, which stays true when a
+    // sibling grows past it: setting the status to `text-[14px]` left all 33 tests green. This
+    // compares the parsed sizes, so "largest" means largest.
+    const host = render(<ProcessesList processes={[record()]} onStop={() => Promise.resolve()} />);
+    const size = (testId: string) => {
+      const className = host.querySelector(`[data-testid="${testId}"]`)?.className ?? "";
+      const m = /text-\[(\d+(?:\.\d+)?)px\]/.exec(className);
+      expect(m, `${testId} has no explicit px size`).not.toBeNull();
+      return Number(m?.[1]);
+    };
+    const command = size("process-command");
+    expect(command).toBe(12);
+    for (const smaller of ["process-status", "process-duration"]) {
+      expect(size(smaller), `${smaller} must not outshout the command`).toBeLessThan(command);
+    }
+  });
+});
+
 describe("the file itself", () => {
   it("carries no unused imports and no dead group utility", () => {
     // Nothing in this repo catches either: `tsconfig.json` has `strict` but no `noUnusedLocals`,

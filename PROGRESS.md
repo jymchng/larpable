@@ -1,5 +1,41 @@
 # Progress
 
+## The verification pass found two regressions I had merged (2026-12-04, latest)
+
+A second independent review (written against `17de42d`, before the appearance round) found two
+defects that my own `panes-row` refactor had introduced and that were **live on `main`**. Both were
+the same shape: a rule attached to a DOM structure that moved underneath it. Nothing errored,
+nothing failed, and the covered behaviour kept working — which is why the earlier evidence doc
+called the refactor complete.
+
+1. **The inspector split rule went dead and the preview shrank to 28 px.** `[data-inspector-open=
+   "true"] > [data-pane="agent"]` is a direct child of `main`; the panes moved into `panes-row`, so
+   it matched 0 elements. The agent basis stayed a flat 50 %, and at a 1024 px window with the
+   inspector open the preview measured **28 px** — exactly the bug the rule's own comment says it
+   exists to prevent. With the row level named it is **184 px**. The previous audit had checked "every
+   phone allow-list rule gained a twin"; this is not an allow-list rule, so the audit could not see
+   it.
+2. **A phone spent half the stage on a row with nothing in it.** In the `build` and `processes`
+   views every pane in the row is hidden, but the row still claimed `flex: 1 1 0%`, so at 390x844 it
+   took 365 px of blank background above a 365 px panel. The stylesheet's comment already claimed the
+   opposite. The panel now fills **689 px (89 % of the stage)**. The ~85 px left above it is the
+   floating header plus the back bar — chrome, confirmed with `elementFromPoint`.
+
+Both are fixed and both have guards that fail without the fix (M21, M22, and M23 for the
+over-reach). Also closed from that review: `openWorkspaceTarget`'s Processes branch (untested — 44
+tests stayed green without it) is now a pure `targetNeedsBottomBand()` with three tests; and "the
+command is the largest type" is now a comparison rather than a presence check (M24).
+
+Measured by `scripts/probe-inspector-rule.mjs` and `scripts/probe-phone-band-split.mjs`; full detail
+in `docs/evidence/prd08-processes-panel.md`. Screenshots of both before/after states are in
+`./scatch/`.
+
+**The lesson is the one this task keeps teaching:** I marked the refactor done because the tests I
+wrote passed. Neither regression was in a test's field of view, and one of them undid a commented,
+deliberate layout fix. A `>`-selector audit of every rule against the new DOM shape would have
+caught #1 in a few minutes; measuring the phone stage instead of asserting the panel "painted" would
+have caught #2.
+
 ## The Processes tab: an appearance review, checked rather than merged (2026-12-04, later)
 
 An independent design-language review of `processes-panel.tsx` raised twelve defects. They all

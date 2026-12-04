@@ -49,7 +49,7 @@ import { ProjectsPage } from "@/ui/projects-page";
 import { presetByKind, WORKSPACE_PRESETS } from "@/ui/workspace-presets";
 import { readinessNoticeFor } from "@/ui/readiness";
 import { DEFAULT_STAGE, stageFromSearch } from "@/ui/stage";
-import { Dashboard } from "@/ui/dashboard";
+import { Dashboard, targetNeedsBottomBand } from "@/ui/dashboard";
 import {
   DEFAULT_SURFACE,
   isSettingsSection,
@@ -955,10 +955,7 @@ export function App() {
     // band, so the jump opens it (Files and Changes open the inspector through `onInspectorTab`).
     // Without this a laptop user clicking Processes sees the band stay closed and nothing happen
     // — the launcher that offers the row is phone-only (`lg:hidden`).
-    if (
-      (target === "build" || target === "processes") &&
-      !preferences.bottomPanelOpen
-    ) {
+    if (targetNeedsBottomBand(target, preferences.bottomPanelOpen).shouldOpen) {
       updatePreferences({ bottomPanelOpen: true });
     }
     setWorkspaceNavigationRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }));

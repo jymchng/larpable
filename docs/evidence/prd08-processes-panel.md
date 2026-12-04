@@ -213,3 +213,80 @@ the rule now is: a guard on behaviour asserts values, never text; a guard on str
 distinct form it accepts.
 
 Full repository suite after these changes: **4313 passed, 8 skipped, 0 failed** (253 files).
+
+## Two regressions this work introduced, found by review after the merge (2026-12-04)
+
+A second, independent verification pass reviewed the branch at `17de42d` — before the appearance
+round above — and found defects. Two of them were **regressions introduced by the `panes-row`
+refactor itself**, both of the same shape: a rule stayed attached to a DOM structure that had moved,
+so nothing errored and nothing failed. They are recorded here because they were live on `main`.
+
+### 1. The inspector split rule went dead, and the preview shrank to 28 px
+
+`globals.css` recomputes the agent pane's basis when the inspector is open, so a 1024 px window does
+not leave the preview a strip. It was written as a direct child of `main`:
+
+```css
+[data-inspector-open="true"] > [data-pane="agent"] { … }
+```
+
+The panes moved one level down into `panes-row`, so that combinator matched **nothing**:
+
+```
+[data-inspector-open="true"] > [data-pane="agent"]                             -> 0 matches
+[data-inspector-open="true"] > [data-testid="panes-row"] > [data-pane="agent"] -> 1 match
+```
+
+Measured at three widths with the inspector open (`scripts/probe-inspector-rule.mjs`):
+
+| viewport | agent basis before | preview before | preview after |
+| -------- | ------------------ | -------------- | ------------- |
+| 1024 | `50%` | **28 px** | 184 px |
+| 1280 | `50%` | 64 px | 220 px |
+| 1500 | `50%` | 95 px | 251 px |
+
+28 px is precisely the "preview squeezed to a strip" bug the rule's own comment says it exists to
+prevent. The fix names both levels; `tests/panes-row-regressions.test.tsx` now fails if the row level
+is dropped (mutation M21).
+
+**Why the audit missed it:** the claim under test was "every phone stage allow-list rule gained a
+`panes-row` twin". This is not an allow-list rule, so auditing the list could not find it. A rule-by-
+rule check of every `>` selector against `panes-row` would have.
+
+### 2. A phone spent half the stage on a row with nothing in it
+
+On a phone, `build` and `processes` are views whose every pane is hidden by the stage allow-list —
+the bottom region is their whole face. The row wrapper still claimed `flex: 1 1 0%`, so the row and
+the band split the stage evenly and the panel got half of it, with blank background above:
+
+| | before | after |
+| --- | --- | --- |
+| 390 x 844 | row 365 px (nothing painted) + panel 365 px | row 0, **panel 689 px (89 % of the stage)** |
+| 900 x 700 | — | panel 545 px (87 %) |
+| 844 x 390 (landscape) | — | panel 245 px (74 %) |
+
+The stylesheet's own comment already claimed this ("a phone painting the process manager must not
+have the panes' row claim the whole stage"); the CSS did not do it, which is the same
+comment-asserts-X-nobody-checked pattern as the rest of this document. The ~85 px that remains above
+the panel is the floating header (44 px of `main`'s top padding) plus the tool's one-row back bar —
+chrome, not dead space, verified by reading `elementFromPoint` in the gap.
+
+The rule yields the row for exactly those two views and nothing else; a guard checks the negative
+case too (mutation M23 hides the row for `menu` and fails).
+
+### Also closed from that review
+
+- **`openWorkspaceTarget`'s `processes` branch was untested** — removing `|| target === "processes"`
+  left 44 tests green. The decision is now `targetNeedsBottomBand()` in `dashboard.tsx`, a pure
+  function with three tests instead of an inline branch inside `App` that nothing mounted.
+- **"The command is the largest type in the row" was presence-checked, not compared** — a 14 px
+  status passed all 33 tests. The guard now parses both sizes and asserts the ordering (M24).
+- **`stateTone`/`stateClasses` disagreement was unguarded** — addressed in the round above, where the
+  two switches became one `Record<ProcessState, …>` and the guard asserts values, not source text.
+
+### What the review got wrong
+
+Claim **E** (the empty-state copy no longer falsely disclaims terminal sessions) it verified
+independently and agreed with. Its defect-3 screenshot reading — "~380 px of blank stage" — was
+right in substance and wrong in attribution: the row was reserving the space, not the panel failing
+to fill.

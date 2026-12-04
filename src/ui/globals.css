@@ -405,6 +405,27 @@
     min-height: 0;
   }
 
+  /*
+   * ...and when the stage's view is one that lives *entirely* in the bottom band, the row has
+   * nothing left to paint, so it yields its half of the stage instead of reserving it.
+   *
+   * `build` and `processes` are both views whose every pane is hidden by the allow-list above;
+   * the region is their whole face. Without this the row still took `flex: 1 1 0%` and the two
+   * split the stage evenly, so a phone showed ~365 px of blank background above a 365 px panel
+   * at 390x844 — the panel reached, but only in the lower half of a screen that had nothing in
+   * its upper half. Measured before and after by `scripts/probe-phone-band-split.mjs`.
+   *
+   * This is what the comment above already claimed ("a phone painting the process manager must
+   * not have the panes' row claim the whole stage"); the CSS did not do it. `display: none`, not
+   * `flex: 0`, because nothing in the row is painted in these views — the terminal stays mounted
+   * (its panes are hidden by the allow-list, which is a display rule either way, so a live pty
+   * is untouched).
+   */
+  [data-stage="tools"][data-tools-view="build"] > [data-testid="panes-row"],
+  [data-stage="tools"][data-tools-view="processes"] > [data-testid="panes-row"] {
+    display: none;
+  }
+
   [data-stage] > [data-pane="inspector"],
   [data-stage] > [data-testid="panes-row"] > [data-pane="inspector"],
   [data-stage] > [data-pane="bottom"],
@@ -596,7 +617,16 @@
  * the handle still means "share of the two-pane region", which is what the user moves.
  */
 @media (min-width: 1024px) {
-  [data-inspector-open="true"] > [data-pane="agent"] {
+  /*
+   * Both levels, because `panes-row` now sits between `main` and the panes. The direct-child
+   * form alone silently stopped matching when that row was introduced — no error, no failing
+   * test, just the preview squeezed to 28 px at a 1024 px window, which is the exact bug this
+   * rule exists to prevent. Measured both ways by `scripts/probe-inspector-rule.mjs`:
+   *   [data-inspector-open="true"] > [data-pane="agent"]                          -> 0 matches
+   *   [data-inspector-open="true"] > [data-testid="panes-row"] > [data-pane="agent"] -> 1 match
+   */
+  [data-inspector-open="true"] > [data-pane="agent"],
+  [data-inspector-open="true"] > [data-testid="panes-row"] > [data-pane="agent"] {
     flex-basis: calc((100% - 19rem - 0.5rem) * var(--agent-share, 0.5));
   }
 }

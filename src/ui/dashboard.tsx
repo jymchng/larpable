@@ -137,6 +137,26 @@ export interface DashboardProps {
 type ToolsView = WorkspaceToolsView;
 
 /**
+ * Does jumping to this target need the bottom band open?
+ *
+ * A pure decision, so it can be tested without mounting the whole `App` — the branch used to live
+ * inline in `App.tsx` and nothing covered it: removing `|| target === "processes"` left 44 tests
+ * green, and on a laptop that line is the difference between clicking Processes and seeing the
+ * panel, and clicking it and seeing nothing happen. Build output and Processes both render into
+ * the band; Files and Changes open the inspector through `onInspectorTab` instead.
+ *
+ * `open` says whether the preferences already have the band open, so the caller can skip a write
+ * that would change nothing.
+ */
+export function targetNeedsBottomBand(
+  target: string,
+  open: boolean,
+): { needsBand: boolean; shouldOpen: boolean } {
+  const needsBand = target === "build" || target === "processes";
+  return { needsBand, shouldOpen: needsBand && !open };
+}
+
+/**
  * The presentational shell. It takes every value it shows as a prop, so it renders
  * identically in tests (no fetch, no VM) and can never display state the caller
  * did not supply.
