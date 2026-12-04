@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { POSIX_SAFE_PROMPT } from "@/env/shell";
+import { OSC7_PROMPT_COMMAND, POSIX_SAFE_PROMPT } from "@/env/shell";
 
 import {
   BusyError,
@@ -537,7 +537,10 @@ describe("the user's terminal", () => {
     // Not `-l`: a login dash re-reads /etc/profile, which is where the bash-only PS1
     // comes from. `-i` alone keeps the interactive shell but not that prompt.
     expect(pty?.plan.args).toEqual(["-i"]);
-    expect(pty?.plan.opts.env).toEqual({ PS1: POSIX_SAFE_PROMPT });
+    // The prompt is the fact under test; the environment also carries `PROMPT_COMMAND`, which is how
+    // the shell reports its working directory (OSC 7, PRD 08 §5.3). Asserting the whole env object
+    // used to fail the moment that feature landed, for a reason unrelated to this test.
+    expect(pty?.plan.opts.env?.PS1).toBe(POSIX_SAFE_PROMPT);
   });
 
   it("falls back to dash when bash exists but cannot be spawned", async () => {
@@ -551,7 +554,7 @@ describe("the user's terminal", () => {
 
     // Both attempts are visible: bash was tried first, then dash took over.
     expect(kernel.ptyAttempts.map((attempt) => attempt.file)).toEqual(["/bin/bash", "/bin/sh"]);
-    expect(kernel.ptys.at(-1)?.plan.opts.env).toEqual({ PS1: POSIX_SAFE_PROMPT });
+    expect(kernel.ptys.at(-1)?.plan.opts.env?.PS1).toBe(POSIX_SAFE_PROMPT);
   });
 
   it("names every shell it tried when none of them can open", async () => {
@@ -578,7 +581,15 @@ describe("the user's terminal", () => {
     const pty = kernel.ptys.at(-1);
     expect(pty?.plan.file).toBe("/bin/zsh");
     expect(pty?.plan.args).toEqual(["-i"]);
-    expect(pty?.plan.opts.env).toEqual({ FOO: "1" });
+    // The caller's variable survives, and the directory report is still supplied — a shell named
+    // explicitly must still report its cwd, or §5.3's display stops working for exactly the users
+    // who configured a shell. But PS1 is deliberately NOT forced here: an explicit shell is assumed
+    // to have its own prompt, and overprinting it with ours would be the app choosing a prompt for a
+    // shell it did not choose. (The bash and dash attempts above do supply PS1, for the opposite
+    // reason: those are the image's shells and their prompts are what the app had to repair.)
+    expect(pty?.plan.opts.env?.FOO).toBe("1");
+    expect(pty?.plan.opts.env?.PS1).toBeUndefined();
+    expect(pty?.plan.opts.env?.PROMPT_COMMAND).toBe(OSC7_PROMPT_COMMAND);
   });
 });
 
