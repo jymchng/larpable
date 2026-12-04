@@ -28,6 +28,7 @@ import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, SubagentPort, To
 import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
 import { subagentTools } from "./tools/subagents";
+import { environmentIntegrationProbe } from "./subagent-runner";
 import { createSubagentHost, type HostEvent, type SubagentHost, type SubagentRunner } from "./subagent-host";
 import { createLoopSubagentRunner, environmentGitPort } from "./subagent-runner";
 import type { GitPort } from "./worktree";
@@ -93,6 +94,15 @@ export interface SubagentDelegationOptions {
   onEvent?: (event: HostEvent) => void;
   /** The whole tree after every change (§14.1). */
   onChange?: (tree: readonly RegistryTask[]) => void;
+  /**
+   * Paths this project treats as shared and generated — lockfiles, codegen output, snapshots (§11).
+   *
+   * Supplied by the caller, not hard-coded: only the caller knows the project's conventions, and a module
+   * that assumed `package-lock.json` would be silently wrong for a Bun project with a `bun.lock`. Omitted
+   * means `review_integration` reports the overlapping-generated-file check as *not performed* rather than
+   * as clean.
+   */
+  generatedPaths?: readonly string[];
 }
 
 export interface AgentSessionOptions {
@@ -117,16 +127,22 @@ export interface AgentSessionOptions {
   /**
    * Build a subagent host for this session, with a real agent loop per task (PRD 09 §4, §8).
    *
-   * **Default: on.** A session with neither `subagents` nor `delegation` gets a host and a real
-   * `createLoopSubagentRunner` over its own provider and environment, so `spawn_subagent` is offered and
-   * actually runs an agent loop. `delegation: null` turns it off without touching the tool set by name.
+   * **Default: off.** An omitted `delegation` is the same as `null`: no host is built, `spawn_subagent` and
+   * `review_integration` are not offered, and the session behaves as it did before PRD 09. (This comment
+   * previously claimed "default: on" — it was not, and a test asserting it failed, which is how the
+   * discrepancy was found. The behaviour is unchanged and the comment now states it.)
    *
-   * Why on by default, and the honest limit of it: this cannot synchronously ask the guest whether the root
-   * is a git repository, so in a workspace that is not one each delegated task fails at worktree allocation
-   * with git's own message, which the parent reads and reports. That failure mode is deliberate — the
-   * alternative (running the subagent in the shared tree) is the one thing §8 forbids — and it is visible
-   * rather than silent. Pass `worktrees: null` to keep delegation without isolation where no repository can
-   * exist.
+   * Why off and not on: building a host here means constructing a real `createLoopSubagentRunner` over the
+   * guest, for every session including background turns and tests, whether or not the user wants delegation.
+   * The §15 switch belongs to the caller that knows the user's preference — the app's `subagentDelegationFor`
+   * — which returns a config when delegation is on and `null` when it is off, and that is the default that
+   * matters: delegation is on for a user who has not turned it off (`DEFAULT_SUBAGENT_PREFERENCES`).
+   *
+   * The honest limit of delegation anyway: this cannot synchronously ask the guest whether the root is a git
+   * repository, so in a workspace that is not one each delegated task fails at worktree allocation with git's
+   * own message, which the parent reads and reports. That failure mode is deliberate — the alternative
+   * (running the subagent in the shared tree) is the one thing §8 forbids — and it is visible rather than
+   * silent. Pass `worktrees: null` to keep delegation without isolation where no repository can exist.
    */
   delegation?: SubagentDelegationOptions | null;
   /** Shared with the shell tools. Default: a registry owned by this session. */
@@ -282,6 +298,19 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       : {
           host,
           ...(delegation?.waitMs === undefined ? {} : { waitMs: delegation.waitMs }),
+          // §11: without a facts probe there is no `integration` port, so `review_integration` is never
+          // built and the foreground agent merges subagent branches having checked nothing. The probe reads
+          // the guest through the same `GitPort` the worktree allocator uses, so "where the work happened"
+          // and "what git says about it" cannot disagree about which repository they mean.
+          integration: environmentIntegrationProbe({
+            git,
+            parentRoot: root,
+            host,
+            // The commit a task's branch was cut from, resolved by the host at allocation time. Re-resolving
+            // here would read a moved `HEAD` and report a base the work was never cut from.
+            baseCommitOf: (taskId) => host.baseCommitOf(taskId),
+            ...(delegation?.generatedPaths === undefined ? {} : { generatedPaths: delegation.generatedPaths }),
+          }),
         };
   const subagentPort: SubagentPort | null = options.subagents === null ? null : (options.subagents ?? builtPort);
 

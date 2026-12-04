@@ -47,6 +47,9 @@ import { runAgentLoop } from "@/agent/loop";
 import type { RunnerOutcome, SubagentProgress, SubagentRunner, SubagentTask } from "@/agent/subagent-host";
 import type { SubagentTestReport } from "@/agent/subagent-result";
 import type { GitPort, WorktreePlan } from "@/agent/worktree";
+import type { IntegrationCandidate } from "@/agent/integration";
+import type { IntegrationFactsProbe } from "@/agent/tools/integration";
+import type { SubagentHost } from "@/agent/subagent-host";
 import type { LLMProvider, ToolCallRequest } from "@/llm/types";
 
 /**
@@ -597,5 +600,63 @@ export function environmentGitPort(environment: ExecutionEnvironment): GitPort {
       });
       return { code: result.exitCode ?? 1, stdout: result.stdout, stderr: result.stderr };
     },
+  };
+}
+
+/**
+ * The facts `review_integration` needs, read from the guest (PRD 09 §11).
+ *
+ * This is what turns §11's tool from "implemented and tested" into "offered to the model". Without a probe
+ * the session has no `integration` port, the tool is never built, and the foreground agent merges subagent
+ * branches blind — which is the exact failure mode §11 exists to prevent.
+ *
+ * ## Why each fact may be *absent* rather than empty
+ *
+ * `integration.ts` distinguishes "checked and clean" from "could not check", and it can only do that if this
+ * probe refuses to invent answers. So every read that fails yields `undefined` for that field, never `[]` and
+ * never `""`. An empty `ancestorsOfHead` would be a claim that the head commit has no ancestors, which is
+ * only true of the root commit; an empty `changedFiles` would be a claim that a branch changed nothing.
+ *
+ * ## Which branch is "the foreground"
+ *
+ * `headCommit` is whatever `HEAD` is in the parent repository at the moment of the review — the branch the
+ * user is on. `ancestorsOfHead` is its full ancestry, so a candidate cut before a later commit on HEAD is
+ * reported stale. `baseRef` is deliberately *not* used as the head: it is the branch subagents were cut from,
+ * which is often older than HEAD.
+ */
+export function environmentIntegrationProbe(input: {
+  git: GitPort;
+  parentRoot: string;
+  host: SubagentHost;
+  baseCommitOf: (taskId: string) => string | null;
+  /** Paths this project treats as shared and generated. Supplied by the caller, never guessed here. */
+  generatedPaths?: readonly string[];
+}): IntegrationFactsProbe {
+  return async (taskIds) => {
+    const head = await runGit(input.git, ["rev-parse", "HEAD"], input.parentRoot, undefined);
+    if (!head.ok) return null;
+
+    const ancestors = await runGit(input.git, ["rev-list", head.stdout.trim()], input.parentRoot, undefined);
+    // Absent, not empty, when the read fails: an empty list means "the root commit", which is a claim.
+    const ancestorsOfHead = ancestors.ok ? parseCommitList(ancestors.stdout) : undefined;
+
+    const candidates: IntegrationCandidate[] = [];
+    for (const taskId of taskIds) {
+      const task = input.host.tree().find((entry) => entry.id === taskId);
+      // A task with no result cannot be reviewed, and `integration.ts` refuses to plan one anyway. Skipping
+      // it here rather than inventing a placeholder is what keeps `review_integration` from reporting on a
+      // branch nobody produced.
+      if (task === undefined || task.result === null) continue;
+      const branch = input.host.branches().get(taskId);
+      if (branch === undefined) continue;
+      candidates.push({ result: task.result, branch, baseCommit: input.baseCommitOf(taskId) });
+    }
+
+    return {
+      headCommit: head.stdout.trim(),
+      candidates,
+      ...(ancestorsOfHead === undefined ? {} : { ancestorsOfHead }),
+      ...(input.generatedPaths === undefined ? {} : { generatedPaths: input.generatedPaths }),
+    };
   };
 }

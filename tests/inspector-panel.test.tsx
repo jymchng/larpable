@@ -70,7 +70,9 @@ describe("InspectorPanel", () => {
     // removal is the point of the consolidation, not a regression. `console` joined after
     // that consolidation: it is the preview's own console, so it belongs beside the files
     // whose lines it links to rather than in System Status.
-    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual(["files", "changes", "console"]);
+    // PRD 09 §14 adds "agents". Appended, not inserted: the three PRD 06/07 tabs keep their order so a user's
+    // habit of clicking the third tab does not land somewhere else.
+    expect(INSPECTOR_TABS.map((tab) => tab.kind)).toEqual(["files", "changes", "console", "agents"]);
     // PRD 06: switching tabs must not unmount the Explorer (open tabs, unsaved edits).
     expect(html).toMatch(/<div class="min-h-0 flex-1 flex-col flex">[^]*files-body/);
     expect(html).toMatch(/<div class="min-h-0 flex-1 flex-col hidden">[^]*changes-body/);

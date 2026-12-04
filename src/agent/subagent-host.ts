@@ -158,6 +158,13 @@ export interface SubagentHost {
   /** Task id -> branch and worktree path, for the panel's per-task row (§14.2). */
   worktrees(): ReadonlyMap<string, { branch: string; path: string }>;
   /**
+   * The commit a task's branch was cut from, or null when git could not resolve it (§11).
+   *
+   * Null is load bearing: `integration.ts` turns it into an `unknown` staleness verdict, and an unknown base
+   * is never reported as up to date.
+   */
+  baseCommitOf(taskId: string): string | null;
+  /**
    * Subscribe to tree changes (§14). Returns the unsubscribe function.
    *
    * The host takes an `onChange` at construction for a single owner; this is the multi-listener form a UI
@@ -209,6 +216,15 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
    * a finished task's worktree stays on disk (§8.3), so the panel must still be able to name it.
    */
   const worktreeByTask = new Map<string, { branch: string; path: string }>();
+  /**
+   * Task id -> the commit its branch was cut from, as git resolved it at allocation time (§11).
+   *
+   * `planWorktree` names a `baseRef` — usually `HEAD` — which is a *moving* pointer: by the time the
+   * foreground reviews the branch, HEAD may have advanced, so re-resolving it later would report a base the
+   * work was never actually cut from and staleness detection would be wrong. Resolved once, here, and kept.
+   * Absent for a task whose base could not be resolved: §11 wants "unknown", never a guess.
+   */
+  const baseCommitByTask = new Map<string, string>();
 
   /** Listeners for `subscribe`. Kept beside the registry's own hook rather than replacing it. */
   const listeners = new Set<(tree: readonly RegistryTask[]) => void>();
@@ -276,6 +292,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       if (worktree !== null) {
         branchByTask.set(task.id, worktree.branch);
         worktreeByTask.set(task.id, { branch: worktree.branch, path: worktree.path });
+        const resolved = await resolveCommit(worktrees!.git, worktree.baseRef, worktrees!.workspaceRoot);
+        // Only recorded when git answered. A failed read leaves the task with no base commit, and §11 then
+        // reports its staleness as `unknown` rather than assuming the branch is up to date.
+        if (resolved !== null) baseCommitByTask.set(task.id, resolved);
       }
       emit({ type: "started", taskId: task.id, worktree });
 
@@ -467,6 +487,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       return worktreeByTask;
     },
 
+    baseCommitOf(taskId) {
+      return baseCommitByTask.get(taskId) ?? null;
+    },
+
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -521,4 +545,23 @@ export function startCommandFor(task: SubagentTask): WorkerCommand {
     prompt: task.prompt,
     ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
   });
+}
+
+/**
+ * Resolve a ref to a commit, or null when git cannot (§11).
+ *
+ * Returned as null rather than thrown or empty: callers must be able to tell "the base is this commit" from
+ * "nobody looked", and an empty string is a third thing that would compare unequal to every real commit and
+ * silently report every branch as stale.
+ */
+async function resolveCommit(git: GitPort, ref: string, cwd: string): Promise<string | null> {
+  try {
+    const result = await git.run(["rev-parse", "--verify", `${ref}^{commit}`], { cwd });
+    if (result.code !== 0) return null;
+    const commit = result.stdout.trim();
+    return commit === "" ? null : commit;
+  } catch {
+    // A port that throws is a failed read, not a crash inside the host's lifecycle.
+    return null;
+  }
 }
