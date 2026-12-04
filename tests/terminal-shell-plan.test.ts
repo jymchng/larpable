@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  OSC7_PROMPT_COMMAND,
   POSIX_SAFE_PROMPT,
   SHELL_PROBE_COMMAND,
   parseBashProbe,
@@ -21,12 +22,16 @@ import {
 } from "@/env/shell";
 
 describe("planShellAttempts", () => {
-  it("opens bash as a login, interactive shell when the guest has one", () => {
+  it("opens bash as a login, interactive shell when the guest has one, and reports its cwd", () => {
+    // The bash attempt carries an env now: `PROMPT_COMMAND` is how the shell reports its working
+    // directory (OSC 7, PRD 08 §5.3). It still deliberately omits PS1 — see "does not invent a
+    // prompt" below.
     const attempts = planShellAttempts({ hasBash: true });
 
     // `-l` loads /etc/profile, where the image defines its prompt; `-i` makes the
     // shell interactive by request instead of by pty-detection luck.
-    expect(attempts[0]).toEqual({ file: "/bin/bash", args: ["-li"] });
+    expect(attempts[0]).toMatchObject({ file: "/bin/bash", args: ["-li"] });
+    expect(attempts[0]?.env).toEqual({ PROMPT_COMMAND: OSC7_PROMPT_COMMAND });
   });
 
   it("returns a dash fallback behind bash, for an image whose bash cannot spawn", () => {
@@ -62,10 +67,12 @@ describe("planShellAttempts", () => {
     expect(POSIX_SAFE_PROMPT.trim().length).toBeGreaterThan(0);
   });
 
-  it("keeps the caller's environment in the fallback, adding only PS1", () => {
+  it("keeps the caller's environment in the fallback, adding the prompt and the cwd report", () => {
     const attempts = planShellAttempts({ hasBash: false, env: { FOO: "bar" } });
 
-    expect(attempts[0]?.env).toEqual({ FOO: "bar", PS1: POSIX_SAFE_PROMPT });
+    // The caller's variable survives, the safe prompt is added, and `PROMPT_COMMAND` comes along
+    // because every attempt must report its cwd.
+    expect(attempts[0]?.env).toEqual({ FOO: "bar", PS1: POSIX_SAFE_PROMPT, PROMPT_COMMAND: OSC7_PROMPT_COMMAND });
   });
 
   it("lets an explicit PS1 win over the fallback", () => {
@@ -77,7 +84,11 @@ describe("planShellAttempts", () => {
   it("does not invent a prompt when bash opens, so the image's own prompt is used", () => {
     const attempts = planShellAttempts({ hasBash: true });
 
-    expect(attempts[0]?.env).toBeUndefined();
+    // The assertion moved from "no env at all" to "no PS1", which is what the test was always about.
+    // The env is no longer empty because `PROMPT_COMMAND` rides along for cwd reporting; inventing a
+    // *prompt* for a shell whose own prompt is good would still be wrong, and is still refused.
+    expect(attempts[0]?.env?.PS1).toBeUndefined();
+    expect(attempts[0]?.env?.PROMPT_COMMAND).toBe(OSC7_PROMPT_COMMAND);
   });
 
   it("runs a caller-named program verbatim, with no correction and no fallback", () => {
@@ -88,12 +99,16 @@ describe("planShellAttempts", () => {
       env: { PS1: "zsh% " },
     });
 
-    expect(attempts).toEqual([{ file: "/bin/zsh", args: ["-i"], env: { PS1: "zsh% " } }]);
+    // "Verbatim" is about the program and its flags. The env still carries the cwd report, so an
+    // explicitly configured shell does not silently lose §5.3's directory display.
+    expect(attempts).toEqual([
+      { file: "/bin/zsh", args: ["-i"], env: { PS1: "zsh% ", PROMPT_COMMAND: OSC7_PROMPT_COMMAND } },
+    ]);
   });
 
   it("defaults the flags of a caller-named program to a login, interactive shell", () => {
     expect(planShellAttempts({ hasBash: true, file: "/bin/fish" })).toEqual([
-      { file: "/bin/fish", args: ["-li"] },
+      { file: "/bin/fish", args: ["-li"], env: { PROMPT_COMMAND: OSC7_PROMPT_COMMAND } },
     ]);
   });
 });
