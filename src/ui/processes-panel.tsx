@@ -394,12 +394,14 @@ export function ProcessesList({
                 </div>
               </div>
               {/*
-                Four actions at a 2 px pitch. `-mr-1` pulls the last button's own 8 px of padding to
-                the card's padding, so the icons sit optically on the edge instead of a thumb's
-                width inside it (measured: the old row left them flush at 34 px pitch, which read as
-                a cluster rather than four separate controls).
+                Four actions at a 2 px pitch (`gap-0.5`), with `-mr-1` pulling the last button's own
+                padding back to the card's, so the icons sit optically on the edge instead of a
+                thumb's width inside it. Measured before: four 32 px buttons at a 34 px pitch, flush
+                to the row edge, which read as one cluster rather than four separate controls. A
+                first attempt at this fix still had no gap at all — `span: 128` for 4 x 32 px on a
+                1500 px window — so the gap is measured, not assumed.
               */}
-              <div className="-mr-1 flex shrink-0 items-center">
+              <div className="-mr-1 flex shrink-0 items-center gap-0.5">
                 <IconButton
                   testId="process-details-toggle"
                   label={expanded ? `Hide details for ${subject}` : `Show details for ${subject}`}

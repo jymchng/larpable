@@ -72,7 +72,8 @@ Proven in a browser (Chromium, one booted guest, rows in the registry), numbers 
 - **The type hierarchy is real.** Command `12px` JetBrains Mono, status `11px`, duration `11px`
   mono `tabular-nums`, meta `10px` mono `tabular-nums`. The command is the largest, in the code
   face, which is the whole point of the restyle.
-- **The actions are four separate controls** at a 4 px pitch, the last ending 7 px inside the row
+- **The actions are four separate controls** at a 2 px pitch (`span: 134` for 4 x 32 px on the
+  desktop, was `128` — touching — before the gap was added), the last ending 7 px inside the row
   edge (they used to be flush at a 34 px pitch).
 - **The row grows rather than hiding its subject on a phone.** `truncatedCommand` was `true` at
   390 px in the run above; after wrapping the command below `lg` it is `false` (see the rerun).

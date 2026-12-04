@@ -274,6 +274,10 @@ describe("ProcessesList", () => {
     const tones = [...el.querySelectorAll("button")].map((button) => button.getAttribute("data-tone"));
     // Details and copy are neutral; the working directory is a movement; stop is the one red.
     expect(tones).toEqual(["nav", "muted", "muted", "stop"]);
+    // Separate controls, not one cluster: the group spaces them, and the first attempt at this
+    // restyle forgot the gap entirely (measured span 128 px for 4 x 32 px buttons).
+    const group = el.querySelector("button")?.parentElement?.className ?? "";
+    expect(group).toContain("gap-0.5");
   });
 
   it("counts a running process up, and keeps no timer when nothing is running", () => {
