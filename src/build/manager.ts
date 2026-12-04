@@ -240,7 +240,8 @@ export class BuildManager {
    * a missing `react` in `package.json` is not a reason to change package manager.
    */
   async install(options: InstallCallOptions = {}): Promise<InstallResult> {
-    const { fallbackToNpm = this.#fallbackToNpm, ...execution } = options;    const first = await this.#installOnce(this.#packageManager, execution);
+    const { fallbackToNpm = this.#fallbackToNpm, ...execution } = options;
+    const first = await this.#installOnce(this.#packageManager, execution);
 
     if (first.ok || this.#packageManager !== "bun" || !fallbackToNpm || !missingCommand(first)) {
       return { ...first, note: this.#bunNote };
