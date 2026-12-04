@@ -245,9 +245,14 @@ describe("ProcessesList", () => {
     const command = el.querySelector('[data-testid="process-command"]')?.className ?? "";
     expect(command).toContain("font-mono");
     expect(command).toContain("text-[12px]");
-    // The meta line is the house readout role, not a second body size.
+    // The meta line is the house eyebrow role, not a second body size. It was `d-readout`, which
+    // is 10px at `opacity: 0.75` — measured at 3.30:1 light / 4.23:1 dark on the row ground, both
+    // under the 4.5:1 normal text needs, and it is the only place in the repo where that
+    // aria-hidden decoration role carried content. `d-eyebrow` is the same voice at 11px, full
+    // opacity (5.59:1).
     const kind = el.querySelector('[data-testid="process-kind"]');
-    expect(kind?.parentElement?.className).toContain("d-readout");
+    expect(kind?.parentElement?.className).toContain("d-eyebrow");
+    expect(kind?.parentElement?.className).not.toContain("d-readout");
   });
 
   it("wraps its command on a phone instead of hiding it behind the buttons", () => {
@@ -340,7 +345,14 @@ describe("ProcessesList", () => {
     });
     // First press asks; nothing has been stopped yet.
     expect(onStop).not.toHaveBeenCalled();
-    expect(button()?.getAttribute("aria-label")).toContain("Confirm stopping");
+    // The name stays "Stop": the sentence beside it says "Press Stop again", and naming the button
+    // "Confirm stopping …" made that instruction point at a control that no longer existed.
+    expect(button()?.getAttribute("aria-label")).toContain("Stop");
+    expect(button()?.getAttribute("aria-label")).not.toContain("Confirm");
+    // The confirmation is still announced, via `aria-describedby` onto the sentence.
+    const describedBy = button()?.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(el.querySelector(`[id="${describedBy}"]`)?.textContent).toContain("Press Stop again");
 
     // The stop runs inside a promise chain in the panel (so a rejected backend call cannot
     // escape as an unhandled rejection), so the assertion has to flush a microtask first.

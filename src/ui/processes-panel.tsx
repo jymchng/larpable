@@ -53,7 +53,7 @@
  */
 
 import { CircleStop, Copy, FolderOpen, Info } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { ProcessInfo, ProcessSource, ProcessState } from "@/agent/tools/processes";
 import { IconButton } from "@/ui/components/icon-button";
@@ -165,41 +165,43 @@ export function commandLabel(command: string, limit = 120): string {
 }
 
 /**
+ * One state, one table.
+ *
+ * `stateClasses` and `stateTone` used to be two independent `switch` statements with a comment
+ * claiming "the dot and the word cannot disagree — they are two renderings of one switch". They
+ * were not: they were two switches, and `tsconfig.json` has no `noImplicitReturns`, so adding a
+ * `ProcessState` member would compile while both quietly returned `undefined` at runtime. The table
+ * is exhaustive by type now — a new member is a compile error here, and both readers derive from it.
+ */
+const STATE_LOOK: Record<ProcessState, { tone: StatusTone; text: string }> = {
+  running: { tone: "green", text: "text-success-text" },
+  exited: { tone: "grey", text: "text-muted-foreground" },
+  // Amber, and the text-grade amber: these classes land on 11px words.
+  cancelled: { tone: "amber", text: "text-warning-text" },
+  failed: { tone: "red", text: "text-destructive-text" },
+  // Muted, not alarming: the process did not fail, we simply cannot say what became of it.
+  disconnected: { tone: "grey", text: "text-muted-foreground" },
+};
+
+/**
  * The colours a state maps to, as class names rather than a tone passed down: the panel is the
  * only place that knows what "Stopped" should look like.
+ *
+ * The *text-grade* twins (`--success-text` etc.) rather than the indicator hues: these classes land
+ * on 11px words, and the indicator hues measure 3.75:1 (success) and 3.16:1 (warning) on the light
+ * theme's row ground — under the 4.5:1 normal-size text needs. The twins are 5.98 and 5.86.
+ * Measured, not assumed: `scripts/probe-process-contrast.mjs` prints every pair.
  */
 export function stateClasses(state: ProcessState): string {
-  switch (state) {
-    case "running":
-      return "text-success";
-    case "exited":
-      return "text-muted-foreground";
-    case "cancelled":
-      return "text-warning";
-    case "failed":
-      return "text-destructive";
-    case "disconnected":
-      // Muted, not alarming: the process did not fail, we simply cannot say what became of it.
-      return "text-muted-foreground";
-  }
+  return STATE_LOOK[state].text;
 }
 
 /**
- * The same state as a `StatusDot` tone, so the dot and the word cannot disagree — they are two
- * renderings of one switch, not two opinions about the same record.
+ * The same state as a `StatusDot` tone, so the dot and the word cannot disagree: both read
+ * `STATE_LOOK`, so there is one opinion about the record, not two.
  */
 export function stateTone(state: ProcessState): StatusTone {
-  switch (state) {
-    case "running":
-      return "green";
-    case "cancelled":
-      return "amber";
-    case "failed":
-      return "red";
-    case "exited":
-    case "disconnected":
-      return "grey";
-  }
+  return STATE_LOOK[state].tone;
 }
 
 /**
@@ -237,19 +239,40 @@ export interface ProcessesListProps {
   onOpenCwd?: (cwd: string) => void;
 }
 
-/** One row's meta line: kind · source, in the house eyebrow role. */
+/**
+ * One row's meta line: kind · source.
+ *
+ * `d-eyebrow`, not `d-readout`: `d-readout` is 10px at `opacity: 0.75` and is used everywhere else
+ * on the discovery page as *aria-hidden decoration*; here it carried content a person has to read,
+ * at 3.30:1 (light) / 4.23:1 (dark) on the row ground — both under 4.5. `d-eyebrow` is the same
+ * voice (mono, uppercase, +0.14em, tabular) at 11px at full opacity, 5.59:1.
+ */
 function MetaLine({ kind, source }: { kind: ProcessKind; source: ProcessSource }): ReactNode {
   return (
-    <span className="d-readout flex min-w-0 items-center gap-1">
+    <span className="d-eyebrow flex min-w-0 items-center gap-1">
       <span data-testid="process-kind" className="shrink-0">
         {processKindLabel(kind)}
       </span>
-      <span aria-hidden="true" className="opacity-50">
-        ·
-      </span>
+      <MetaSeparator />
       <span data-testid="process-source" className="shrink-0">
         {processSourceLabel(source)}
       </span>
+    </span>
+  );
+}
+
+/**
+ * The one separator glyph, drawn one way.
+ *
+ * The row used to draw `·` twice for the same job: here at `opacity-50` inside the meta line, and
+ * again twelve lines later at `text-muted-foreground/50 text-[10px]`. Both landed near 1.7:1 because
+ * the opacity multiplied with the role's own. It is `aria-hidden` decoration, so contrast is not a
+ * hard requirement — but "the same glyph, two ways, both barely visible" is not a design.
+ */
+function MetaSeparator(): ReactNode {
+  return (
+    <span aria-hidden="true" className="text-muted-foreground/60 shrink-0">
+      ·
     </span>
   );
 }
@@ -324,8 +347,12 @@ export function ProcessesList({
         const detailId = `process-detail-${process.id}`;
         const pendingStop = confirming === process.id;
         const isStopping = stopping === process.id;
+        const confirmId = `process-stop-confirm-${process.id}`;
         const status = processStatusLabel(process.state, process.exitCode);
-        const subject = commandLabel(process.command, 40);
+        // The full label, not a 40-char truncation: every button's accessible name is built from
+        // this, and two commands sharing a 39-char prefix used to produce byte-identical labels on
+        // three or four buttons each — indistinguishable to a screen-reader user.
+        const subject = commandLabel(process.command);
         return (
           <li
             key={process.id}
@@ -334,14 +361,19 @@ export function ProcessesList({
             data-status={process.state}
             data-kind={kind}
             className={cn(
-              "group/row rounded-lg border bg-card/40 px-2.5 py-2 transition-colors",
+              // `transition-colors` on the house curve rather than Tailwind's default 150ms
+              // `ease` — `docs/design-language.md` allows no other timing for a hover.
+              "rounded-lg border bg-card/40 px-2.5 py-2 transition-colors duration-200 ease-[var(--ease-out-expo)]",
               "hover:bg-accent/40 focus-within:bg-accent/40",
               // The row whose details are open keeps the accent wash, so the disclosure and the
               // panel it discloses read as one object.
               expanded && "bg-accent/50",
-              // A confirm step is a mode: it says so with the one semantic colour that means
-              // "this ends something", not with a third shade of grey.
-              pendingStop && "border-destructive/50 bg-destructive/5",
+              // A confirm step is a mode, and the state is already carried by the red sentence and
+              // the armed button. A destructive *card* tint is what the house style forbids, and it
+              // bought no signal anyway: `bg-destructive/5` composited to ~1.05:1 and the 50% border
+              // to ~2.2:1, under the 3:1 a boundary conveying state needs. The border alone, at full
+              // strength, is the one colour that means "this ends something".
+              pendingStop && "border-destructive",
             )}
           >
             <div className="flex items-start gap-2">
@@ -376,12 +408,15 @@ export function ProcessesList({
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5 pl-4">
                   <MetaLine kind={kind} source={process.source} />
-                  <span aria-hidden="true" className="text-muted-foreground/50 text-[10px]">
-                    ·
-                  </span>
+                  <MetaSeparator />
                   <span
                     data-testid="process-status"
-                    className={cn("shrink-0 text-[11px] leading-4 font-medium", stateClasses(process.state))}
+                    // `tabular-nums`: the word can carry an exit code (`Exited 0` / `Exited 1`), and a column
+                    // of statuses should not shuffle horizontally between rows.
+                    className={cn(
+                      "shrink-0 text-[11px] leading-4 font-medium tabular-nums",
+                      stateClasses(process.state),
+                    )}
                   >
                     {status}
                   </span>
@@ -408,7 +443,10 @@ export function ProcessesList({
                   hint={expanded ? "Hide details" : "Show details"}
                   tone="nav"
                   aria-expanded={expanded}
-                  aria-controls={expanded ? detailId : undefined}
+                  // Unconditional, like `ports-panel.tsx`: `aria-controls` may name an element
+                  // that is not rendered yet, and dropping it when closed means the relationship
+                  // disappears exactly when a screen-reader user needs to know it exists.
+                  aria-controls={detailId}
                   className={cn(expanded && "bg-accent text-foreground")}
                   onClick={() => {
                     setInspecting((current) => (current === process.id ? null : process.id));
@@ -444,16 +482,24 @@ export function ProcessesList({
                 {running && onStop !== undefined ? (
                   <IconButton
                     testId="process-stop"
-                    label={
-                      pendingStop
-                        ? `Confirm stopping ${subject}`
-                        : `Stop ${subject}`
-                    }
+                    // The name stays "Stop" through the confirm step, because the sentence below
+                    // tells the user to "press Stop again" — naming it "Confirm stopping …" made
+                    // the instruction point at a control that no longer existed (and the sentence
+                    // is a `role="status"`, so the rename was announced twice). The confirmation is
+                    // carried by `aria-describedby` instead.
+                    label={`Stop ${subject}`}
                     hint={pendingStop ? "Press again to stop it" : "Stop this process"}
+                    {...(pendingStop ? { "aria-describedby": confirmId } : {})}
                     // A confirm step is the one moment the control may shout; until then Stop is
-                    // one of four equal actions and paints like the rest.
+                    // one of four equal actions and paints like the rest. `hover:text-destructive-
+                    // foreground` is not optional: the tone's own `hover:text-destructive` does not
+                    // conflict with `text-destructive-foreground` in twMerge (different variant
+                    // groups), so without it the icon hovered into 1.19:1 on its own fill.
                     tone="stop"
-                    className={cn(pendingStop && "bg-destructive text-destructive-foreground hover:bg-destructive/90")}
+                    className={cn(
+                      pendingStop &&
+                        "bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground",
+                    )}
                     disabled={isStopping}
                     onClick={() => {
                       // Two steps, per §6.3: the first press asks, the second kills.
@@ -471,8 +517,9 @@ export function ProcessesList({
               // sentence, and a second press that ends a process deserves one.
               <p
                 data-testid="process-stop-confirm"
+                id={confirmId}
                 role="status"
-                className="text-destructive mt-1.5 pl-4 text-[11.5px] leading-relaxed"
+                className="text-destructive-text mt-1.5 pl-4 text-[11.5px] leading-relaxed"
               >
                 Press Stop again to end <span className="font-mono">{subject}</span>. Its output so
                 far is kept.
@@ -517,14 +564,14 @@ export function ProcessesList({
                 </dl>
                 <p className="text-muted-foreground mt-1 text-[11px]">{PROCESS_DETAILS_UNAVAILABLE}</p>
                 {process.truncated ? (
-                  <p className="text-warning mt-1 text-[11px]">
+                  <p className="text-warning-text mt-1 text-[11px]">
                     Earlier output was dropped: only the tail of a long run is kept.
                   </p>
                 ) : null}
                 {process.error !== null ? (
-                  <p className="text-destructive mt-1 text-[11px]">{process.error}</p>
+                  <p className="text-destructive-text mt-1 text-[11px]">{process.error}</p>
                 ) : null}
-                <pre className="bg-muted/40 mt-1.5 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                <pre className="bg-muted/40 mt-1.5 max-h-40 overflow-auto rounded-md p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {[process.stdout, process.stderr].filter((part) => part !== "").join("\n") || "(no output)"}
                 </pre>
               </div>
