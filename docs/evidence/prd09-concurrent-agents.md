@@ -122,6 +122,10 @@ held results without merging anything.
   actually written. This proves the orchestration is correct and joined together. It does **not** prove a
   guest can host it. That needs a browser run against the built app, which is the next verification step
   and is not claimed here.
+- ~~**`review_integration` is not offered.**~~ **Fixed since this section was written.** The session now
+  builds an integration port (`environmentIntegrationProbe`), so the tool is in a real session's tool set —
+  pinned by `tests/review-integration-offered.test.ts`. Its probe is still exercised only through a fake
+  `GitPort`, never against a real repository.
 - **Concurrency is not measured under real I/O.** The tests overlap runs with a 5 ms delay. A real
   subagent's overlap depends on the provider and the guest, which nothing here exercises.
 - **§6 worker hosting is deferred.** Work runs in an injected `SubagentRunner`, not a Web Worker; the
@@ -130,9 +134,10 @@ held results without merging anything.
 - **`spawn_subagent` blocks.** The conversation is not blocked and the subagents run concurrently with each
   other, but control is not handed back to the model mid-task. `list_subagents` exists so a bounded wait is
   honest rather than silently lossy.
-- **The pane is not wired into the app shell.** `subagents-panel.tsx` and `subagent-view.ts` are complete
-  and tested, but nothing renders the panel yet: the session's host is not yet exposed to the UI in this
-  branch's state.
+- ~~**The pane is not wired into the app shell.**~~ **Fixed since this section was written.** The panel is
+  the **Agents** inspector tab, fed by `useAgentChat` from the host the session built (`subagentTree`,
+  `subagentWorktrees`, `subagentCounts`), and it re-reads on each change the host reports. What is still true:
+  the panel's behaviour is proved by tests, not by a browser run.
 
 ## The honest summary
 
@@ -142,3 +147,30 @@ deviations listed above. The orchestration is no longer a library with green tes
 a tool the model can call, a host that starts work, worktrees for isolation, and a review that refuses to
 merge. Whether that survives contact with a real guest is the question this document does not answer, and
 answering it is the next step rather than a claim.
+
+## Full-suite run after the pane and the integration port landed (2026-12-05)
+
+On `main` at `6a22ef0`, in the `.sxh-worktrees/prd09-land` worktree with `NODE_OPTIONS="--localstorage-file=…"`:
+
+```
+ Test Files  267 passed | 7 skipped (274)
+      Tests  4524 passed | 8 skipped (4532)
+   Duration  429.51s
+exit code 0
+```
+
+Before this PRD's work the same suite reported 4323 passed / 8 skipped. The delta is +201 tests, none
+removed. The 8 skips and the 7 skipped files are pre-existing and unrelated (they need a real provider or a
+browser).
+
+The one piece of stderr in that run is a CodeMirror `getClientRects is not a function` trace from
+`tests/explorer/explorer-editor-reconfigure.test.tsx`. That test **passes**: jsdom has no layout, so
+CodeMirror throws while measuring and the component recovers. It is noise from a pre-existing test, not a
+failure, and not this PRD's.
+
+### What this run does and does not mean
+
+It means the 200 new tests and everything they touch pass together, in one process, with no ordering
+surprises. It does **not** mean PRD 09 works in a real guest: every one of those tests uses a fake git port,
+a `FakeEnvironment`, or a scripted runner. The gap this document opens with — "no browser, no Unkernel
+guest, no real model" — is unchanged by a green suite.
