@@ -77,8 +77,35 @@ export interface InstallResult {
   note: string | null;
 }
 
+/**
+ * What a caller is told about the command an attempt is about to run.
+ *
+ * Reported *before* the command starts, and it is the manager's own answer: which package
+ * manager installs (including a measured npm fallback) and which build script runs are decided
+ * in this file, so a UI that displayed a guessed command would be showing a lie about a run it
+ * cannot see. `timeoutMs` is the budget actually in force for that command — the caller's
+ * override when there is one — so "240 s of 600 s" is a measurement rather than a constant
+ * copied out of this file.
+ */
+export interface BuildAttemptNotice {
+  command: string;
+  timeoutMs: number;
+}
+
+/** A call that runs one command: the progress hook is the same shape for install and build. */
+export interface BuildCallOptions extends ExecutionOptions {
+  /**
+   * Called once, with the command this attempt will run and its budget.
+   *
+   * A private hook rather than a return value: an install is minutes long, and the caller needs
+   * the command while it is still running. It is never called for a planning failure — nothing
+   * ran, so there is no command to name.
+   */
+  onCommand?: (notice: BuildAttemptNotice) => void;
+}
+
 /** Extra decisions a single install call may take. */
-export interface InstallCallOptions extends ExecutionOptions {
+export interface InstallCallOptions extends BuildCallOptions {
   /**
    * Re-run with npm when the guest has no `bun` binary. Off by default: the product prefers
    * Bun, and a caller that must not swap managers (the agent's `install_dependencies` tool)
@@ -213,8 +240,7 @@ export class BuildManager {
    * a missing `react` in `package.json` is not a reason to change package manager.
    */
   async install(options: InstallCallOptions = {}): Promise<InstallResult> {
-    const { fallbackToNpm = this.#fallbackToNpm, ...execution } = options;
-    const first = await this.#installOnce(this.#packageManager, execution);
+    const { fallbackToNpm = this.#fallbackToNpm, ...execution } = options;    const first = await this.#installOnce(this.#packageManager, execution);
 
     if (first.ok || this.#packageManager !== "bun" || !fallbackToNpm || !missingCommand(first)) {
       return { ...first, note: this.#bunNote };
@@ -232,17 +258,22 @@ export class BuildManager {
   /** One install attempt with one manager, with no decisions of its own. */
   async #installOnce(
     packageManager: PackageManager,
-    options: ExecutionOptions,
+    options: BuildCallOptions,
   ): Promise<InstallResult> {
     const lockfile = await this.#findLockfile(packageManager);
     const command = installCommand(packageManager, { ci: lockfile !== null });
     const started = this.#now();
+    const timeoutMs = options.timeoutMs ?? this.#installTimeoutMs;
+    // Before the command runs, not after: the caller's whole reason for the hook is to say what
+    // is happening *while* it happens. `onOutput` rides along untouched (it is an
+    // `ExecutionOptions` field), which is what carries the guest's own lines to the pane.
+    options.onCommand?.({ command, timeoutMs });
 
     let result: ExecutionResult;
     try {
       result = await this.#exec(command, {
         ...options,
-        timeoutMs: options.timeoutMs ?? this.#installTimeoutMs,
+        timeoutMs,
       });
     } catch (error) {
       if (error instanceof ExecutionCancelledError) throw error;
@@ -299,7 +330,7 @@ export class BuildManager {
    * history readable as "what happened" instead of "what was attempted and silently
    * dropped".
    */
-  async build(options: ExecutionOptions = {}): Promise<BuildResult> {
+  async build(options: BuildCallOptions = {}): Promise<BuildResult> {
     const startedAt = this.#now();
     const id = this.#nextId((this.#sequence += 1));
 
@@ -334,11 +365,14 @@ export class BuildManager {
     }
 
     const command = planned.plan.command;
+    const timeoutMs = options.timeoutMs ?? this.#buildTimeoutMs;
+    // Same contract as the install path: named before it starts, with the budget in force.
+    options.onCommand?.({ command, timeoutMs });
     let result: ExecutionResult;
     try {
       result = await this.#exec(command, {
         ...options,
-        timeoutMs: options.timeoutMs ?? this.#buildTimeoutMs,
+        timeoutMs,
       });
     } catch (error) {
       if (error instanceof ExecutionCancelledError) throw error;

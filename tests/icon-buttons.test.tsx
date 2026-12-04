@@ -276,7 +276,10 @@ const SURFACES: ReadonlyArray<{ name: string; html: string }> = [
     html: preview(
       appControl({ kind: "idle" }),
       readyPhase,
-      buildControl({ busy: true, status: { kind: "running", step: "installing", detail: "npm install" } }),
+      buildControl({
+        busy: true,
+        status: { kind: "running", stage: "installing", detail: "added 42 packages in 3s" },
+      }),
     ),
   },
   { name: "settings, default", html: settings(defaultSettings()) },

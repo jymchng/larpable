@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 
 import type { BuildResult } from "../src/build/manager";
 import {
+  boundBuildDetail,
+  BUILD_DETAIL_LIMIT,
   applyBuildProgress,
   buildStatusFromHistory,
   describeBuildProgress,
@@ -62,6 +64,62 @@ describe("applyBuildProgress", () => {
     });
   });
 
+  it("carries the moment the run started, so elapsed time has a real origin", () => {
+    expect(applyBuildProgress(initialBuild(), { kind: "installing", startedAt: 1_000 })).toEqual({
+      kind: "running",
+      stage: "installing",
+      startedAt: 1_000,
+    });
+  });
+
+  it("keeps the newest guest line as the detail, and drops lines while nothing runs", () => {
+    const running = applyBuildProgress(initialBuild(), { kind: "installing" });
+    const first = applyBuildProgress(running, { kind: "output", text: "Resolving dependencies\n" });
+    const second = applyBuildProgress(first, { kind: "output", text: "added 42 packages\n" });
+
+    expect(first).toMatchObject({ kind: "running", detail: "Resolving dependencies" });
+    expect(second).toMatchObject({ kind: "running", detail: "added 42 packages" });
+
+    // A late chunk after the verdict cannot reopen a finished run as a progress view.
+    const ok = applyBuildProgress(second, { kind: "built", id: "build-1", durationMs: 10 });
+    expect(applyBuildProgress(ok, { kind: "output", text: "tail\n" })).toEqual(ok);
+    const failed = applyBuildProgress(second, { kind: "failed", summary: "EAI_AGAIN" });
+    expect(applyBuildProgress(failed, { kind: "output", text: "tail\n" })).toEqual(failed);
+  });
+
+  it("invents no detail from a chunk that carries no line", () => {
+    const running = applyBuildProgress(initialBuild(), { kind: "installing" });
+    // A bare newline is not evidence of progress, and neither is pure escape output.
+    expect(applyBuildProgress(running, { kind: "output", text: "\n" })).toEqual(running);
+    expect(applyBuildProgress(running, { kind: "output", text: "\u001b[2K\u001b[1G" })).toEqual(running);
+  });
+
+  it("clears the previous attempt's command when a new stage starts", () => {
+    const installing = applyBuildProgress(initialBuild(), { kind: "installing" });
+    const withCommand = applyBuildProgress(installing, {
+      kind: "attempt",
+      attempt: { command: "bun install", timeoutMs: 600_000, startedAt: 5 },
+    });
+    const detail = applyBuildProgress(withCommand, { kind: "output", text: "added 42 packages\n" });
+
+    // A line from the install is not evidence about the build.
+    expect(applyBuildProgress(detail, { kind: "building", startedAt: 6 })).toEqual({
+      kind: "running",
+      stage: "building",
+      startedAt: 6,
+    });
+  });
+
+  it("does not attach an attempt to a status that is not running", () => {
+    const ok = applyBuildProgress(initialBuild(), { kind: "built", id: "build-1", durationMs: 1 });
+    expect(
+      applyBuildProgress(ok, {
+        kind: "attempt",
+        attempt: { command: "bun install", timeoutMs: 600_000, startedAt: 5 },
+      }),
+    ).toEqual(ok);
+  });
+
   it("carries the build id and duration from a real success", () => {
     expect(applyBuildProgress(initialBuild(), { kind: "built", id: "build-mf3k2-1", durationMs: 4200 })).toEqual({
       kind: "ok",
@@ -73,6 +131,21 @@ describe("applyBuildProgress", () => {
   it("turns a success into a running rebuild rather than keeping the green", () => {
     const ok = applyBuildProgress(initialBuild(), { kind: "built", id: "build-1", durationMs: 10 });
     expect(applyBuildProgress(ok, { kind: "installing" }).kind).toBe("running");
+  });
+
+  it("never turns output into a verdict, however success-shaped the line looks", () => {
+    // A build tool that prints "Successfully compiled" is still running or about to exit non-zero;
+    // only a `built` event carrying a real result's id can make the status `ok`.
+    const running = applyBuildProgress(initialBuild(), { kind: "building" });
+    const afterSuccessLine = applyBuildProgress(running, {
+      kind: "output",
+      text: "✓ built in 1.2s — build succeeded, exit 0, done\n",
+    });
+    expect(afterSuccessLine.kind).toBe("running");
+    expect(afterSuccessLine).toMatchObject({ stage: "building" });
+    expect(
+      applyBuildProgress(running, { kind: "output", text: "npm ERR! success is not enough\n" }).kind,
+    ).toBe("running");
   });
 
   it("cannot promote a failure without a new `built` event", () => {
@@ -144,6 +217,25 @@ describe("describeBuildProgress", () => {
     );
   });
 
+  it("includes the guest's newest line only when there is one", () => {
+    expect(
+      describeBuildProgress({ kind: "running", stage: "installing", detail: "added 42 packages" }),
+    ).toBe("Installing dependencies in the guest… added 42 packages");
+    // Absent and empty both leave the stage sentence alone: nothing is invented to fill the gap.
+    expect(describeBuildProgress({ kind: "running", stage: "installing", detail: "" })).toBe(
+      "Installing dependencies in the guest…",
+    );
+  });
+
+  it("can leave the detail out, so a toast is not re-raised once per output line", () => {
+    expect(
+      describeBuildProgress(
+        { kind: "running", stage: "building", detail: "vite v5 building" },
+        { includeDetail: false },
+      ),
+    ).toBe("Building the site in the guest…");
+  });
+
   it("names the build and its duration on success, and the reason on failure", () => {
     expect(describeBuildProgress({ kind: "ok", id: "build-1", durationMs: 4200 })).toBe(
       "Build build-1 succeeded in 4.2 s.",
@@ -154,5 +246,31 @@ describe("describeBuildProgress", () => {
     expect(describeBuildProgress({ kind: "failed", summary: "TS2307" })).toBe(
       "The build failed: TS2307",
     );
+  });
+});
+
+describe("boundBuildDetail", () => {
+  it("keeps the last non-empty line of a chunk, trimmed", () => {
+    expect(boundBuildDetail("a\n  b  \n\n")).toBe("b");
+  });
+
+  it("takes the last line across carriage returns, which is what a progress bar writes", () => {
+    expect(boundBuildDetail("10%\r50%\r100% done\n")).toBe("100% done");
+  });
+
+  it("strips colour, so the pane shows the words rather than the escape codes", () => {
+    expect(boundBuildDetail("\u001b[32madded 42 packages\u001b[0m\n")).toBe("added 42 packages");
+  });
+
+  it("caps the length and marks the cut, instead of silently shortening the line", () => {
+    const long = "x".repeat(BUILD_DETAIL_LIMIT * 2);
+    const bounded = boundBuildDetail(long);
+    expect(bounded).toHaveLength(BUILD_DETAIL_LIMIT);
+    expect(bounded?.endsWith("…")).toBe(true);
+  });
+
+  it("is null for output with no line in it, because that is not progress", () => {
+    expect(boundBuildDetail("")).toBeNull();
+    expect(boundBuildDetail("   \n\t\n")).toBeNull();
   });
 });

@@ -105,14 +105,16 @@ describe("createBuildController", () => {
 
   it("publishes installing, then building, then the build's own id", async () => {
     const { manager } = stubManager({});
-    const controller = createBuildController({ manager });
+    // A fixed clock, so the `startedAt` each running status carries is a value rather than a
+    // timestamp the assertion has to ignore: elapsed time is part of what the pane shows now.
+    const controller = createBuildController({ manager, now: () => 5_000 });
     const seen = collect(controller);
 
     await controller.run();
 
     expect(seen).toEqual([
-      { kind: "running", stage: "installing" },
-      { kind: "running", stage: "building" },
+      { kind: "running", stage: "installing", startedAt: 5_000 },
+      { kind: "running", stage: "building", startedAt: 5_000 },
       { kind: "ok", id: "build-1", durationMs: 1000 },
     ]);
     expect(controller.status()).toEqual({ kind: "ok", id: "build-1", durationMs: 1000 });
@@ -273,5 +275,64 @@ describe("createBuildController", () => {
 
     expect(controller.history()).toHaveLength(1);
     expect(controller.lastSuccessfulBuild()?.id).toBe("build-1");
+  });
+
+  it("carries the manager's command and the guest's own output into the running status", async () => {
+    let clock = 10_000;
+    /** A manager that reports the way the real one does: command first, then chunks. */
+    const manager: BuildPort = {
+      packageManager: "npm",
+      runtimeNote: null,
+      async install(options = {}) {
+        options.onCommand?.({ command: "npm ci --no-audit --no-fund", timeoutMs: 600_000 });
+        options.onOutput?.({ stream: "stdout", text: "npm warn deprecated inflight\n" });
+        options.onOutput?.({ stream: "stdout", text: "\u001b[32madded 42 packages\u001b[0m\n" });
+        return installResult();
+      },
+      async build(options = {}) {
+        options.onCommand?.({ command: "npm run build", timeoutMs: 300_000 });
+        options.onOutput?.({ stream: "stdout", text: "vite v5.4.11 building\n" });
+        return buildResult();
+      },
+      lastSuccessfulBuild: () => buildResult(),
+      history: () => [buildResult()],
+    };
+    const controller = createBuildController({ manager, now: () => clock });
+
+    const seen = collect(controller);
+    const installing = controller.install();
+    await installing;
+
+    // The install's last chunk, with its colour stripped: the guest's words, not a placeholder.
+    const installStatus = seen.findLast((entry) => entry.kind === "running" && entry.stage === "installing");
+    expect(installStatus).toEqual({
+      kind: "running",
+      stage: "installing",
+      startedAt: 10_000,
+      attempt: { command: "npm ci --no-audit --no-fund", timeoutMs: 600_000, startedAt: 10_000 },
+      detail: "added 42 packages",
+    });
+
+    clock = 40_000;
+    await controller.build();
+
+    // A completion clears the detail: the verdict is the status now, and there is no live view
+    // of a run that is over.
+    expect(controller.status()).toEqual({ kind: "ok", id: "build-1", durationMs: 1000 });
+    const lastRunning = seen.findLast((entry) => entry.kind === "running");
+    expect(lastRunning).toMatchObject({ stage: "building", detail: "vite v5.4.11 building" });
+    expect(seen.every((entry) => entry.kind !== "ok" || !("detail" in entry))).toBe(true);
+  });
+
+  it("has no detail at all when the guest printed nothing", async () => {
+    const { manager } = stubManager({});
+    const controller = createBuildController({ manager, now: () => 1_000 });
+    const seen = collect(controller);
+
+    await controller.install();
+
+    const running = seen[0];
+    expect(running).toEqual({ kind: "running", stage: "installing", startedAt: 1_000 });
+    expect(running !== undefined && "detail" in running).toBe(false);
   });
 });

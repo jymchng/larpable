@@ -17,8 +17,8 @@
  *   tests. A tool cannot hand the model a live object it might then try to "edit".
  */
 
-import type { ExecutionEnvironment } from "@/env/execution";
-import type { BuildResult, InstallResult } from "@/build/manager";
+import type { ExecutionEnvironment, OutputChunk } from "@/env/execution";
+import type { BuildAttemptNotice, BuildResult, InstallResult } from "@/build/manager";
 import type { PreviewPhase } from "@/preview/controller";
 import type { EnsureNetlifyConfigResult } from "@/netlify/flow";
 import type { PackageManager } from "@/runtime/detect";
@@ -35,6 +35,23 @@ export interface BuildInstallOptions {
    * model told "Bun" must not read a log that quietly says npm.
    */
   fallbackToNpm?: boolean;
+  /**
+   * The command this attempt will run, named by the manager before it starts.
+   *
+   * Part of the port rather than a UI-only extra: the build controller is the *caller* that
+   * publishes progress, and it reaches the manager only through this interface, so a hook that
+   * cannot be passed here could not reach the pane at all.
+   */
+  onCommand?: (notice: BuildAttemptNotice) => void;
+  /** The guest's output as it arrives, so a running build can say what it printed last. */
+  onOutput?: (chunk: OutputChunk) => void;
+}
+
+/** What a tool may ask of a build. Same hooks as an install, for the same reason. */
+export interface BuildBuildOptions {
+  signal?: AbortSignal;
+  onCommand?: (notice: BuildAttemptNotice) => void;
+  onOutput?: (chunk: OutputChunk) => void;
 }
 
 /** The build manager, narrowed to what tools need. */
@@ -49,7 +66,7 @@ export interface BuildPort {
   /** Why npm replaced Bun, in the guest's own words, or null while Bun is in use. */
   readonly runtimeNote: string | null;
   install(options?: BuildInstallOptions): Promise<InstallResult>;
-  build(options?: { signal?: AbortSignal }): Promise<BuildResult>;
+  build(options?: BuildBuildOptions): Promise<BuildResult>;
   lastSuccessfulBuild(): BuildResult | null;
   history(): readonly BuildResult[];
 }

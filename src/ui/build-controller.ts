@@ -23,7 +23,8 @@
  *   happened.
  */
 
-import type { BuildResult, InstallResult } from "@/build/manager";
+import type { BuildAttemptNotice, BuildResult, InstallResult } from "@/build/manager";
+import type { OutputChunk } from "@/env/execution";
 import type { BuildPort } from "@/agent/tools/types";
 import {
   applyBuildProgress,
@@ -45,6 +46,11 @@ export interface BuildControllerDeps {
   runtime?: WarmGate | null;
   /** A successful build, so the preview publishes exactly what was built. */
   onBuilt?: (result: BuildResult) => void;
+  /**
+   * The clock elapsed time is measured on. Injectable so a test can assert that the number
+   * grows instead of waiting for a real second to pass.
+   */
+  now?: () => number;
 }
 
 export interface BuildController extends BuildPort {
@@ -68,7 +74,7 @@ function installFailure(result: InstallResult): string {
 }
 
 export function createBuildController(deps: BuildControllerDeps): BuildController {
-  const { manager, runtime = null } = deps;
+  const { manager, runtime = null, now = () => Date.now() } = deps;
 
   let status: BuildStatus = initialBuild();
   let active: AbortController | null = null;
@@ -77,6 +83,33 @@ export function createBuildController(deps: BuildControllerDeps): BuildControlle
   function publish(next: BuildStatus): void {
     status = next;
     for (const listener of listeners) listener(status);
+  }
+
+  /**
+   * The two hooks every attempt gets, so the status is built from what the manager and the guest
+   * actually said rather than from an assumption about how long a build should take.
+   *
+   * The attempt's clock starts when the manager *names* the command (a few milliseconds before
+   * the guest starts it), which is why the elapsed number is described in the pane as time since
+   * the command started rather than as the process's own runtime.
+   */
+  function attemptHooks(): {
+    onCommand: (notice: BuildAttemptNotice) => void;
+    onOutput: (chunk: OutputChunk) => void;
+  } {
+    return {
+      onCommand(notice) {
+        publish(
+          applyBuildProgress(status, {
+            kind: "attempt",
+            attempt: { command: notice.command, timeoutMs: notice.timeoutMs, startedAt: now() },
+          }),
+        );
+      },
+      onOutput(chunk) {
+        publish(applyBuildProgress(status, { kind: "output", text: chunk.text }));
+      },
+    };
   }
 
   /**
@@ -113,12 +146,16 @@ export function createBuildController(deps: BuildControllerDeps): BuildControlle
     options: { signal?: AbortSignal; fallbackToNpm?: boolean } = {},
   ): Promise<InstallResult> {
     const run = begin(options.signal);
-    publish(applyBuildProgress(status, { kind: "installing" }));
+    const hooks = attemptHooks();
+    // `startedAt` is the click, not the command: the warm-runtime gate can be a 147 s download
+    // and it is part of what the user is waiting through.
+    publish(applyBuildProgress(status, { kind: "installing", startedAt: now() }));
     try {
       if (runtime !== null) await runtime.ensureReady({ signal: run.signal });
       const result = await manager.install({
         signal: run.signal,
         ...(options.fallbackToNpm === undefined ? {} : { fallbackToNpm: options.fallbackToNpm }),
+        ...hooks,
       });
       if (!result.ok) {
         publish(applyBuildProgress(status, { kind: "failed", summary: installFailure(result) }));
@@ -134,10 +171,11 @@ export function createBuildController(deps: BuildControllerDeps): BuildControlle
 
   async function build(options: { signal?: AbortSignal } = {}): Promise<BuildResult> {
     const run = begin(options.signal);
-    publish(applyBuildProgress(status, { kind: "building" }));
+    const hooks = attemptHooks();
+    publish(applyBuildProgress(status, { kind: "building", startedAt: now() }));
     try {
       if (runtime !== null) await runtime.ensureReady({ signal: run.signal });
-      const result = await manager.build({ signal: run.signal });
+      const result = await manager.build({ signal: run.signal, ...hooks });
       if (result.ok) {
         publish(
           applyBuildProgress(status, {
