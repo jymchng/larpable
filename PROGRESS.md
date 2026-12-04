@@ -22,10 +22,18 @@ Two mutations survive in the panel and are recorded rather than hidden: keying r
 React on an ordered list) and dropping the level word. The second exposed a genuinely weak assertion —
 `toContain("warn")` passed off `data-level="warn"` — now fixed by stripping tags before matching.
 
-**Not claimed:** the end-to-end run against a live guest. The build in this environment sat in "installing
-dependencies" for minutes, so the probe (`scripts/probe-console-live.mjs`) is running in the background.
-Until it reports `ROWS > 0`, the wiring is unit-verified only. When it reports `BLOCKED` it exits 2 —
-"could not look" is a distinct result from "it is broken", which is exit 1.
+**The end-to-end run did NOT complete, and that is the recorded result.** `scripts/probe-console-live.mjs`
+booted the guest (`machine ready`), clicked Install & build, and then waited 10 minutes for a preview
+frame: `FRAME_PRESENT=false`, `EXIT=2`. So the click-through is **unit-verified only**. The probe's exit
+codes exist to keep those apart — 2 is "could not look", 1 is "it is broken" — and this run is a 2, not a
+1: the build sat in "installing dependencies" (`probe-build-diag.mjs`, sampled every 15 s for 3.5 min)
+and never produced output, so no page existed to log anything. Nothing about the panel is implicated, and
+nothing about the panel is confirmed either.
+
+That is the honest state: a console panel that renders the decision correctly, with click-through tested
+exactly at the model and rendered faithfully, **not** yet observed carrying a real page's error into a real
+editor. Closing that needs a build that finishes; it is the same environment limit that has blocked the
+screenshot route, not an application defect I can remove.
 
 ## PRD 09 §11: verified against its own harness, not its report (2026-12-03)
 
