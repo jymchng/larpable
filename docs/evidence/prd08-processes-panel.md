@@ -324,6 +324,28 @@ Recorded because each failure looked like the product defect and not like a prob
 The durable lesson: a probe must assert its own preconditions (the control line) and must not
 swallow exceptions. A green "0 overlaps" over an empty page is worse than a red test.
 
+### The contention question, tested directly (2026-12-04)
+
+The contention explanation above was an inference from re-running when idle. It has since been
+tested the other way round: **two full suites run concurrently**, on `7598aab`, each with its own
+`--localstorage-file` (they share one store per Node process otherwise, and a write from one run can
+land between another run's `beforeEach` and its mount).
+
+| run | command | result | duration |
+| --- | --- | --- | --- |
+| foreground | `vitest run` | **4323 passed, 8 skipped, 0 failed** | 292 s |
+| background | `vitest run` (concurrent with the above) | **4323 passed, 8 skipped, 0 failed** | 246 s |
+
+Load average was 4.77 when the first started and 12.60 mid-way through the second. Neither run
+reproduced a single failure.
+
+So the 19 failures did *not* come from two suites competing. The honest statement is that the
+original cause remains **unidentified** — it was not reproduced by: eight busy loops, a second
+idle run, or two concurrent suites. What is known is that all 51 tests in the affected files pass
+in isolation and the suite is green in every run since. The commit that replaced fixed sleeps with
+outcome waits (`7598aab`) is a real robustness improvement whose own mutation check passed on an
+idle machine, so it is *not* proven to be the reason either.
+
 ### The full-suite failures were mine, not the code's
 
 A full-suite run on the clean checkout first reported **19 failures in 3 files** (`terminal-panel`,
