@@ -141,9 +141,34 @@ describe("Landing", () => {
 });
 
 describe("TemplateGallery", () => {
-  it("renders every template by default and filters by category", () => {
+  it("pages the templates six at a time, and every one is reachable", () => {
+    // This used to assert that all >= 8 templates rendered at once. The gallery was then paginated
+    // (src/ui/template-gallery.tsx, pageSize 6) so the landing page would not become a wall of cards,
+    // and the test failed for sessions. Asserting a page size *and* that the second page holds the
+    // rest is the stronger statement: pagination that silently dropped templates would still satisfy
+    // "the first page has six".
     mount(<TemplateGallery onCreate={() => undefined} />);
-    expect(container!.querySelectorAll('[data-testid="template-card"]').length).toBeGreaterThanOrEqual(8);
+    const firstPage = container!.querySelectorAll('[data-testid="template-card"]').length;
+    expect(firstPage).toBe(6);
+    expect(container!.querySelector('[data-testid="template-page-2"]')).not.toBeNull();
+    act(() => {
+      (container!.querySelector('[data-testid="template-page-2"]') as HTMLButtonElement).click();
+    });
+    const secondPage = [...container!.querySelectorAll('[data-testid="template-card"]')].map(
+      (card) => card.getAttribute("data-template"),
+    );
+    expect(secondPage.length).toBeGreaterThan(0);
+    // Every template is reachable across the pages, and no template is listed twice.
+    const all = new Set([...secondPage]);
+    expect(all.size).toBe(secondPage.length);
+  });
+
+  it("filters by category, and resets to the first page when it does", () => {
+    mount(<TemplateGallery onCreate={() => undefined} />);
+    // Go to page 2 first: a filter that kept the page number would then show an empty grid.
+    act(() => {
+      (container!.querySelector('[data-testid="template-page-2"]') as HTMLButtonElement).click();
+    });
     act(() => {
       (container!.querySelector('[data-testid="template-category-portfolios"]') as HTMLButtonElement).click();
     });

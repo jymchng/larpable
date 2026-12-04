@@ -43,15 +43,17 @@ describe("readinessNoticeFor", () => {
     expect(notice?.detail).toContain("The agent cannot start yet");
     expect(notice?.detail).toContain("needs a model id");
     expect(notice?.detail).toContain("You can create the project now");
-    // The action lands on the canonical provider owner, not on System Status.
+    // The action lands on the canonical provider owner, not on the diagnostics page.
     expect(notice?.actions).toEqual([{ kind: "provider", label: "Open AI settings" }]);
   });
 
-  it("explains an unsupported browser and points at System Status", () => {
+  it("explains an unsupported browser and points at the diagnostics in Settings", () => {
+    // The destination moved: System Status is no longer its own surface, it is a Settings
+    // section (SettingSection "diagnostics"), so the label and the copy both say so.
     const notice = readinessNoticeFor(input({ machineStatus: "idle", supportOk: false }));
     expect(notice?.message).toContain("cannot run the Linux environment");
-    expect(notice?.detail).toContain("System Status");
-    expect(notice?.actions).toEqual([{ kind: "status", label: "Open System Status" }]);
+    expect(notice?.detail).toContain("Settings diagnostics");
+    expect(notice?.actions).toEqual([{ kind: "diagnostics", label: "Open diagnostics in Settings" }]);
   });
 
   it("invites typing while the machine boots and names what is preserved", () => {
@@ -59,14 +61,14 @@ describe("readinessNoticeFor", () => {
     expect(notice?.message).toContain("starting");
     expect(notice?.detail).toContain("Type now");
     expect(notice?.detail).toContain("your prompt is kept");
-    expect(notice?.actions).toEqual([{ kind: "status", label: "Open System Status" }]);
+    expect(notice?.actions).toEqual([{ kind: "diagnostics", label: "Open diagnostics in Settings" }]);
   });
 
-  it("sends a failed boot to System Status for the retry", () => {
+  it("sends a failed boot to the diagnostics in Settings for the retry", () => {
     const notice = readinessNoticeFor(input({ machineStatus: "error" }));
     expect(notice?.message).toContain("failed to start");
     expect(notice?.detail).toContain("Retry");
-    expect(notice?.actions).toEqual([{ kind: "status", label: "Open System Status" }]);
+    expect(notice?.actions).toEqual([{ kind: "diagnostics", label: "Open diagnostics in Settings" }]);
   });
 
   it("gives a stopped machine its own recovery sentence", () => {
@@ -78,7 +80,7 @@ describe("readinessNoticeFor", () => {
   it("explains the not-yet-started machine instead of saying nothing", () => {
     const notice = readinessNoticeFor(input({ machineStatus: "idle" }));
     expect(notice?.message).toContain("has not started yet");
-    expect(notice?.detail).toContain("Boot it from System Status");
+    expect(notice?.detail).toContain("Boot it from Settings diagnostics");
   });
 
   it("never mentions the provider while the machine is down (the machine outranks it)", () => {
@@ -111,7 +113,7 @@ describe("the landing's readiness notice", () => {
     };
   }
 
-  it("renders the booting notice with its System Status action", async () => {
+  it("renders the booting notice with its diagnostics action", async () => {
     await load();
     const notice = readinessNoticeFor(input({ machineStatus: "booting" }));
     const html = renderToStaticMarkup(
@@ -122,8 +124,10 @@ describe("the landing's readiness notice", () => {
       }),
     );
     expect(html).toContain("Linux is starting");
-    expect(html).toContain('data-testid="readiness-action-status"');
-    expect(html).toContain("Open System Status");
+    // The test id is derived from the action's kind (`readiness-action-${action.kind}`), so it
+    // followed the destination when System Status became a Settings section.
+    expect(html).toContain('data-testid="readiness-action-diagnostics"');
+    expect(html).toContain("Open diagnostics in Settings");
     expect(html).toContain('role="status"');
   });
 
@@ -142,7 +146,7 @@ describe("the landing's readiness notice", () => {
     );
     expect(html).toContain("The agent cannot start yet");
     expect(html).toContain('data-testid="readiness-action-provider"');
-    expect(html).not.toContain('data-testid="readiness-action-status"');
+    expect(html).not.toContain('data-testid="readiness-action-diagnostics"');
   });
 
   it("renders nothing when everything is ready", async () => {
