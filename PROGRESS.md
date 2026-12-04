@@ -1,5 +1,27 @@
 # Progress
 
+## The three complaints, proven in a real browser (2026-12-04)
+
+`scripts/probe-three-fixes.mjs` checks all three on the running app at a clean checkout of the
+pushed commit, at 320/390/900/1400/1500 px, with a positive control beside every result.
+**29 checks, all passing.**
+
+- Overlap: 0 intersecting leaf boxes at every width, with `process-source:Terminal` and
+  `process-status:Running` both present in each row (so it is not passing on an empty list).
+- Tools launcher: pane top 44 px at 390/landscape/900 px, 5 rows, first row 31 px below the top.
+- Booting copy: 25-27 samples confirmed in the booting state, zero notice blocks, while the same
+  run shows the idle notice before the boot.
+
+Four probe bugs had to be fixed first, each of which had looked like the product defect: a swallowed
+click timeout on a `disabled` button, a testid (`nav-tab-terminal`) that exists at no width, polling
+for a row before navigating to the view that renders it, and a missing `SharedArrayBuffer` browser
+flag that stopped the machine booting at all. The rule out of it: a probe asserts its own
+preconditions and never swallows an exception.
+
+The 19 full-suite failures seen mid-verification were contention from that harness, not the code: the
+same three files pass alone (51 tests), and a full run of the same commit with nothing else running
+passed 4323/4323. Recorded in `docs/evidence/prd08-processes-panel.md`.
+
 ## The whole booting notice is gone (2026-12-04, later)
 
 Third and final trim, at the user's request: the "Linux is starting — the machine that builds and

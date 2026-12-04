@@ -290,3 +290,45 @@ Claim **E** (the empty-state copy no longer falsely disclaims terminal sessions)
 independently and agreed with. Its defect-3 screenshot reading — "~380 px of blank stage" — was
 right in substance and wrong in attribution: the row was reserving the space, not the panel failing
 to fill.
+
+## End-to-end proof in a real browser (2026-12-04)
+
+`scripts/probe-three-fixes.mjs` measures all three complaints on the running app at a clean
+checkout of the pushed commit, at 320/390/900/1400/1500 px. Every check prints a positive control
+beside its result, because three earlier probes in this task reported "no problem" while measuring
+nothing at all.
+
+Result: **29 checks, all passing.**
+
+| complaint | measurement | result |
+| --- | --- | --- |
+| "Terminal" and "Running" overlap | leaf-box intersection per process row at 320/390/900/1500 px | **0 overlaps**; the two leaves are present in every row (`process-source:Terminal`, `process-status:Running`), so the check is not passing on an empty list |
+| Tools accordion sits at the bottom | pane top / first-row top at 390/landscape/900 px | pane top **44 px** (top of the stage) at all three, first row 31 px below it; 5 rows rendered |
+| booting copy should not exist | notice block sampled every 500 ms across a real boot | **25–27 samples confirmed in the booting state, zero notice blocks**; the same run shows the `idle` notice before boot, so the block is genuinely rendered when it should be |
+
+### What the probes got wrong first
+
+Recorded because each failure looked like the product defect and not like a probe bug:
+
+1. **A swallowed click timeout.** The shell helper clicked `New shell` 1.2 s after load, when it is
+   still `disabled` because the machine has not booted; Playwright waited, the `.catch()` ate the
+   timeout, and the run reported `rows=0` for every phone width.
+2. **A testid that does not exist.** `nav-tab-terminal` is nowhere in the DOM at any width — the
+   phone nav is agent/preview/files/tools. The click timed out and was caught.
+3. **The wrong order.** `process-row` exists only once the Processes view is open, so waiting for a
+   row *before* navigating there could never succeed.
+4. **A missing browser flag.** Without `--enable-features=SharedArrayBuffer` and COOP/COEP,
+   `crossOriginIsolated` is false, the support probe reports the machine unsupported, and it never
+   boots — so every row measurement was silently empty.
+
+The durable lesson: a probe must assert its own preconditions (the control line) and must not
+swallow exceptions. A green "0 overlaps" over an empty page is worse than a red test.
+
+### The full-suite failures were mine, not the code's
+
+A full-suite run on the clean checkout first reported **19 failures in 3 files** (`terminal-panel`,
+`terminal-shell`, `use-agent-chat-composer`). All 51 of those tests passed when the three files were
+run alone, and a second full run of the same commit with **no dev server and no browser running**
+passed **4323/4323, exit 0**. The failures were CPU contention caused by my own verification harness
+running alongside the suite — several of those tests are timing-sensitive. The same contention is
+what pushed the landing test past its old 20 s timeout in an earlier round.
