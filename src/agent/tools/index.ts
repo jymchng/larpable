@@ -21,6 +21,7 @@ import { NETLIFY_TOOLS } from "./netlify";
 import { PREVIEW_TOOLS } from "./preview";
 import { scaffoldProjectTool } from "./scaffold";
 import { SHELL_TOOLS } from "./shell";
+import { subagentTools } from "./subagents";
 
 export const projectStatusTool: AgentTool = defineTool(
   {
@@ -107,6 +108,9 @@ export function toolsFor(context: ToolContext): readonly AgentTool[] {
   // Gated on the port rather than always offered: a session with no frame to read must not be
   // told it can look at a page.
   if (context.browser != null) tools.push(...BROWSER_TOOLS);
+  // §4: delegation is only offered when a host exists. A session with delegation disabled in
+  // Settings (§15) has no port, so the model is never told it can spawn a subagent.
+  if (context.subagents != null) tools.push(...subagentTools(context.subagents));
   return tools;
 }
 

@@ -184,6 +184,14 @@ export interface ToolOutputChunk {
   text: string;
 }
 
+/** What delegation needs from a context (PRD 09 §4). Implemented by the subagent host. */
+export interface SubagentPort {
+  /** The host the foreground agent submits to. One per session, so §7's limit is workspace-wide. */
+  host: import("@/agent/subagent-host").SubagentHost;
+  /** How long `spawn_subagent` waits before returning with tasks still running. */
+  waitMs?: number;
+}
+
 export interface ToolContext {
   environment: ExecutionEnvironment;
   /** Guest-absolute project root, e.g. `/workspace`. */
@@ -203,6 +211,15 @@ export interface ToolContext {
   processes: ProcessRegistry;
   /** Streams a command's output to the caller while it runs. */
   onOutput?: (chunk: ToolOutputChunk) => void;
+  /**
+   * Delegation to subagents (PRD 09 §4). Absent means `spawn_subagent` is not offered at all.
+   *
+   * Optional for the same reason as `browser`: a context built without a host (a test, a
+   * session that has delegation switched off in Settings §15) must not be told it can delegate.
+   * Typed as an interface here rather than importing the tool module, so the tool and the
+   * context do not import each other.
+   */
+  subagents?: SubagentPort | null;
   /** Cancels long-running tools. Every tool must honour it. */
   signal?: AbortSignal;
   /** Id of the call this invocation belongs to, so streamed output can be attributed. */

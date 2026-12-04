@@ -418,11 +418,26 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
     },
 
     async shutdown() {
+      // Abort *first*, for every task, without waiting for the registry to agree. A shutdown that asked the
+      // registry which tasks to cancel would miss a run whose `STARTED` event had not yet been applied, and
+      // a runner that ignores its signal would then hold the promise below for ever. Cancellation of the
+      // signal is the part this module can guarantee; the registry records the decision after.
+      for (const controller of controllers.values()) controller.abort();
       for (const task of registry.tree()) {
         if (task.status === "running" || task.status === "queued") this.cancel(task.id);
       }
-      for (const taskId of [...controllers.keys()]) controllers.get(taskId)?.abort();
-      await Promise.allSettled([...inFlight]);
+      /**
+       * Do not await the runs' own promises.
+       *
+       * A runner is third-party code: it may ignore its abort signal, and one that never settles would make
+       * `shutdown` hang, which is the single worst thing a teardown can do (the page is going away; a hung
+       * promise keeps the session alive). So this yields until the in-flight set is empty *or* a short
+       * budget expires, and then returns. The aborts above are the actual guarantee.
+       */
+      const deadline = Date.now() + 2_000;
+      while (inFlight.size > 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
     },
   };
 }
