@@ -406,7 +406,15 @@ export function ProcessesList({
                     {commandLabel(process.command)}
                   </p>
                 </div>
-                <div className="flex min-w-0 items-center gap-1.5 pl-4">
+                {/*
+                  `flex-wrap`, and `ml-0` below `lg` on the duration: this line holds four
+                  shrink-0 items behind a 16px indent, and at 390px they do not fit. Without
+                  wrapping, `MetaLine` shrank (it has no `shrink-0`) while its own children kept
+                  theirs, so "Terminal" overflowed its box and painted over "Running" — measured
+                  as a 45x16px intersection by `scripts/probe-row-overlap.mjs`. Wrapping moves the
+                  overflow to a second line, and the row grows (it is `items-start`).
+                */}
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-4">
                   <MetaLine kind={kind} source={process.source} />
                   <MetaSeparator />
                   <span
@@ -422,7 +430,9 @@ export function ProcessesList({
                   </span>
                   <span
                     data-testid="process-duration"
-                    className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px] leading-4 tabular-nums"
+                    // `ml-auto` right-aligns the clock on a laptop; on a phone it has wrapped to
+                    // its own line, where being pushed to the right edge only looks like a mistake.
+                    className="text-muted-foreground ml-auto shrink-0 font-mono text-[11px] leading-4 tabular-nums max-lg:ml-0"
                   >
                     {elapsedFor(process, now)}
                   </span>

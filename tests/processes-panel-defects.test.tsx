@@ -150,6 +150,22 @@ describe("the confirming row", () => {
   });
 });
 
+describe("the meta line", () => {
+  it("wraps instead of letting its items paint over each other", () => {
+    // At 390px the meta line holds four shrink-0 items behind a 16px indent. Without `flex-wrap`
+    // `MetaLine` shrank (no `shrink-0`) while its own children kept theirs, so "Terminal"
+    // overflowed its box and painted over "Running" — measured as a 45x16px intersection by
+    // `scripts/probe-row-overlap.mjs`. The wrap moves the overflow to a second line.
+    const host = render(<ProcessesList processes={[record()]} />);
+    const status = host.querySelector('[data-testid="process-status"]');
+    const line = status?.parentElement;
+    expect(line?.className).toContain("flex-wrap");
+    // And the clock stops being pushed to the right edge once it has wrapped.
+    const duration = host.querySelector('[data-testid="process-duration"]');
+    expect(duration?.className).toContain("max-lg:ml-0");
+  });
+});
+
 describe("the row's type hierarchy", () => {
   it("makes the command the largest text in the row, measured against its siblings", () => {
     // The earlier guard only asserted the command *contains* `text-[12px]`, which stays true when a

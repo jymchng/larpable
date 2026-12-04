@@ -1,5 +1,29 @@
 # Progress
 
+## Two reports from looking at it: an overlap, and the launcher in the bottom half (2026-12-04)
+
+Both were geometric claims, so both were measured rather than reasoned about.
+
+**"Terminal" and "Running" overlap in Processes.** Real, and phone-only. The meta line holds four
+`shrink-0` items behind a 16px indent; at 390px they do not fit. `MetaLine` itself had no
+`shrink-0`, so it shrank while its children kept theirs — "Terminal" overflowed its own box and
+painted across "Running". Measured as a **45x16px** intersection; desktop and 900px showed none,
+which is why reading the classes did not reveal it. The line wraps now, and the clock stops being
+right-aligned once it is on its own line. Re-measured: no intersections at 1500, 900 or 390.
+
+**"All the accordions under Tools are bottom aligned."** Also real, and my previous fix was
+incomplete. The launcher pane is a *sibling* of `panes-row`, not a child, so the row-yields rule I
+added covered `build` and `processes` but not `menu` — the launcher still sat below an empty
+half-screen. Measured: the pane started at **y=409 of an 844px screen** with 31px above the first row.
+With `menu` added to the rule it starts at **y=44** with the rows top-aligned. `inspector` is
+deliberately excluded: that view renders *into* the row.
+
+Guards: `hidesRowFor("menu")` is true and `hidesRowFor("inspector")` is false; the meta line must
+carry `flex-wrap` and the clock `max-lg:ml-0`. All mutation-checked (M27–M29 all observed failing).
+
+Typecheck: `tsc -p tsconfig.json` and `-p tsconfig.node.json`, both clean (run by hand — the Husky
+hook does not fire in a worktree).
+
 ## The verification pass found two regressions I had merged (2026-12-04, latest)
 
 A second independent review (written against `17de42d`, before the appearance round) found two

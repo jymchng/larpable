@@ -78,11 +78,12 @@ describe("the inspector split rule", () => {
 });
 
 describe("the phone stage split", () => {
-  it("makes the row yield the stage to views that live entirely in the band", () => {
-    // Both of these views render only into the bottom region on a phone, so the row has nothing
-    // to paint and must not reserve half the screen for it. Measured at 390x844 before the rule:
-    // row 365 px (nothing painted) + region 365 px; after: row 0, panel 689 px (89 % of the stage).
-    for (const view of ["build", "processes"] as const) {
+  it("makes the row yield the stage to views that render nothing into it", () => {
+    // `build` and `processes` render only into the bottom region; `menu` renders only into
+    // `[data-pane="tools-menu"]`, which is a *sibling* of the row, not a child. In all three every
+    // pane inside the row is hidden, so the row is an empty half-screen. Measured at 390x844:
+    // the launcher pane started at y=409 of 844 — every Tools row pushed into the bottom half.
+    for (const view of ["build", "processes", "menu"] as const) {
       expect(
         hidesRowFor(view),
         `no rule hides the panes-row itself for tools-view="${view}"`,
@@ -90,9 +91,10 @@ describe("the phone stage split", () => {
     }
   });
 
-  it("does not hide the row for the views that live in it", () => {
-    // The guard above must not be satisfied by a rule that quietly breaks Agent or the launcher.
-    for (const view of ["menu", "inspector"] as const) {
+  it("does not hide the row for the one view that does live in it", () => {
+    // `inspector` renders into `[data-pane="inspector"]`, which IS inside the row, so hiding the
+    // row would hide the tool. This guard is the negative case for the rule above.
+    for (const view of ["inspector"] as const) {
       expect(hidesRowFor(view), `tools-view="${view}" hides the panes-row, which lives in it`).toBe(false);
     }
   });
@@ -117,5 +119,15 @@ describe("jumping to a target that lives in the bottom band", () => {
   it("does not rewrite the preference when the band is already open", () => {
     expect(targetNeedsBottomBand("processes", true)).toEqual({ needsBand: true, shouldOpen: false });
     expect(targetNeedsBottomBand("build", true)).toEqual({ needsBand: true, shouldOpen: false });
+  });
+});
+
+describe("the Tools launcher's vertical position", () => {
+  it("renders in the top half of the stage, not the bottom", () => {
+    // The launcher pane is a sibling of the row, so the row must yield for `menu` too — otherwise
+    // the pane is pushed into the bottom half: measured y=409 of an 844px screen, which reads as
+    // "all the accordions are bottom aligned". This asserts the rule; the geometry is in
+    // `scripts/probe-tools-menu-align.mjs`.
+    expect(hidesRowFor("menu")).toBe(true);
   });
 });

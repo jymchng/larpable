@@ -406,21 +406,21 @@
   }
 
   /*
-   * ...and when the stage's view is one that lives *entirely* in the bottom band, the row has
-   * nothing left to paint, so it yields its half of the stage instead of reserving it.
+   * ...and when the stage's view is one that lives *entirely* elsewhere, the row has nothing left
+   * to paint, so it yields its half of the stage instead of reserving it.
    *
-   * `build` and `processes` are both views whose every pane is hidden by the allow-list above;
-   * the region is their whole face. Without this the row still took `flex: 1 1 0%` and the two
-   * split the stage evenly, so a phone showed ~365 px of blank background above a 365 px panel
-   * at 390x844 — the panel reached, but only in the lower half of a screen that had nothing in
-   * its upper half. Measured before and after by `scripts/probe-phone-band-split.mjs`.
+   * `build` and `processes` render only into the bottom region; `menu` renders only into
+   * `[data-pane="tools-menu"]`, a sibling of the row. In all three every pane inside the row is
+   * hidden by the allow-list above, so the row is an empty half-screen. Before this rule a phone
+   * showed ~365 px of blank background above the content at 390x844 — for the process manager that
+   * was a half-height panel, and for the launcher it was every row pushed into the bottom half of
+   * the screen ("all the accordions are bottom aligned", reported 2026-12-04).
    *
-   * This is what the comment above already claimed ("a phone painting the process manager must
-   * not have the panes' row claim the whole stage"); the CSS did not do it. `display: none`, not
-   * `flex: 0`, because nothing in the row is painted in these views — the terminal stays mounted
-   * (its panes are hidden by the allow-list, which is a display rule either way, so a live pty
-   * is untouched).
+   * `inspector` is deliberately absent: its view *does* render into the row, so the row keeps its
+   * half. Measured per view by `scripts/probe-tools-menu-align.mjs` and
+   * `scripts/probe-phone-band-split.mjs`.
    */
+  [data-stage="tools"][data-tools-view="menu"] > [data-testid="panes-row"],
   [data-stage="tools"][data-tools-view="build"] > [data-testid="panes-row"],
   [data-stage="tools"][data-tools-view="processes"] > [data-testid="panes-row"] {
     display: none;
