@@ -1,0 +1,116 @@
+# PRD 09 — implementation plan
+
+Required by `prds/09-concurrent-agents-prd.md` §22 ("Produce an implementation plan before modifying the
+architecture"). Written 2026-02-13, after the investigations §22 items 1–10 asked for.
+
+## The acceptance criterion, quoted
+
+> The fundamental acceptance criterion: **one foreground agent must be able to delegate multiple independent
+> coding tasks, execute them concurrently in isolated Git worktrees within one shared Unkernel workspace, and
+> reliably integrate their results.**
+
+Everything below is ordered by which clause of that sentence it makes true.
+
+## What §22 asked me to inspect, and what I found
+
+| §22 item | Finding |
+| --- | --- |
+| 1–4. Existing runtime, tool registry, foreground runs, streaming | `runAgentLoop` (`src/agent/loop.ts`) is one async `while` over awaited provider turns, driven by `LLMProvider.generate` (`src/llm/types.ts`). Tools are declared with `defineTool` and collected by `toolsFor(context)` (`src/agent/tools/index.ts`), gated on capability ports. The foreground run is `createAgentSession(...).send()`, which appends to a closure-held `history` and holds one in-flight turn (`session.ts:251` throws on a concurrent `send`). Events are *output* of the loop (`AgentEvent`), never input. |
+| 5. Unkernel workspace and filesystem | One `ExecutionEnvironment` per app (`src/env/execution.ts`), with `workspacePath`, `execute`, `executeArgv`, `readFile`, `writeFile`, `listFiles`. All shell work goes through it. There is **no** mechanism to create a second workspace, and §22 forbids wanting one. |
+| 6. Existing git operations and worktrees | **None.** Before this work, `grep -rn worktree src/` returned an ignore-list entry, prose in `orchestration.ts` saying worktrees need a real browser, and `cancellation.ts` comments about *preserving* one. Nothing ran `git worktree add`. This was the single largest real gap behind the acceptance criterion. |
+| 7. State management and persistence | `localStorage` for preferences (`larpable.preferences.v1`, `src/ui/preferences.ts`), IndexedDB for project files (`src/projects/store.ts`). Agent conversation and the task tree are **not** persisted; §6.3 says a browser tab is not durable execution, and the registry's own header says a reload loses the tree. That is accepted, not a gap. |
+| 8. How Web Workers can execute the runtime | They can, but not usefully yet — see the deviation below. |
+| 9. Which state belongs where | Browser: preferences, provider settings, the transcript. Orchestrator: the task tree, the concurrency gate, task→branch mapping. Unkernel: files, processes, git. Recorded below. |
+| 10. Produce a plan | This document. |
+
+## The pre-existing state, stated exactly
+
+`orchestration.ts`, `task-registry.ts`, `worker-protocol.ts`, `cancellation.ts`, `subagent-result.ts` and
+`integration.ts` totalled **2759 lines** with **189 passing tests** and, on `main`, **zero importers outside
+tests**. Every one of them plans against a tree the test builds itself. That is why PRD 09 had no capability
+despite a green suite: *a module plus its tests is not a call path.* Phase 1 exists to fix precisely that, and
+the ordering below reflects it.
+
+Also relevant: `.claude/worktrees/` contains ten stale worktrees (`prd-07`, `prd-08`, `prd-09`, seven
+`agent-*`). `prd-09` is **107 commits behind `origin/main` with no unique commits**; its only artifacts are two
+untracked files superseded by `src/agent/orchestration.ts`. The seven `agent-*` worktrees contain PRD 07
+gateway and sidebar work, **no agent code at all**. So "reviving the agents in `.claude/worktrees/`" has no
+content to revive: PRD 09 is built forward from `main`. This is recorded because the goal asked for a revival
+and the honest answer is that there is nothing there.
+
+## Deviations from the PRD, each stated rather than buried
+
+### Worker hosting (§6): an injected runner, not a Web Worker
+
+§6 wants orchestration kept off the UI thread. I run each subagent in a **`SubagentRunner`** — an injected
+interface implemented by an ordinary async function that calls `runAgentLoop` — rather than inside a `Worker`.
+
+Reasoning:
+- `runAgentLoop` is already asynchronous and spends its time awaiting the provider and the guest. It does not
+  block the UI thread; a Worker would add a serialisation boundary without removing an existing block.
+- A Worker cannot hold the live ports `ToolContext` needs (`ExecutionEnvironment`, `BuildPort`,
+  `PreviewPort`, `BrowserPort` — objects with methods and subscriptions). §6.2's own advice is to "use
+  references to workspace resources", and the only practical reference across a Worker boundary is a proxy
+  layer that does not exist.
+- §6.3 says a Worker "does not provide durable execution", so correctness does not live there regardless.
+- The runner is the *only* thing a real Worker host would have to implement (post `START`, stream `PROGRESS`,
+  return a result). So this is a deferred implementation detail, not a design change, and swapping it in later
+  touches one factory.
+
+What is **not** deferred: the concurrency limit, the dependency gate, the lifecycle, cancellation
+propagation, failure isolation, worktree isolation and evidence-based classification are all enforced in the
+host, unchanged, whatever runs the work.
+
+### Blocking `spawn_subagent`
+
+`spawn_subagent` waits for its tasks to settle (bounded, default 120 s). §4 says the foreground agent "must
+remain active while its subagents execute" and "should not unnecessarily block". The conversation is not
+blocked — the foreground is inside one tool call, as it is for `build_project` — and the subagents run
+concurrently with each other. What genuinely is not done: handing control back to the model mid-task so it can
+do its own work in parallel. `list_subagents` exists so a bounded wait is honest rather than silently lossy.
+This is the largest remaining deviation and it is stated in the module header too.
+
+## Order of work, by acceptance-criterion clause
+
+| # | Work | Makes true | State |
+| --- | --- | --- | --- |
+| 1 | `src/agent/subagent-host.ts` — the production call path | "one foreground agent must be able to delegate" | **done**, 24 tests |
+| 2 | `src/agent/tools/subagents.ts` — `spawn_subagent`, `list_subagents`, gated on a port | "delegate multiple independent coding tasks" | **done**, 16 tests |
+| 3 | `src/agent/worktree.ts` — allocate/validate/cleanup per §8 | "in isolated Git worktrees" | **done**, 26 tests |
+| 4 | Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired in `session.ts` | "execute them concurrently" | in progress |
+| 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | in progress |
+| 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path | observability for all of the above | pending |
+| 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | pending |
+
+Phases are ordered so that **concurrency and worktree isolation are validated before the UI**, as §22
+requires.
+
+## State ownership (§22 item 9)
+
+- **Browser**: preferences (concurrency limit, delegation on/off), provider/model/key, the rendered
+  transcript. Losing it loses convenience, not work.
+- **Orchestrator (the host)**: the task tree, the gate's running set, which branch belongs to which task, the
+  abort controllers. Authoritative for "what is running", never for "what the files say".
+- **Unkernel guest**: files, processes, git refs and worktrees. Authoritative for "what actually happened" —
+  which is why §10 derives status from commits and changed files rather than from a subagent's summary.
+- **Not persisted anywhere**: the task tree. A reload loses it (§6.3). `reconcile` exists instead of a resume.
+
+## Boundaries I will not cross (§22's prohibitions)
+
+- No second agent runtime: subagents call the same `runAgentLoop` with the same `toolsFor`.
+- No separate Unkernel workspaces: one guest, many git worktrees (§8).
+- No separate clones: worktrees, which share the object database (§8.1).
+- No shared working tree: `validateWorktreePath` refuses anything that would let two tasks share one.
+- No Worker memory as source of truth: the registry is, in the browser's own memory.
+- No automatic merge: `planCleanup` has no override, and `integration.ts` returns candidates and blockers for
+  the foreground to act on.
+
+## How each phase is verified
+
+Every phase: unit tests **plus a mutation check** (revert the guard, observe the failure, restore, observe the
+pass), because a green suite over an untested guard is the specific mistake this repo's evidence doc records
+repeatedly. Any mutation that survives is reported in the commit message rather than glossed.
+
+The end-to-end criterion is verified last and for real: one foreground agent, a scripted provider, three
+independent tasks, three distinct worktrees inside one guest, results classified and surfaced for
+integration. If that cannot be run in this environment, it will be said plainly rather than implied.
