@@ -174,3 +174,28 @@ It means the 200 new tests and everything they touch pass together, in one proce
 surprises. It does **not** mean PRD 09 works in a real guest: every one of those tests uses a fake git port,
 a `FakeEnvironment`, or a scripted runner. The gap this document opens with — "no browser, no Unkernel
 guest, no real model" — is unchanged by a green suite.
+
+## Two §14 gaps and one §12 lie, found by auditing the PRD against the code (2026-12-05)
+
+Reading `prds/09-concurrent-agents-prd.md` clause by clause against what is actually implemented — rather
+than against the phase table, which said "done" — turned up three things. Recorded because the phase table
+was the reason they were invisible.
+
+**§14.2 Agent Details is partially implemented.** The requirement lists ten fields per subagent: task
+description, status, progress, tool calls, current activity, working directory, branch, changed files, test
+results, final result. The panel shows status, branch, worktree path, a progress *count*, changed files,
+the summary and the reasons. Missing: the task description (the registry has it in `prompt`, the view model
+drops it), the individual progress messages (only a count and the last message are kept), tool calls, and
+the test report (`SubagentResult.tests` has `executed`/`passed`/`failed` and the view model discards it).
+
+**§14.3 Activity Compression is not implemented at all.** No grouping exists; `steps` is a number.
+
+**§12's instruction delivery is a lie in the API.** `host.instruct()` returns `{ ok: true, command }` after
+checking the task is running — and **nothing delivers the command**. `runAgentLoop` has no inbound seam, and
+`SubagentRunner.run` never receives one. So `instruct` reports success while the instruction is dropped.
+That is worse than an unimplemented feature, because a caller cannot tell the difference. Two things are
+being done about it: `instruct` must not claim success it cannot deliver, and the loop needs a real seam
+before the claim can be restored.
+
+Also in the audit: `InstruseOutcome` — a typo in an exported type of the host's public API (`instruct`'s
+return type), misspelled in both the definition and the single use. Fixed.
