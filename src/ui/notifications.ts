@@ -56,8 +56,6 @@ export const BOOTING_MESSAGE = "Preparing systems…";
 
 export interface NotificationInput {
   environment: EnvironmentSnapshot;
-  /** The boot's current stage word, when one is in flight (`use-environment.status`). */
-  bootStage: string | null;
   build: BuildStatus;
   preview: PreviewPhase;
   app?: AppPreviewState | undefined;
@@ -87,16 +85,17 @@ function buildNotification(status: BuildStatus): Notification | null {
  * `idle` and `stopped` say nothing. A machine that has not been asked to boot is not news, and a
  * machine the user shut down is an action they just took — announcing it back to them is noise.
  */
-function machineNotification(snapshot: EnvironmentSnapshot, stage: string | null): Notification | null {
+function machineNotification(snapshot: EnvironmentSnapshot): Notification | null {
   switch (snapshot.status) {
     case "initializing":
     case "booting":
-      // One short, unchanging sentence, deliberately ignoring `stage`. The stage is a chain of
+      // One short, unchanging sentence. It used to narrate the boot's `stage`, a chain of
       // implementation words — "boot: Booting debian: compile", then "…: compiled", then
-      // "shell: Verifying shell execution" — and each one used to replace the last, so the user
-      // met a stream of nearly-identical blue toasts narrating the kernel's own internals.
-      // Nothing in that chain is actionable and none of it changes what the user can do (wait),
-      // so it stays available in the debug popover and the toast says only what is happening.
+      // "shell: Verifying shell execution" — each replacing the last, so the user met a stream of
+      // nearly-identical blue toasts about the kernel's own internals. Nothing in that chain was
+      // actionable and none of it changed what the user can do (wait), so the parameter is gone
+      // rather than merely ignored: a stage that cannot be passed in cannot leak back into the
+      // sentence. The stage remains available in the debug popover, where facts belong.
       return { id: "machine", message: BOOTING_MESSAGE, tone: "info" };
     case "ready":
       // Green, and one line: the details (distro, CPUs, memory) are facts, and they are in the
@@ -181,7 +180,7 @@ function netlifyNotification(status: NetlifyStatus): Notification | null {
  */
 export function notificationsFor(input: NotificationInput): readonly Notification[] {
   return [
-    machineNotification(input.environment, input.bootStage),
+    machineNotification(input.environment),
     buildNotification(input.build),
     previewNotification(input.preview),
     appNotification(input.app),

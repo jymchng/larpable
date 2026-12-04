@@ -1,91 +1,92 @@
 /**
- * Measure the landing header's painted background in real Chromium.
+ * Measure the painted background of every header, on every surface, in real Chromium.
  *
- * "Transparent" is a claim about the computed colour, not about the absence of a class in the
- * markup — an ancestor or a CSS rule can paint it. So this reads what the browser actually
- * resolved at the header, its ancestors, and behind it.
+ * "Transparent" is a claim about the computed colour, not about the absence of a class in the markup —
+ * an ancestor or a CSS rule can paint it, and a header that is transparent on Home can be opaque in the
+ * workspace. So this walks all five surfaces (`?surface=` is the app's own deep link) and reads what the
+ * browser actually resolved at each header.
+ *
+ * ## The defect this probe had, and why it now exits non-zero
+ *
+ * The first version passed whenever it found no opaque header — including when it found *no header at
+ * all*, which is what happened when the dev server was down. It printed "PASS: every shell-chrome header
+ * paints nothing" against a blank page, and that vacuous PASS was nearly committed as evidence. A
+ * measurement that cannot fail is not evidence, so:
+ *
+ *   - exit 0 → every header on every surface paints nothing, and at least one header was found;
+ *   - exit 1 → some header paints something opaque (the reported defect);
+ *   - exit 2 → BLOCKED: no header was found anywhere, so nothing was measured.
  */
 import { chromium } from "playwright-core";
 
-const URL = process.env.PROBE_URL ?? "http://127.0.0.1:5199/";
+const BASE = process.env.PROBE_URL ?? "http://127.0.0.1:5199/";
+const SURFACES = ["landing", "projects", "workspace", "connectors", "settings"];
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
 
-await page.goto(URL, { waitUntil: "networkidle", timeout: 90_000 }).catch(() => undefined);
-await page.waitForTimeout(4_000);
+const transparent = (color) =>
+  color === "transparent" || color === "rgba(0, 0, 0, 0)" || /rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)/.test(color);
 
-const report = await page.evaluate(() => {
-  const transparent = (color) =>
-    color === "transparent" || color === "rgba(0, 0, 0, 0)" || /rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)/.test(color);
-
-  const describe = (element) => {
-    if (element === null) return null;
-    const style = getComputedStyle(element);
-    return {
-      tag: element.tagName.toLowerCase(),
-      surface: element.getAttribute("data-surface") ?? null,
-      shellChrome: element.hasAttribute("data-shell-chrome"),
-      background: style.backgroundColor,
-      backgroundImage: style.backgroundImage === "none" ? null : style.backgroundImage.slice(0, 60),
-      backdropFilter: style.backdropFilter === "none" ? null : style.backdropFilter,
-      borderBottom: `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`,
-      transparent: transparent(style.backgroundColor) && style.backgroundImage === "none",
-    };
-  };
-
-  const surfaces = [...document.querySelectorAll("[data-surface]")].map((element) => element.getAttribute("data-surface"));
-  const WORKSPACE = "workspace";
-  const headers = [...document.querySelectorAll("header")].map((header) => {
-    const box = header.getBoundingClientRect();
-    return { ...describe(header), visible: box.width > 0 && box.height > 0, top: Math.round(box.top), height: Math.round(box.height) };
+/** Every visible header on the current surface, with what it paints. */
+const measure = () =>
+  page.evaluate(() => {
+    const isTransparent = (color) =>
+      color === "transparent" || color === "rgba(0, 0, 0, 0)" || /rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)/.test(color);
+    return [...document.querySelectorAll("header")].map((header) => {
+      const style = getComputedStyle(header);
+      const box = header.getBoundingClientRect();
+      return {
+        surface: header.closest("[data-surface]")?.getAttribute("data-surface") ?? null,
+        shellChrome: header.hasAttribute("data-shell-chrome"),
+        testid: header.getAttribute("data-testid") ?? null,
+        visible: box.width > 0 && box.height > 0,
+        background: style.backgroundColor,
+        backgroundImage: style.backgroundImage === "none" ? null : style.backgroundImage.slice(0, 60),
+        backdropFilter: style.backdropFilter === "none" ? null : style.backdropFilter,
+        borderBottom: `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`,
+        transparent: isTransparent(style.backgroundColor) && style.backgroundImage === "none",
+      };
+    });
   });
 
-  // What is painted *behind* the header at its centre: walk down from the topmost element.
-  const centre = document.elementFromPoint(window.innerWidth / 2, 24);
-  const behindChain = [];
-  for (let element = centre; element !== null && behindChain.length < 6; element = element.parentElement) {
-    behindChain.push(describe(element));
+let found = 0;
+const opaque = [];
+
+for (const surface of SURFACES) {
+  const url = `${BASE}?surface=${surface}`;
+  await page.goto(url, { waitUntil: "networkidle", timeout: 90_000 }).catch(() => undefined);
+  await page.waitForTimeout(2_500);
+  const headers = await measure();
+  const visible = headers.filter((header) => header.visible);
+  found += visible.length;
+
+  console.log(`\n=== ?surface=${surface} === (${String(visible.length)} visible header(s))`);
+  for (const header of visible) {
+    const id = header.testid ?? (header.shellChrome ? "[data-shell-chrome]" : header.surface ?? "?");
+    console.log(`  ${id} bg=${header.background} img=${String(header.backgroundImage)} backdrop=${String(header.backdropFilter)} border-b=${header.borderBottom}`);
+    if (!header.transparent) opaque.push({ surface, id, ...header });
   }
-
-  return {
-    surfaces,
-    shellChromeHeaders: headers.filter((header) => header.shellChrome),
-    allHeaders: headers,
-    behindChain,
-    bodyBackground: getComputedStyle(document.body).backgroundColor,
-  };
-});
-
-console.log("surfaces present:", JSON.stringify(report.surfaces));
-console.log("body background:", report.bodyBackground);
-console.log("\n=== header[data-shell-chrome] ===");
-for (const header of report.shellChromeHeaders) {
-  console.log(JSON.stringify(header, null, 2));
-}
-console.log("\n=== all headers (visible?) ===");
-for (const header of report.allHeaders) {
-  console.log(`${header.tag} surface=${String(header.surface)} visible=${String(header.visible)} bg=${header.background} img=${String(header.backgroundImage)} border-b=${header.borderBottom}`);
-}
-console.log("\n=== painted behind the top centre ===");
-for (const element of report.behindChain) {
-  if (element === null) continue;
-  console.log(`${element.tag} surface=${String(element.surface)} bg=${element.background} img=${String(element.backgroundImage)}`);
+  if (visible.length === 0) console.log("  (no visible header on this surface)");
 }
 
-const opaqueShellHeaders = report.shellChromeHeaders.filter((header) => !header.transparent);
-const opaqueVisible = report.allHeaders.filter((header) => header.visible && !header.transparent);
 console.log("\n=== verdict ===");
-console.log("shell-chrome headers found:", report.shellChromeHeaders.length);
-console.log("opaque shell-chrome headers:", opaqueShellHeaders.length);
-console.log("opaque VISIBLE headers (any kind):", opaqueVisible.length, opaqueVisible.map((h) => `${h.surface ?? "shell"} ${h.background} img=${String(h.backgroundImage)} backdrop=${String(h.backdropFilter)}`));
-console.log(
-  opaqueShellHeaders.length === 0
-    ? "PASS: every shell-chrome header paints nothing (transparent)"
-    : `FAIL: ${opaqueShellHeaders.map((header) => `${header.surface ?? "?"} ${header.background}`).join(", ")}`,
-);
+if (found === 0) {
+  // The failure that shipped as a PASS once. Nothing was measured, so nothing can be concluded.
+  console.log("BLOCKED: no visible header was found on any surface — nothing was measured.");
+  console.log("Is the dev server up? (PROBE_URL=%s)", BASE);
+  await browser.close();
+  process.exit(2);
+}
+console.log(`visible headers measured: ${found}`);
+console.log(`opaque headers: ${opaque.length}`, opaque.map((header) => `${header.surface}/${header.id} ${header.background} img=${String(header.backgroundImage)} backdrop=${String(header.backdropFilter)}`));
 console.log("page errors:", errors.length === 0 ? "none" : errors.slice(0, 2));
-
+console.log(
+  opaque.length === 0
+    ? "PASS: every visible header on every surface paints nothing (transparent)"
+    : "FAIL: a header paints a background",
+);
 await browser.close();
+process.exit(opaque.length === 0 ? 0 : 1);

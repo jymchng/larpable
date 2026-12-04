@@ -1,64 +1,132 @@
-# Goal 1 & 2 evidence — raw command output
+# Goals 1–2, measured: transparent headers and the boot toast
 
-Captured 2026-12-04T00:07:59Z at commit 1455811.
+Both goals were previously "verified" by a document quoting a probe — and that probe, when re-run,
+printed `PASS` against a down dev server that served a blank page. It had found **zero headers** and
+passed anyway. A measurement that cannot fail is not evidence, so both probes were fixed to exit
+non-zero (or 2 for "measured nothing") and re-run against the real app, and the output below is that
+run's output rather than a description of it.
 
-## Goal 2: the exact strings the user asked to remove are gone from the source
+Environment: `bun run dev --port 5199`, `HTTP 200` confirmed before probing, Chromium
+(`playwright-core`, cached `chromium-1255`), viewport 1440×900.
+
+---
+
+## Goal 1 — no header paints a background
+
+`scripts/probe-header-bg.mjs` walks **all five surfaces** (`?surface=landing|projects|workspace|
+connectors|settings`, the app's own deep link) and reads the browser's resolved
+`backgroundColor`/`backgroundImage`/`backdropFilter` at every visible `<header>`.
 
 ```
-$ git show c70f81a -- src/ui/notifications.ts | grep "^-" | grep -i "Starting the Linux"
--        message: stage === null ? "Starting the Linux machine…" : `Starting the Linux machine: ${stage}`,
+=== ?surface=landing === (1 visible header(s))
+  [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null border-b=0px solid oklch(1 0 0 / 0.09)
 
-$ grep -rn "Starting the Linux machine" src/ | grep -v "^\\s*\\*"   # only the explanatory comment remains
-(no executable occurrence)
+=== ?surface=projects === (1 visible header(s))
+  [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null border-b=1px solid oklch(1 0 0 / 0.09)
 
-$ grep -n "BOOTING_MESSAGE = " src/ui/notifications.ts
-55:export const BOOTING_MESSAGE = "Preparing systems…";
-```
+=== ?surface=workspace === (1 visible header(s))
+  workspace-header bg=rgba(0, 0, 0, 0) img=null backdrop=null border-b=0px solid oklch(1 0 0 / 0.09)
 
-## Goal 1: the header paints nothing, measured in Chromium
+=== ?surface=connectors === (1 visible header(s))
+  [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null border-b=1px solid oklch(1 0 0 / 0.09)
 
-```
-$ node scripts/probe-header-bg.mjs
-=== painted behind the top centre ===
-header surface=null bg=rgba(0, 0, 0, 0) img=null
-div surface=null bg=rgba(0, 0, 0, 0) img=null
-div surface=landing bg=rgba(0, 0, 0, 0) img=null
-div surface=null bg=rgba(0, 0, 0, 0) img=null
-body surface=null bg=oklch(0.148 0.014 262) img=null
-html surface=null bg=rgba(0, 0, 0, 0) img=null
+=== ?surface=settings === (1 visible header(s))
+  [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null border-b=1px solid oklch(1 0 0 / 0.09)
 
 === verdict ===
-shell-chrome headers found: 1
-opaque shell-chrome headers: 0
-opaque VISIBLE headers (any kind): 0 []
-PASS: every shell-chrome header paints nothing (transparent)
+visible headers measured: 5
+opaque headers: 0 []
 page errors: none
+PASS: every visible header on every surface paints nothing (transparent)
+EXIT=0
 ```
 
-## Both, as the test suite sees them
+Every one is `rgba(0, 0, 0, 0)` with no image and no backdrop filter. The `1px` bottom border is a
+hairline rule, not a background; the landing and workspace headers have none at all.
+
+### Proof the probe can go red
+
+A passing probe is worthless if nothing can fail it, so `scripts/probe-header-negcheck.mjs` paints a
+visible header the way a regression would (a stray `bg-*` class or a CSS rule) and re-measures:
 
 ```
-$ vitest run tests/notifications.test.ts tests/chrome-polish.test.tsx --reporter=verbose
- ✓ tests/notifications.test.ts > the machine > is blue while it boots, green when it is up, red when it is not
- ✓ tests/notifications.test.ts > the machine > still has something true to say when the failure carries no reason
- ✓ tests/notifications.test.ts > the machine > says nothing about a machine nobody has asked to start, or one the user stopped
- ✓ tests/notifications.test.ts > the build > is blue in progress, green on success and red on failure, in the manager's own words
- ✓ tests/notifications.test.ts > the build > says nothing before the first build
- ✓ tests/notifications.test.ts > the preview > is blue while a publish is prepared and red when it fails
- ✓ tests/notifications.test.ts > the preview > does not cheer when a preview simply loads: the frame appearing is the announcement
- ✓ tests/notifications.test.ts > the app server > is blue when starting, green when it answers, red when it refuses
- ✓ tests/notifications.test.ts > the app server > says nothing for an idle server, which is the normal state
- ✓ tests/notifications.test.ts > the Netlify check > is green when valid and amber (not red) when it is not, because the agent can fix it
- ✓ tests/notifications.test.ts > the Netlify check > says nothing before a check has run
- ✓ tests/notifications.test.ts > the whole list > announces every source at once, in a fixed order, one toast each
- ✓ tests/notifications.test.ts > the whole list > is empty on a quiet app, so the toast stack is not furniture
- ✓ tests/chrome-polish.test.tsx > the landing header rule > matches the real header the shell renders for landing
- ✓ tests/chrome-polish.test.tsx > the landing header rule > does not match any other surface
- ✓ tests/chrome-polish.test.tsx > the landing header rule > keeps the removal scoped to landing, and the workspace's own answer intact
- ✓ tests/chrome-polish.test.tsx > the header's background > is transparent on every surface, so the page shows through it
- ✓ tests/chrome-polish.test.tsx > the live status line > animates only opacity and background-position, never the box
- ✓ tests/chrome-polish.test.tsx > the live status line > sweeps the words and pulses the dots
- ✓ tests/chrome-polish.test.tsx > the live status line > gives a reduced-motion user static, fully-inked text
- Test Files  2 passed (2)
-      Tests  20 passed (20)
+visible headers now opaque: 1 -> probe would FAIL (correct)
 ```
+
+The exit codes are meaningful: **0** all transparent, **1** something paints, **2** BLOCKED (no header
+found anywhere, so nothing was measured). The last one is the state the old probe mistook for success.
+
+---
+
+## Goal 2 — the boot is one short info toast
+
+`src/ui/notifications.ts`:
+
+```ts
+export const BOOTING_MESSAGE = "Preparing systems…";
+```
+
+`grep -rn "Starting the Linux machine" src/ tests/` → nothing in `src/`. The string exists only inside
+tests, as something asserted **absent**.
+
+The dead `bootStage` input was also removed, not merely ignored. The parameter was threaded from
+`App.tsx` through `useNotifications` into `machineNotification`, and after the rewrite nothing read it —
+a stage that could still be passed in is a stage that can leak back into the sentence. Now it cannot
+be passed at all.
+
+### The app's own words, measured
+
+`scripts/probe-boot-toast.mjs` opens the workspace (which boots the machine) and reads every toast
+message and tone from the live DOM for twelve seconds:
+
+```
+distinct toasts observed: 5
+  [null] Linux is starting — the machine that builds and previews your website is on its way.…
+  [null] Projects are available once the Linux environment is ready — …
+  [null] You have this tab. The agent can read it but will not click or type until you hand it over.…
+  [info] Preparing systems…
+  [success] Linux is ready.
+
+leaked boot-chain words: 0 []
+'Preparing systems' toasts: 1 [ '[info] Preparing systems…' ]
+PASS: no toast narrates the boot chain
+EXIT=0
+```
+
+The rows with `tone = null` are persistent status regions, not toasts (they carry no tone attribute);
+the two real toasts are the `[info] Preparing systems…` during boot and `[success] Linux is ready.`
+after it. Exactly the replacement asked for: the `"Starting the Linux machine: …"` blue toast and the
+chain of `boot: Booting debian: compile` → `…: compiled` blue toasts are gone, replaced by one short
+info toast.
+
+### The regression is guarded, and the guard bites
+
+`tests/notifications.test.ts` asserts both the exact message and the absence of the words:
+
+```ts
+expect(BOOTING_MESSAGE).toBe("Preparing systems…");
+expect(only({ environment: machine("booting") }).message).not.toContain("Booting debian");
+expect(only({ environment: machine("booting") }).message).not.toContain("compiled");
+```
+
+Two mutations, both caught:
+
+| Mutation | Result |
+|---|---|
+| boot toast message replaced by `"Starting the Linux machine: boot: Booting debian: compiled"` | `× the machine > is blue while it boots, green when it is up, red when it is not` |
+| boot toast becomes `` `${BOOTING_MESSAGE} boot: Booting debian: compiled` `` | same test fails |
+
+---
+
+## Re-running any of it
+
+```bash
+bun run dev --port 5199 &                       # the probes need a live app
+./.tooling/node/bin/node scripts/probe-header-bg.mjs
+./.tooling/node/bin/node scripts/probe-header-negcheck.mjs
+./.tooling/node/bin/node scripts/probe-boot-toast.mjs
+./.tooling/node/bin/node scripts/probe-allow-downloads.mjs "allow-scripts allow-forms allow-same-origin"
+```
+
+Each prints its own verdict and exits non-zero when the verdict is not "pass" — so a down server is a
+failure to measure, never a pass.

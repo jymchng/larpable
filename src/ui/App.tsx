@@ -297,7 +297,6 @@ export function App() {
   const toast = useToast();
   useNotifications(toast.raise, {
     environment: environment.snapshot,
-    bootStage: environment.stage,
     build: build.status,
     preview: preview.phase,
     app: appPreview.state,

@@ -42,7 +42,6 @@ describe("the machine's state is announced once", () => {
     );
     const notes = notificationsFor({
       environment: { ...INITIAL_ENVIRONMENT, status: "booting" },
-      bootStage: "compiled",
       build: { kind: "none" },
       preview: { kind: "idle" },
       app: undefined,

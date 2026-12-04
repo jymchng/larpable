@@ -23,7 +23,6 @@ import type { NetlifyStatus } from "../src/ui/status-bar";
  */
 const quiet: NotificationInput = {
   environment: { ...INITIAL_ENVIRONMENT, status: "idle" },
-  bootStage: null,
   build: { kind: "none" },
   preview: { kind: "idle" },
   app: undefined,
@@ -68,16 +67,20 @@ const appStates: Record<string, AppPreviewState> = {
 
 describe("the machine", () => {
   it("is blue while it boots, green when it is up, red when it is not", () => {
-    expect(only({ environment: machine("booting"), bootStage: "rooting…" })).toMatchObject({
+    expect(only({ environment: machine("booting") })).toMatchObject({
       id: "machine",
       tone: "info",
       message: BOOTING_MESSAGE,
     });
-    // The stage is ignored on purpose: it is an implementation chain ("boot: Booting debian:
-    // compile", "shell: Verifying shell execution") and each step used to replace the last, so a
-    // boot narrated the kernel's internals through a series of near-identical blue toasts.
+    // The boot's stage cannot reach the sentence at all: the input no longer has the field. It is
+    // an implementation chain ("boot: Booting debian: compile", "shell: Verifying shell
+    // execution"), each step used to replace the last, so a boot used to narrate the kernel's
+    // internals through a series of near-identical blue toasts.
     expect(only({ environment: machine("initializing") }).message).toBe(BOOTING_MESSAGE);
-    expect(only({ environment: machine("booting"), bootStage: "boot: Booting debian: compiled" }).message).toBe(BOOTING_MESSAGE);
+    // The exact string the user asked to be rid of, asserted absent from the only thing the app
+    // says while booting.
+    expect(only({ environment: machine("booting") }).message).not.toContain("Booting debian");
+    expect(only({ environment: machine("booting") }).message).not.toContain("compiled");
     expect(BOOTING_MESSAGE).toBe("Preparing systems…");
     expect(only({ environment: machine("ready") })).toMatchObject({
       tone: "success",
