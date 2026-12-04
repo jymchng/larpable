@@ -58,7 +58,7 @@ console.log("BUILD=" + buildClicked);
 
 // Wait for the frame: the preview exists only after a build produced output.
 const framed = await page
-  .waitForFunction(() => document.querySelectorAll("iframe").length > 0, null, { timeout: 600_000 })
+  .waitForFunction(() => document.querySelectorAll("iframe").length > 0, null, { timeout: 1_200_000 })
   .then(() => true)
   .catch(() => false);
 console.log("FRAME_PRESENT=" + framed);
