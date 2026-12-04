@@ -130,3 +130,40 @@ bun run dev --port 5199 &                       # the probes need a live app
 
 Each prints its own verdict and exits non-zero when the verdict is not "pass" — so a down server is a
 failure to measure, never a pass.
+
+---
+
+## Re-measured 2026-12-03, after ~30 further commits
+
+Both claims were verified live again rather than left at their original result, because a large amount
+of unrelated code landed in between and an evidence file that is never re-run is just a historical note.
+
+**Header (goal 1)** — `PROBE_URL=http://127.0.0.1:5174/ node scripts/probe-header-bg.mjs` → `EXIT=0`:
+
+```
+?surface=landing    [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null
+?surface=projects   [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null
+?surface=workspace  workspace-header    bg=rgba(0, 0, 0, 0) img=null backdrop=null
+?surface=connectors [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null
+?surface=settings   [data-shell-chrome] bg=rgba(0, 0, 0, 0) img=null backdrop=null
+
+visible headers measured: 5
+opaque headers: 0 []
+page errors: none
+PASS
+```
+
+**Boot toast (goal 2)** — `node scripts/probe-boot-toast.mjs` → `EXIT=0`:
+
+```
+[info] Preparing systems…
+[success] Linux is ready.
+leaked boot-chain words: 0 []
+'Preparing systems' toasts: 1
+PASS: no toast narrates the boot chain
+```
+
+Note on the surface names: these probes now walk `landing|projects|workspace|connectors|settings`. An
+earlier run used `?surface=status`, which the app silently falls back to the default surface for — a
+probe that asks for a surface that no longer exists measures the default one twice and calls it coverage.
+The shipped vocabulary is pinned by `tests/surface.test.ts`, which is what caught it.
