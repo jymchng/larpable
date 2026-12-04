@@ -249,7 +249,20 @@ describe("App supplies the agents body", () => {
     expect(props).toMatch(/capacity=\{chat\.subagentCounts\}/);
     // §14's unavailable notice is still driven by the delegation preference, not hard-coded.
     expect(props).toMatch(/unavailableReason=\{/);
-    expect(props).toContain("delegationEnabled");
+    // …and the reason appears only when delegation is *off*: `delegationEnabled ? null : "…"`.
+    // Asserting only that the prop is wired would let an inverted ternary (a notice shown while
+    // delegation works, and none when it is off) pass, which is the mistake worth catching.
+    expect(props).toMatch(/delegationEnabled\s*\?\s*null\s*:\s*"Delegation is switched off/);
+
+    // And the map is the one the inspector renders, with the tab read from (and written back
+    // to) the preferences — otherwise the body exists and is never shown, or its selection is
+    // never persisted.
+    expect(appSource).toMatch(/bodies=\{inspectorBodies\}/);
+    expect(appSource).toMatch(/tab=\{preferences\.inspectorTab\}/);
+    expect(appSource).toMatch(/updatePreferences\(\{ inspectorTab: tab \}\)/);
+    // `inspectorBodies` is a single object literal whose keys are the tab kinds; if the agents
+    // key were missing the inspector would render an empty wrapper for that tab.
+    expect(/const inspectorBodies = \{([^]*?)\n  \};/.exec(appSource)?.[1] ?? "").toContain("agents:");
   });
 
   it("hides cancel until a session host exists, so the button is never offered with nothing behind it", () => {
