@@ -2105,10 +2105,33 @@ Three of my own tests were green for the wrong reason and a mutation sweep found
 One mutation survives by design: deleting the host's own `signal.aborted` check still reports `cancelled`,
 because `task-registry.ts` refuses to move a terminal task (§5.1). Two layers, documented in the test.
 
+### Since then (2026-12-05, later the same day)
+
+The list above was accurate when written and is now done except the last item:
+
+- **§7/§15 settings.** `maxConcurrent` and the delegation switch are persisted preferences with validated
+  reads (`parseSubagentPreferences` clamps rather than rejects: 99→12, 0→1, 3.7→3, a non-number → the
+  default), read at the one seam that can act on them (`subagentPortFor`/`subagentDelegationFor`), and
+  exposed in Settings. Deliberately *not* preferences: worktree isolation (§8.1) and automatic merge (§11.2).
+- **§14 pane, mounted.** `SubagentsPanel` is the **Agents** inspector tab, fed from the host the session
+  built via `useAgentChat` — which subscribes to the host and re-reads the tree on change, rather than
+  reading a mutable buffer during render (the freeze `App.tsx` already records for the console panel). Cancel
+  is omitted entirely before a session exists, so the pane offers no button that would do nothing.
+- **§11 reachable.** `review_integration` was written, tested and **never built**, because the session had no
+  integration port — the tool was unreachable and the foreground agent would have merged blind. Now
+  `environmentIntegrationProbe` supplies the facts, and a test asserts the tool is in a real session's tool
+  set. The probe reports a failed git read as *absent*, never empty; an empty `ancestorsOfHead` is a claim
+  that the head commit is the root commit.
+- **A doc comment was wrong.** `AgentSessionOptions.delegation` said "default: on"; the code builds no host
+  unless asked. The behaviour is right (the app's `subagentDelegationFor` is the default that matters, and it
+  is on for a user who has not switched it off) and the comment now says what happens.
+
 ### Next
 
-- Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired into `createAgentSession`.
-- Concurrency + delegation settings (§7, §15), validated on read.
-- The React pane over `subagent-view.ts`.
-- Integration review (§11): surface candidates and blockers; never auto-merge.
-- The acceptance criterion end to end: one foreground agent, three tasks, three worktrees, integrated.
+- **Nothing in PRD 09 has run in a real guest.** Every git fact, worktree and subagent loop is proved through
+  an injected port or a `FakeEnvironment`. The acceptance criterion is proved end to end *in tests*
+  (`tests/prd09-end-to-end.test.ts`) and not in the Unkernel guest.
+- `review_integration`'s probe is exercised only through a fake `GitPort`, never against a real repository.
+- A workspace that is not a git repository fails every delegated task at worktree allocation. Deliberate
+  (§8: a subagent never works in the shared tree) and reported rather than silent, but it means "delegation
+  on" is not "delegation works everywhere".
