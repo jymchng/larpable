@@ -1,5 +1,47 @@
 # Progress
 
+## The standing test failures were real bugs (2026-12-03)
+
+Nine suites had been recorded as "pre-existing, not mine" for sessions. That label was already known to
+be wrong once (the icon-button focus rings were 29 real findings). Working through them found a genuine
+product bug and six stale suites, and they all shared **one root cause**: the information-architecture
+remediation of 2026-12-01 (`50d5f16`, "feat: improve ui", 304 lines out of `dashboard.tsx`) removed the
+debug popover and made System Status a *section of Settings* rather than its own surface. The tests were
+never updated.
+
+**The real bug.** `environment-panel.tsx` suppressed its support warning under `compact ? null :`, on the
+stated grounds that "the popover's Requirements section already lists these problems". That section was
+removed at the user's request — `system-status.tsx` says so in its own header — and the panel's only
+remaining caller is System Status, which passes `compact`. So **a browser that cannot boot the machine
+was told so nowhere**: the canonical "is everything working?" page said nothing and offered boot and
+self-test controls that cannot work. Offering a button that cannot work is the silent failure PRD §5.3
+forbids. Fixed; two mutations caught (restoring the suppression, softening the wording).
+
+**The stale suites**, each retargeted at what shipped rather than deleted, because their intent was
+still right and is what a later refactor would undo:
+
+| Suite | Was asserting | Now asserts |
+|---|---|---|
+| `debug-popover` | the removed `DEBUG_POPOVER_ID` dialog | System Status owns each fact once |
+| `dashboard-regions` | the popover id in the shell | the shell does *not* carry it |
+| `status-dot` | `requirementsTone(count)` 3-tone dot | `overallHealth` 4-state verdict |
+| `surface` | a sixth `"status"` surface | the five that exist; status is a Settings section |
+| `unkernel-environment` | the whole shell env object | the facts (PS1 / PROMPT_COMMAND) it cares about |
+| `first-run-readiness` | `{kind:"status"}`, "System Status" | `{kind:"diagnostics"}`, "Settings diagnostics" |
+| `landing` (gallery) | all ≥8 templates on one page | page size 6; page 2 holds the rest; filter resets page |
+
+Two findings worth keeping:
+
+- **`overallHealth` had no test at all.** That is *how* the removal of its predecessor went unnoticed.
+  It now has seven, and four mutations are caught (unsupported browser reported ready; idle machine
+  called a failure; booting reported ready; a failed build given the machine's severity).
+- **`surface.test.tsx` never existed** — it is `surface.test.ts`. The phantom path in the queue is part
+  of why the suite kept being reported as failing without anyone opening it. A wrong path in a failure
+  list is itself a reason nobody looks.
+
+**Verified:** every suite above green (7 + 4 + 16 + 8 + 35 + 11 + 10 tests), typecheck clean through the
+pre-commit hook, every new or rewritten guard mutation-checked.
+
 ## Started: PRD 09, the concurrency gate and dependency graph (2026-12-03)
 
 PRD 09 is seven phases and most of them need things this environment cannot provide — a real git
