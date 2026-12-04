@@ -23,6 +23,7 @@ import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
 import { createCaptureBridge } from "@/preview/capture-bridge";
 import type { ConsoleEntry } from "@/preview/capture";
+import { SubagentsPanel } from "@/ui/subagents-panel";
 import { ConsolePanel } from "@/ui/console-panel";
 import { conventionalMapPath, createConsoleMapRegistry } from "@/preview/console-map-registry";
 import { TabArbiter } from "@/ui/tab-arbiter";
@@ -376,6 +377,9 @@ export function App() {
     () => subagentDelegationFor(preferences.subagents),
     [preferences.subagents],
   );
+
+  /** The §15 switch, for the panel's explanation when it has nothing to show. */
+  const delegationEnabled = subagentDelegation !== null;
 
   const updateSubagentPreferences = useCallback(
     (patch: Partial<SubagentPreferences>) => {
@@ -822,6 +826,30 @@ export function App() {
     // PRD 07 P6: the page's console, with a click-through to the source map's answer. `resolve` reads
     // the cache the console read already primed, so opening this tab maps whatever is already known and
     // the next console read (which prefetches) fills in the rest.
+    // PRD 09 §14: the subagents this conversation delegated to. `tree` is already the host's own snapshot,
+    // re-read on each change the host reports; nothing here polls and nothing keeps a second copy of the tree.
+    agents: (
+      <SubagentsPanel
+        tree={chat.subagentTree}
+        worktrees={chat.subagentWorktrees}
+        capacity={chat.subagentCounts}
+        // Cancel goes straight to the host's own `cancel`, which also cancels the task's children (§13.2).
+        // Omitted entirely before a session exists, so the panel does not offer a button that would do
+        // nothing: `chat.subagents` is null until the first turn builds the session's host.
+        onCancel={
+          chat.subagents === null
+            ? undefined
+            : (taskId) => {
+                void chat.subagents?.cancel(taskId);
+              }
+        }
+        unavailableReason={
+          delegationEnabled
+            ? null
+            : "Delegation is switched off in Settings, so the agent cannot start subagents. Anything already running is still shown here."
+        }
+      />
+    ),
     console: (
       <ConsolePanel
         entries={consoleEntries}

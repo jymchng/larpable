@@ -155,6 +155,17 @@ export interface SubagentHost {
    * integration review name a branch without the registry growing a second, drivable copy of the fact.
    */
   branches(): ReadonlyMap<string, string>;
+  /** Task id -> branch and worktree path, for the panel's per-task row (§14.2). */
+  worktrees(): ReadonlyMap<string, { branch: string; path: string }>;
+  /**
+   * Subscribe to tree changes (§14). Returns the unsubscribe function.
+   *
+   * The host takes an `onChange` at construction for a single owner; this is the multi-listener form a UI
+   * needs, and it follows `CaptureBridge.subscribe` in this codebase: without it a panel must either poll
+   * (which is how a pane freezes at its first render) or re-read during render (which `App.tsx` records as
+   * the bug that left the console blank for minutes).
+   */
+  subscribe(listener: (tree: readonly RegistryTask[]) => void): () => void;
   /** Cancels every running task and waits for them to settle (a page teardown, §13.2). */
   shutdown(): Promise<void>;
 }
@@ -190,10 +201,22 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
   /** Task id -> branch, recorded when a worktree is allocated. Never cleared: a finished task's branch is
    *  exactly what the integration review needs to name. */
   const branchByTask = new Map<string, string>();
+  /**
+   * Task id -> worktree, for the panel (§14.2).
+   *
+   * The registry holds the task; git holds the directory. Neither knows the pairing, and the panel needs both
+   * halves together, so it is recorded here at allocation. Never cleared, for the same reason as the branch:
+   * a finished task's worktree stays on disk (§8.3), so the panel must still be able to name it.
+   */
+  const worktreeByTask = new Map<string, { branch: string; path: string }>();
+
+  /** Listeners for `subscribe`. Kept beside the registry's own hook rather than replacing it. */
+  const listeners = new Set<(tree: readonly RegistryTask[]) => void>();
 
   const registry: TaskRegistry = createTaskRegistry({
     onChange: (tree) => {
       options.onChange?.(tree);
+      for (const listener of listeners) listener(tree);
     },
   });
 
@@ -250,7 +273,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
         worktree = allocated.worktree;
       }
       taskSpec.worktree = worktree;
-      if (worktree !== null) branchByTask.set(task.id, worktree.branch);
+      if (worktree !== null) {
+        branchByTask.set(task.id, worktree.branch);
+        worktreeByTask.set(task.id, { branch: worktree.branch, path: worktree.path });
+      }
       emit({ type: "started", taskId: task.id, worktree });
 
       const report = (progress: SubagentProgress): void => {
@@ -435,6 +461,17 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
     branches() {
       return branchByTask;
+    },
+
+    worktrees() {
+      return worktreeByTask;
+    },
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
 
     async shutdown() {

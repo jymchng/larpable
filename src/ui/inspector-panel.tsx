@@ -29,6 +29,9 @@ export const INSPECTOR_TABS: readonly { kind: InspectorTabKind; label: string }[
   // produced it. It is an inspector tab rather than a preview overlay because drawing inside the frame
   // would mean injecting UI into the page the agent is building.
   { kind: "console", label: "Console" },
+  // PRD 09 §14: the subagents the foreground agent delegated. Its own tab rather than a section of Changes,
+  // because it answers a different question — "what is working right now" rather than "what changed".
+  { kind: "agents", label: "Agents" },
 ];
 
 export interface InspectorPanelProps {

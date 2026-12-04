@@ -30,7 +30,7 @@ export type WorkspacePresetKind = "preview" | "balanced" | "developer";
  * fourth copy of the status facts was the duplication the remediation exists to delete.
  * Legacy stored values ("environment"/"diagnostics") fall back to "files" on read.
  */
-export type InspectorTabKind = "files" | "changes" | "console";
+export type InspectorTabKind = "files" | "changes" | "console" | "agents";
 
 /**
  * Delegation (PRD 09 §7 and §15): whether the model may spawn subagents at all, and how many
@@ -103,7 +103,7 @@ export interface PreferenceStorage {
 
 const THEMES: readonly ThemeKind[] = ["dark", "light"];
 const PRESETS: readonly WorkspacePresetKind[] = ["preview", "balanced", "developer"];
-const TABS: readonly InspectorTabKind[] = ["files", "changes", "console"];
+const TABS: readonly InspectorTabKind[] = ["files", "changes", "console", "agents"];
 /** Tabs the inspector used to have; a stored value of these reads as "files". */
 const RETIRED_TABS: readonly string[] = ["environment", "diagnostics"];
 

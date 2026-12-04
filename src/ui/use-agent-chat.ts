@@ -20,6 +20,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExecutionEnvironment } from "@/env/execution";
 import type { AgentSession, SubagentDelegationOptions } from "@/agent/session";
+import type { SubagentHost } from "@/agent/subagent-host";
+import type { RegistryTask } from "@/agent/task-registry";
 import { createAgentSession } from "@/agent/session";
 import { startBackgroundTurn } from "@/agent/background";
 import { browserPageLifecycle } from "@/agent/page-lifecycle";
@@ -122,6 +124,21 @@ export interface AgentChatControl {
   /** The whole reason, machine included — for the send button's tooltip, never for the layout. */
   blockedReason: string | null;
   availableTools: readonly { name: string; description: string }[];
+  /**
+   * The subagent host this session built, or null when delegation is off (PRD 09 §14).
+   *
+   * The pane needs the same object the tools submit to — not a copy and not a second host. It is read from
+   * the session on every render rather than stored in state, because the session is created lazily on the
+   * first turn: a state copy taken at mount would be the null from before any session existed, and the panel
+   * would stay empty for the life of the page.
+   */
+  subagents: SubagentHost | null;
+  /** The tasks the host holds, or an empty list. Re-read on `subagentVersion` below. */
+  subagentTree: readonly RegistryTask[];
+  /** Task id -> branch and worktree path (§14.2), from the host — the only thing that knows the pairing. */
+  subagentWorktrees: ReadonlyMap<string, { branch: string; path: string }>;
+  /** Active and queued counts against the limit (§7, §14.1). */
+  subagentCounts: { running: number; queued: number; max: number };
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
@@ -239,6 +256,38 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
 
   const [queueState, setQueueState] = useState<ChatQueueState>({ items: [], paused: false });
 
+  /**
+   * A counter bumped on every change the subagent host reports (PRD 09 §14).
+   *
+   * The host owns the tree, but it is not React state: it is created inside the session and mutated by task
+   * lifecycles. Subscribing here, rather than polling `host.tree()` during render, is what makes the pane
+   * live — the same mistake `App.tsx` records for the console panel, where reading a mutable buffer during
+   * render froze it at its first value.
+   */
+  const [subagentVersion, setSubagentVersion] = useState(0);
+  // Named `host`, not `subagents`: `subagents` is the *port* this hook was given, and shadowing it here would
+  // make the pane render the port rather than the host that owns the tree.
+  const host = sessionRef.current?.subagents ?? null;
+
+  useEffect(() => {
+    if (host === null) return undefined;
+    // Re-read once on subscribe: a task may have settled between the session being created and this effect.
+    setSubagentVersion((version) => version + 1);
+    return host.subscribe(() => setSubagentVersion((version) => version + 1));
+  }, [host]);
+
+  const subagentTree = useMemo(
+    () => (host === null ? [] : host.tree()),
+    // `subagentVersion` is the dependency that matters: the host mutates in place, so its identity alone
+    // would never change and the memo would return the first tree for ever.
+    [host, subagentVersion],
+  );
+  const subagentCounts = host?.counts() ?? { running: 0, queued: 0, max: 0 };
+  const subagentWorktrees = useMemo(
+    () => host?.worktrees() ?? new Map<string, { branch: string; path: string }>(),
+    [host, subagentVersion],
+  );
+
   useEffect(() => {
     controllerRef.current = controller;
     setState(controller.state());
@@ -323,6 +372,10 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     blockedReason,
     availableTools,
     processes,
+    subagents: host,
+    subagentTree,
+    subagentCounts,
+    subagentWorktrees,
   };
 }
 
