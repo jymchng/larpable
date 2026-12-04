@@ -142,7 +142,7 @@ export interface SubagentHost {
   /** Cancel one task and everything under it (§13.1, §13.2). */
   cancel(taskId: string): CancelOutcome;
   /** Send an instruction to a running subagent (§12). */
-  instruct(taskId: string, instruction: string): InstruseOutcome;
+  instruct(taskId: string, instruction: string): InstructOutcome;
   /** The tree as the registry holds it. */
   tree(): readonly RegistryTask[];
   /** Active and queued counts for the UI (§7, §14.1). */
@@ -183,7 +183,7 @@ export type SubmitOutcome =
 
 export type CancelOutcome = { ok: true; cancelled: readonly string[] } | { ok: false; reason: string };
 
-export type InstruseOutcome = { ok: true; command: WorkerCommand } | { ok: false; reason: string };
+export type InstructOutcome = { ok: true; command: WorkerCommand } | { ok: false; reason: string };
 
 /**
  * Create a host.

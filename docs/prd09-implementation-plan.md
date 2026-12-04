@@ -77,10 +77,15 @@ This is the largest remaining deviation and it is stated in the module header to
 | 1 | `src/agent/subagent-host.ts` — the production call path | "one foreground agent must be able to delegate" | **done**, 24 tests |
 | 2 | `src/agent/tools/subagents.ts` — `spawn_subagent`, `list_subagents`, gated on a port | "delegate multiple independent coding tasks" | **done**, 16 tests |
 | 3 | `src/agent/worktree.ts` — allocate/validate/cleanup per §8 | "in isolated Git worktrees" | **done**, 26 tests |
-| 4 | Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired in `session.ts` | "execute them concurrently" | in progress |
-| 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | in progress |
-| 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path | observability for all of the above | pending |
-| 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | pending |
+| 4 | Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired in `session.ts` | "execute them concurrently" | **done**, 17 tests + session tests |
+| 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | **done**, 35 tests |
+| 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path | observability for all of the above | **done** — mounted as the "Agents" inspector tab; §14.2 detail view and §14.5 instruct are in progress |
+| 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | **done and reachable** — the session builds the facts probe, so the tool is offered |
+
+Rows 4–7 were "in progress"/"pending" in this table for several commits after they landed; corrected
+2026-12-05. The state column now says what is on `main`, and the only PRD 09 work outstanding is §14.2's
+detail view and §14.5's instruct control (both in progress) plus the browser/guest verification that no
+amount of unit testing substitutes for.
 
 Phases are ordered so that **concurrency and worktree isolation are validated before the UI**, as §22
 requires.
