@@ -68,17 +68,26 @@ log("rowMentionsSkill", rowText.includes("Lighthouse voice"));
 log("rowMentionsInstructions", rowText.includes("lighthouse keeper"));
 
 // Build the prompt section in the browser from what the service actually restored.
-const section = await page.evaluate(async () => {
-  const skills = await import("/src/connectors/core/skills.ts");
-  const service = await import("/src/connectors/core/manager.ts");
-  void service;
-  const repository = await import("/src/connectors/storage/repository.ts");
-  const loaded = await repository.createDefaultRepository().load();
-  return { text: skills.buildSkillsSection(loaded.skills), count: loaded.skills.length };
-});
-log("restoredSkillCount", section.count);
-log("promptSectionHasMarker", section.text.includes("19th-century lighthouse keeper"));
-log("promptSectionHasHeading", section.text.includes("The user's skills"));
-log("fenceCount", section.text.split("\n").filter((line) => line === "﹏skill-text").length);
+//
+// This step imports the app's TypeScript modules by path, which only a dev server serves (Vite
+// rewrites and transpiles them on request). Against a production build the modules are bundled
+// and this path does not exist, so the step is skipped and said to be skipped — the earlier
+// assertions still ran, and they are the ones that prove the app wrote and restored the skill.
+const DEV_SERVER_ONLY = (await page.evaluate(() => Boolean(document.querySelector('script[src*="/src/"]'))));
+const section = DEV_SERVER_ONLY
+  ? await page.evaluate(async () => {
+      const skills = await import("/src/connectors/core/skills.ts");
+      const repository = await import("/src/connectors/storage/repository.ts");
+      const loaded = await repository.createDefaultRepository().load();
+      return { text: skills.buildSkillsSection(loaded.skills), count: loaded.skills.length };
+    })
+  : null;
+if (section === null) console.log("promptSection: SKIPPED (production build; imports the module path only a dev server serves)");
+if (section !== null) {
+  log("restoredSkillCount", section.count);
+  log("promptSectionHasMarker", section.text.includes("19th-century lighthouse keeper"));
+  log("promptSectionHasHeading", section.text.includes("The user's skills"));
+  log("fenceCount", section.text.split("\n").filter((line) => line === "﹏skill-text").length);
+}
 
 await browser.close();
