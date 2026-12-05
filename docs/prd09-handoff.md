@@ -141,6 +141,11 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   The reason each is uncalled is recorded in the implementation plan. Fleet reconciliation stays out of the
   call path because this host runs one task per invocation; the reconciliation it *can* do was missing and is
   covered by the §13.4 note below.
+- **§21's "greater than 90% coverage for new business logic" is met on statements and not on branches.**
+  Measured with `@vitest/coverage-v8` over the 13 PRD 09 test files (355 tests): **91.27% statements / lines,
+  85.73% branches, 94.52% functions**. Weakest: `worktree.ts` 74.86% (the module that creates and deletes Git
+  worktrees), `agent/integration.ts` 78.69%, `subagent-runner.ts` 86.25%. The gap is real and not closed; a
+  reader should not quote "PRD 09 is 90% covered" from this document without the branch figure attached.
 - **`decideRetry` is wired**, so §13.4's retry clause holds by policy rather than by inaction: the host's
   crash path computes the decision (`attemptsMade: 1`, idempotency unclaimed) and the preserved-worktree
   reason quotes it, where the sentence used to assert "must not be retried" with nothing backing it.
