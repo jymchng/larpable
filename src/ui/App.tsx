@@ -819,6 +819,10 @@ export function App() {
         tree={chat.subagentTree}
         worktrees={chat.subagentWorktrees}
         activity={chat.subagentActivity}
+        // §14.5 "inspect diffs": read on demand when a task's details are opened, which is why this is a
+        // callback and not the diff itself.
+        diffs={chat.subagentDiffs}
+        onRequestDiff={chat.requestSubagentDiff}
         capacity={chat.subagentCounts}
         // Cancel goes straight to the host's own `cancel`, which also cancels the task's children (§13.2).
         // Omitted entirely before a session exists, so the panel does not offer a button that would do

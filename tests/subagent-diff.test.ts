@@ -64,9 +64,15 @@ describe("parseUnifiedDiff against real git output", () => {
     expect(removed?.oldLine).toBe(2);
     expect(removed?.newLine).toBeNull();
     expect(added.map((line) => line.text)).toEqual(["TWO", "four"]);
-    // Counted independently of the parser's `added` counter: the rendered lines are the oracle here.
-    expect(file.added).toBe(0); // see below: git's header counts are what `added` reports, not the body
-    expect(file.removed).toBe(0);
+    // Counted independently of the parser's own counters: the rendered lines are the oracle here.
+    //
+    // This assertion used to expect `0` and `0`, with a comment claiming the counters came from git's hunk
+    // headers. That was wrong twice over: the counters had been read from `@@ -1,3 +1,4 @@` with a rule that
+    // only fired for a hunk that created or deleted the *whole* file, so every ordinary modification reported
+    // +0 −0. The test was written to match the broken output, which is why it passed. It is now derived from
+    // the lines above it: two additions ("TWO", "four") and one removal ("two").
+    expect(file.added).toBe(2);
+    expect(file.removed).toBe(1);
 
     // An added line has a new number and no old number — asserted separately so a swap is visible.
     expect(added[0]!.newLine).toBe(2);
@@ -75,6 +81,45 @@ describe("parseUnifiedDiff against real git output", () => {
     const context = lines.find((line) => line.kind === "context");
     expect(context?.oldLine).toBe(1);
     expect(context?.newLine).toBe(1);
+  });
+
+  it("does not invent a context line from the trailing newline", () => {
+    // Measured bug: the hunk body was read from `split("\n")`, whose last element is `""`, and an empty line
+    // was accepted as context. Every diff therefore gained a phantom context line, and one hunk reported more
+    // lines than git printed. The oracle is git's own hunk header: `@@ -1,3 +1,3 @@` means three lines.
+    const { dir, diff } = repo();
+    writeFileSync(join(dir, "a.txt"), "one\ntwo\nthree\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "first");
+    writeFileSync(join(dir, "a.txt"), "one\nTWO\nthree\n");
+
+    const file = parseUnifiedDiff(diff()).files[0]!;
+    const hunk = file.hunks[0]!;
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header)!;
+    const oldCount = Number(header[2] ?? 1);
+    const newCount = Number(header[4] ?? 1);
+    const oldSide = hunk.lines.filter((line) => line.kind !== "added").length;
+    const newSide = hunk.lines.filter((line) => line.kind !== "removed").length;
+    // Both sides, counted from what git said the hunk contains rather than from the parser's own counters.
+    expect(oldSide).toBe(oldCount);
+    expect(newSide).toBe(newCount);
+    expect(hunk.lines.at(-1)?.text).not.toBe("");
+  });
+
+  it("reports a wholly empty context line as context, because git writes it as a lone space", () => {
+    // The other half of the same boundary: a real empty line in a file *is* part of the hunk, as `" "` — so the
+    // fix for the phantom line must not have been "ignore empty-looking lines". Without this case, a parser
+    // that dropped every blank body line would still pass the test above.
+    const { dir, diff } = repo();
+    writeFileSync(join(dir, "a.txt"), "one\n\ntwo\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "first");
+    writeFileSync(join(dir, "a.txt"), "one\n\nTWO\n");
+
+    const hunk = parseUnifiedDiff(diff()).files[0]!.hunks[0]!;
+    const context = hunk.lines.filter((line) => line.kind === "context");
+    // "one" and the empty line: git emits `" "` for the blank one.
+    expect(context.map((line) => line.text)).toEqual(["one", ""]);
   });
 
   it("reports a new file, whose old side is /dev/null", () => {

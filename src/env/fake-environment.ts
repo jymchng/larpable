@@ -50,6 +50,15 @@ export interface FakeCommandResult {
   durationMs?: number;
   /** Chunk boundaries for `onOutput`, to test streaming. Default: one stdout chunk. */
   chunks?: readonly string[];
+  /**
+   * Report the output as cut off at the byte budget, the way a real environment does when it hits
+   * `maxBufferBytes`.
+   *
+   * It defaults to `false`, and it used to be hard-coded to `false` with no way to say otherwise — which made
+   * every caller's truncation branch untestable, including §14.5's diff, where "this diff was truncated" is
+   * the difference between a reviewer reading a partial change and believing it is the whole one.
+   */
+  truncated?: boolean;
 }
 
 export type FakeCommandHandler = (
@@ -342,7 +351,7 @@ export class FakeEnvironment implements ExecutionEnvironment {
       exitCode: result.exitCode ?? 0,
       signal: result.signal ?? null,
       durationMs: result.durationMs ?? this.#now(),
-      truncated: false,
+      truncated: result.truncated ?? false,
     };
   }
 

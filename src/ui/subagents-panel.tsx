@@ -93,6 +93,15 @@ export interface SubagentsPanelProps {
    * renders nothing — deliberately not "no changes", which would be an invented claim.
    */
   diffs?: ReadonlyMap<string, SubagentDiffView> | null;
+  /**
+   * Ask for a task's diff (§14.5). Called when a row is opened, not before.
+   *
+   * Opening the details block is the moment the diff becomes useful, so that is when it is read — a pane that
+   * fetched for every task would run one guest `git` per subagent the moment the inspector mounted, for rows
+   * nobody opened. Absent means no fetch is possible, and the diff block then renders nothing rather than
+   * claiming the task changed nothing.
+   */
+  onRequestDiff?: ((taskId: string) => void) | undefined;
   /** Active and queued counts against the limit (§7). */
   capacity?: { running: number; queued: number; max: number } | null;
   /** Cancel one task and its children. Absent means the panel offers no cancel. */
@@ -117,6 +126,7 @@ export function SubagentsPanel({
   capacity = null,
   activity = null,
   diffs = null,
+  onRequestDiff,
   onCancel,
   onInstruct,
   unavailableReason = null,
@@ -188,7 +198,13 @@ export function SubagentsPanel({
             onDismiss={() => setConfirming(null)}
             // One row open at a time: two expanded detail blocks in a narrow inspector column push the tree
             // off screen, and comparing two runs side by side is not what this pane is for.
-            onToggle={() => setExpanded((current) => (current === row.id ? null : row.id))}
+            onToggle={() => {
+              const opening = expanded !== row.id;
+              setExpanded(opening ? row.id : null);
+              // Fetch on open, once. The map is the guard the user cares about ("is this being read yet?"),
+              // and `use-agent-chat` holds the in-flight set that stops a double click from racing.
+              if (opening && row.diff === null) onRequestDiff?.(row.id);
+            }}
             {...(onInstruct === undefined ? {} : { onInstruct: (instruction: string) => onInstruct(row.id, instruction) })}
           />
         ))}

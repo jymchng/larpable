@@ -39,6 +39,10 @@ function fakeHost(tasks: RegistryTask[] = []) {
     worktrees: vi.fn(() => new Map([["t1", { branch: "agent/t1-a", path: "/w/.worktrees/t1" }]])),
     activity: vi.fn(() => new Map([["t1", { entries: [{ kind: "tool", name: "read_file", summary: "src/a.ts" }], dropped: 0 }]])),
     cancel: vi.fn(async () => undefined),
+    // §14.5: the hook reads these two to build the git command. The branch is what makes a task diffable at
+    // all, and the base commit is the other end of the range.
+    branches: vi.fn(() => new Map([["t1", "agent/t1-a"]])),
+    baseCommitOf: vi.fn((taskId: string) => (taskId === "t1" ? "abc1234" : null)),
     subscribe: vi.fn((listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -244,5 +248,160 @@ describe("the app's own options reach the session (found in a real browser, not 
     await send();
 
     expect(sessionOptions[0]!.subagents).toBe(port);
+  });
+});
+
+/**
+ * §14.5 "inspect diffs", end to end through the hook.
+ *
+ * The panel test proves the diff *renders*; this proves it can be *obtained* — that `requestSubagentDiff` builds
+ * a real `git diff` command from the host's branch and base commit, runs it on the guest, and turns stdout into
+ * the shape the panel draws. Without this the panel's `diffs` prop had no producer, and the whole surface was
+ * unreachable code.
+ *
+ * `FakeEnvironment` records every command it runs, so "did it reach the guest" is asserted on the actual argv
+ * rather than on a spy placed where the bug would be.
+ */
+describe("useAgentChat §14.5 diff inspection", () => {
+  /** A real `git diff -M --find-renames <base> <branch>` output, as measured from a scratch repository. */
+  const REAL_DIFF = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -1,2 +1,2 @@",
+    " const a = 1;",
+    "-const b = 2;",
+    "+const b = 3;",
+    "",
+  ].join("\n");
+
+  async function withProject(script: { stdout?: string; stderr?: string; exitCode?: number }): Promise<FakeEnvironment> {
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    // `executeArgv("git", …)` funnels into `execute("git …")`, so one script covers the whole command.
+    environment.script("git diff -M --find-renames abc1234 agent/t1-a", {
+      stdout: script.stdout ?? "",
+      stderr: script.stderr ?? "",
+      exitCode: script.exitCode ?? 0,
+    });
+    return environment;
+  }
+
+  it("runs the diff on the guest, against the task's own base commit and branch", async () => {
+    const environment = await withProject({ stdout: REAL_DIFF });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+
+    await act(async () => {
+      control!.requestSubagentDiff("t1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const command = "git diff -M --find-renames abc1234 agent/t1-a";
+    expect(environment.calls.some((call) => call.method === "execute" && call.command === command)).toBe(true);
+
+    const view = control!.subagentDiffs.get("t1");
+    expect(view?.ok).toBe(true);
+    if (view === null || view === undefined || !view.ok) return;
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0]?.path).toBe("src/a.ts");
+    expect(view.files[0]?.added).toBe(1);
+    expect(view.files[0]?.removed).toBe(1);
+    expect(view.truncated).toBe(false);
+  });
+
+  it("reports a git failure as a stated reason, never as an empty diff", async () => {
+    // The failure a reviewer must not misread: "I could not look" and "nothing changed" lead to opposite
+    // decisions, and an empty `files: []` would be read as the second.
+    const environment = await withProject({ stderr: "fatal: bad revision 'agent/t1-a'", exitCode: 128 });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+
+    await act(async () => {
+      control!.requestSubagentDiff("t1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const view = control!.subagentDiffs.get("t1");
+    expect(view?.ok).toBe(false);
+    if (view === null || view === undefined || view.ok) return;
+    expect(view.reason).toContain("128");
+    expect(view.reason).toContain("bad revision");
+  });
+
+  it("says why it cannot diff a task with no branch instead of running git at all", async () => {
+    // A branchless task (§8 cannot be honoured without a repository) has no branch to diff. Guessing one would
+    // produce a diff of the wrong thing, so this is a stated gap.
+    const environment = await withProject({ stdout: REAL_DIFF });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+    const before = environment.calls.length;
+
+    await act(async () => {
+      control!.requestSubagentDiff("not-in-the-host");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const view = control!.subagentDiffs.get("not-in-the-host");
+    expect(view?.ok).toBe(false);
+    if (view === null || view === undefined || view.ok) return;
+    expect(view.reason).toContain("without its own branch");
+    expect(environment.calls.length).toBe(before);
+  });
+
+  it("marks the diff truncated when the guest cut the output", async () => {
+    // `truncated` is the guest's own report, forwarded rather than guessed: a bounded read that does not say it
+    // is bounded lets a reviewer approve a part while believing it is the whole. This needs an environment that
+    // *can* report truncation — the shared fake could not, which is why this assertion did not exist before.
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    environment.script("git diff -M --find-renames abc1234 agent/t1-a", { stdout: REAL_DIFF, truncated: true });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+
+    await act(async () => {
+      control!.requestSubagentDiff("t1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const view = control!.subagentDiffs.get("t1");
+    expect(view?.ok).toBe(true);
+    if (view === null || view === undefined || !view.ok) return;
+    expect(view.truncated).toBe(true);
+  });
+
+  it("does not claim truncation when the guest did not", async () => {
+    // The contrasting case, so a hook that hard-coded `true` would fail too.
+    const environment = await withProject({ stdout: REAL_DIFF });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+    await act(async () => {
+      control!.requestSubagentDiff("t1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const view = control!.subagentDiffs.get("t1");
+    expect(view?.ok).toBe(true);
+    if (view === null || view === undefined || !view.ok) return;
+    expect(view.truncated).toBe(false);
+  });
+
+  it("does not start a second guest read for the same task while one is in flight", async () => {
+    // A double click on a row, or a re-render with the pointer down, would otherwise race two reads and let an
+    // arbitrary one win.
+    const environment = await withProject({ stdout: REAL_DIFF });
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+
+    await act(async () => {
+      control!.requestSubagentDiff("t1");
+      control!.requestSubagentDiff("t1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const runs = environment.calls.filter(
+      (call) => call.method === "execute" && call.command.includes("git diff -M --find-renames"),
+    );
+    expect(runs).toHaveLength(1);
   });
 });

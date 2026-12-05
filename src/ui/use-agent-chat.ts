@@ -22,6 +22,8 @@ import type { ExecutionEnvironment } from "@/env/execution";
 import type { AgentSession, SubagentDelegationOptions } from "@/agent/session";
 import type { SubagentActivityRecord, SubagentHost } from "@/agent/subagent-host";
 import type { RegistryTask } from "@/agent/task-registry";
+import { diffCommand, parseUnifiedDiff } from "@/ui/subagent-diff";
+import type { SubagentDiffView } from "@/ui/subagent-view";
 import { createAgentSession } from "@/agent/session";
 import { startBackgroundTurn } from "@/agent/background";
 import { browserPageLifecycle } from "@/agent/page-lifecycle";
@@ -320,6 +322,95 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     [host, subagentVersion],
   );
 
+  /**
+   * §14.5 "inspect diffs". Fetched on request, one task at a time.
+   *
+   * Why not on every render: reading a diff is a guest `git` invocation with its own byte budget, and the host
+   * emits a change for every tool call a subagent makes. Deriving this in the memo above would run one `git`
+   * per task per event, which makes the inspector the heaviest thing in the app for a pane the user may not
+   * have open.
+   *
+   * The state holds a *decision* per task — read, or why not — and never an empty diff for a failure. That is
+   * the distinction `SubagentDiffView` is shaped around: "this task changed nothing" and "I could not look" are
+   * different facts, and a reviewer approving work depends on telling them apart.
+   */
+  const [subagentDiffs, setSubagentDiffs] = useState<ReadonlyMap<string, SubagentDiffView>>(() => new Map());
+  /**
+   * In-flight guard. The panel can ask twice before the first `git` returns (a double click on a file, or a
+   * re-render while the user's pointer is down), and two concurrent reads of the same branch would race to set
+   * the map — the loser's answer would win an arbitrary number of times.
+   */
+  const diffsInFlightRef = useRef(new Set<string>());
+
+  const requestSubagentDiff = useCallback(
+    (taskId: string): void => {
+      const machine = optionsRef.current.environment;
+      const currentHost = sessionRef.current?.subagents ?? null;
+      if (machine === null || currentHost === null) {
+        setSubagentDiffs((previous) => {
+          const next = new Map(previous);
+          next.set(taskId, { ok: false, reason: "No workspace is running, so there was nothing to read a diff with." });
+          return next;
+        });
+        return;
+      }
+      if (diffsInFlightRef.current.has(taskId)) return;
+      diffsInFlightRef.current.add(taskId);
+
+      // Everything the read needs, resolved *before* awaiting anything: the branch is only known while the
+      // task is in the host's map, and a task that finishes mid-read would otherwise be read against a branch
+      // name we picked up after it was forgotten.
+      const branch = currentHost.branches().get(taskId) ?? null;
+      const baseRef = currentHost.baseCommitOf(taskId);
+      const root = optionsRef.current.root ?? machine.workspacePath;
+      const settle = (view: SubagentDiffView): void => {
+        diffsInFlightRef.current.delete(taskId);
+        setSubagentDiffs((previous) => new Map(previous).set(taskId, view));
+      };
+
+      if (branch === null) {
+        // A branchless task is one that ran without a worktree (§8 cannot be honoured without a repository).
+        // Its changes are in the workspace itself, so there is no branch to diff — said plainly rather than
+        // reported as an empty diff.
+        settle({
+          ok: false,
+          reason: "This task ran without its own branch, so there is no branch to diff. Its changes are in the workspace itself.",
+        });
+        return;
+      }
+      if (baseRef === null) {
+        settle({
+          ok: false,
+          reason: "The commit this task branched from could not be read when it started, so there is no base to diff against.",
+        });
+        return;
+      }
+
+      const BUDGET = 2 * 1024 * 1024;
+      void machine
+        .executeArgv("git", diffCommand({ baseRef, branch }), { cwd: root, maxBufferBytes: BUDGET })
+        .then((result) => {
+          // A non-zero exit is a *failure to read*, never an empty diff: `git diff` exits 1 only with
+          // `--exit-code`, and every other non-zero here is a real error (bad ref, not a repository).
+          if (result.exitCode !== 0) {
+            settle({
+              ok: false,
+              reason: `git could not produce the diff (exit ${String(result.exitCode ?? "from a signal")}): ${(result.stderr.trim() || "no explanation on stderr").slice(0, 400)}`,
+            });
+            return;
+          }
+          // `truncated` is the guest's own report that it hit `maxBufferBytes`, forwarded rather than
+          // guessed: the parser cannot know whether the text it was given is the whole diff.
+          const parsed = parseUnifiedDiff(result.stdout, { truncated: result.truncated });
+          settle({ ok: true, files: parsed.files, truncated: parsed.truncated });
+        })
+        .catch((cause: unknown) => {
+          settle({ ok: false, reason: `Reading the diff failed: ${cause instanceof Error ? cause.message : String(cause)}` });
+        });
+    },
+    [],
+  );
+
   useEffect(() => {
     controllerRef.current = controller;
     setState(controller.state());
@@ -409,6 +500,8 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     subagentCounts,
     subagentWorktrees,
     subagentActivity,
+    subagentDiffs,
+    requestSubagentDiff,
   };
 }
 

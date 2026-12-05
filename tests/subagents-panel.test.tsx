@@ -344,6 +344,150 @@ describe("§14.2 the detail view", () => {
     expect(one(host, "subagent-detail-branch")?.textContent).toBe("agent/a-add-auth");
   });
 
+  describe("the diff (§14.5)", () => {
+    const diffFiles = [
+      {
+        path: "src/a.ts",
+        oldPath: null,
+        change: "modified" as const,
+        binary: false,
+        added: 1,
+        removed: 1,
+        hunks: [
+          {
+            header: "@@ -1,2 +1,2 @@",
+            section: null,
+            lines: [
+              { kind: "context" as const, text: "const a = 1;", oldLine: 1, newLine: 1 },
+              { kind: "removed" as const, text: "const b = 2;", oldLine: 2, newLine: null },
+              { kind: "added" as const, text: "const b = 3;", oldLine: null, newLine: 2 },
+            ],
+          },
+        ],
+      },
+    ];
+
+    it("asks for the diff when a task's details are opened, and not before", () => {
+      // Reachability is the point: before this, `diffs` had no producer, so the whole §14.5 surface was
+      // unreachable code that rendered nothing. Opening the row is the moment the diff becomes useful.
+      const onRequestDiff = vi.fn();
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          onRequestDiff={onRequestDiff}
+        />,
+      );
+      expect(onRequestDiff).not.toHaveBeenCalled();
+      click(host, "subagent-details-toggle");
+      expect(onRequestDiff).toHaveBeenCalledWith("a");
+    });
+
+    it("does not re-ask for a diff it already has", () => {
+      // A fetch per open would run a guest `git` every time the user toggled a row.
+      const onRequestDiff = vi.fn();
+      const tree = [task({ id: "a", status: "completed", result: result() })];
+      const host = mount(
+        <SubagentsPanel
+          tree={tree}
+          diffs={new Map([["a", { ok: true as const, files: diffFiles, truncated: false }]])}
+          onRequestDiff={onRequestDiff}
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(onRequestDiff).not.toHaveBeenCalled();
+    });
+
+    it("renders git's hunks with line numbers rather than a summary of them", () => {
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          diffs={new Map([["a", { ok: true as const, files: diffFiles, truncated: false }]])}
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(one(host, "subagent-diff-file")?.textContent).toContain("src/a.ts");
+      expect(all(host, "subagent-diff-line-added")).toHaveLength(1);
+      expect(all(host, "subagent-diff-line-removed")).toHaveLength(1);
+      expect(one(host, "subagent-diff-line-added")?.textContent).toContain("const b = 3;");
+      // Both line numbers, because a reviewer reads a hunk by position: `-2` and `+2` here.
+      expect(one(host, "subagent-diff-line-removed")?.textContent).toContain("2");
+    });
+
+    it("says it could not read the diff instead of showing an empty one", () => {
+      // The failure that matters: an unread diff rendered as "no changes" is a false clean bill of health,
+      // and it is exactly what a reviewer would approve work on.
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          diffs={new Map([["a", { ok: false as const, reason: "git exited 128: not a git repository" }]])}
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      const unavailable = one(host, "subagent-diff-unavailable");
+      expect(unavailable?.textContent).toContain("not a git repository");
+      expect(unavailable?.textContent).toContain("Could not read");
+      expect(one(host, "subagent-diff-empty")).toBeNull();
+      expect(one(host, "subagent-diff-file")).toBeNull();
+    });
+
+    it("distinguishes a read that found nothing from a read that did not happen", () => {
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          diffs={new Map([["a", { ok: true as const, files: [], truncated: false }]])}
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(one(host, "subagent-diff-empty")?.textContent).toContain("read and is empty");
+      expect(one(host, "subagent-diff-unavailable")).toBeNull();
+    });
+
+    it("says a binary file is binary rather than rendering its bytes as text", () => {
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          diffs={
+            new Map([
+              [
+                "a",
+                {
+                  ok: true as const,
+                  files: [
+                    { path: "blob.bin", oldPath: null, change: "modified" as const, binary: true, added: 0, removed: 0, hunks: [] },
+                  ],
+                  truncated: false,
+                },
+              ],
+            ])
+          }
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(one(host, "subagent-diff-binary")?.textContent).toContain("Binary file");
+    });
+
+    it("says when the diff was truncated, so a partial review is not mistaken for a whole one", () => {
+      const host = mount(
+        <SubagentsPanel
+          tree={[task({ id: "a", status: "completed", result: result() })]}
+          diffs={new Map([["a", { ok: true as const, files: diffFiles, truncated: true }]])}
+        />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(one(host, "subagent-diff-truncated")?.textContent).toContain("truncated");
+    });
+
+    it("renders nothing when no diff has been fetched, rather than claiming there were no changes", () => {
+      const host = mount(
+        <SubagentsPanel tree={[task({ id: "a", status: "completed", result: result() })]} />,
+      );
+      click(host, "subagent-details-toggle");
+      expect(one(host, "subagent-diff-file")).toBeNull();
+      expect(one(host, "subagent-diff-empty")).toBeNull();
+      expect(one(host, "subagent-diff-unavailable")).toBeNull();
+    });
+  });
+
   it("says a task has no worktree rather than leaving the field empty", () => {
     const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} />);
     click(host, "subagent-details-toggle");

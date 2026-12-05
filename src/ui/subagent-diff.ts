@@ -177,23 +177,33 @@ export function parseUnifiedDiff(text: string, options: { truncated?: boolean } 
       hunk = { header: line, section: parsed.section, lines: [] };
       oldLine = parsed.oldStart;
       newLine = parsed.newStart;
-      current.added += parsed.oldCount === 0 ? parsed.newCount : 0;
-      current.removed += parsed.newCount === 0 ? parsed.oldCount : 0;
+      // The +/− totals are counted from the body lines below, not taken from the hunk header. Measured bug:
+      // the header form (`oldCount === 0 ? …`) only worked for a hunk that *creates* or *deletes* the whole
+      // file, so an ordinary `@@ -1,2 +1,2 @@` modification reported +0 −0 for a one-line change. Counting the
+      // lines git actually printed cannot disagree with what the panel renders below them.
       continue;
     }
 
     if (hunk === null) continue; // File-level metadata with no hunk yet.
 
-    // A hunk body line's first character is its kind. Anything else (a trailing empty line from the split,
-    // or a `\ No newline at end of file` marker) is kept as meta rather than dropped.
+    // A completely empty line is not hunk body. Git writes a context line as a space followed by its text,
+    // so an empty context line is `" "`, never `""` — a bare `""` here is only the artifact of the trailing
+    // newline in `split("\n")`. Measured bug: it used to be accepted as context, so every diff gained a
+    // phantom line at the end and one hunk reported one more line than git did.
+    if (line === "") continue;
+
+    // A hunk body line's first character is its kind. Anything else (a `\ No newline at end of file` marker)
+    // is kept as meta rather than dropped.
     const marker = line[0];
     if (marker === "+") {
       hunk.lines.push({ kind: "added", text: line.slice(1), oldLine: null, newLine });
+      current.added += 1;
       newLine += 1;
     } else if (marker === "-") {
       hunk.lines.push({ kind: "removed", text: line.slice(1), oldLine, newLine: null });
+      current.removed += 1;
       oldLine += 1;
-    } else if (marker === " " || line === "") {
+    } else if (marker === " ") {
       hunk.lines.push({ kind: "context", text: line.slice(1), oldLine, newLine });
       oldLine += 1;
       newLine += 1;
