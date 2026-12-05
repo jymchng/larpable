@@ -32,6 +32,27 @@ These are real work, reviewed enough to report, and each states its own limits.
 | `prd09-deps-sharing` | `12774d1` | §8.5 groundwork for the dependency problem below: `DependencySharing` on `WorktreePlan`, `discoverSharedDependencies` over `git status --ignored=matching --porcelain -z`, path guards, `ProvisionPort`/`environmentProvisionPort`, `provisionDependencies`. | **PARTIAL AND UNVERIFIED.** Committed before any typecheck or test run, at the point work was halted. `allocateWorktree` accepts the input but never calls `provisionDependencies`, so `planWorktree` still returns `DEPENDENCIES_NOT_ATTEMPTED`; the runner is not wired to it; there are **zero tests** and no mutation table. Expect it not to compile as a feature. Treat as a sketch, not a change. |
 | `test/subagent-host-subscribe`, `test/inspector-agents-tab` | `9ede30b`, `deb0e9b` | Test-only branches; the host-subscribe tests are already cherry-picked onto main as part of `39c39d2`. | The inspector-tab tests were cherry-picked too. |
 
+## What a real browser found (2026-12-05, after the above)
+
+A Chromium run against a real Debian guest — the first time PRD 09 was driven as a product rather than
+through a session constructed in a test — found three defects. It also produced
+`evidence/prd09-agents-panel` (`91ccf45`): a harness, two reports, and screenshots.
+
+1. **FIXED, and it was the worst one:** `src/ui/use-agent-chat.ts` built the session with
+   `subagents: current.subagents ?? null`. To the session, `null` is not "unset" — it is §15's
+   delegation-off switch. So delegation was off for every app caller, `spawn_subagent` was never in the
+   tool set, and **PRD 09's whole feature was unreachable from the product.** Nothing looked wrong: an
+   absent tool is indistinguishable from one the model declined to use, and every unit test built its
+   session directly instead of going through the hook. Fixed in `4ca24cb`, with a regression test in each
+   direction and a mutation check; measured in Chromium as 28 tools including `spawn_subagent`.
+2. **NOT FIXED — the guest image has no `git`.** Nothing `git init`s `/workspace` either, so
+   `worktree.ts`'s `rev-parse --show-toplevel` fails and every delegated task settles FAILED. The guest's
+   *interactive* shell auto-installs git (19.1 MB, ~135 s); the agent's non-interactive exec path does not.
+   This is why delegation cannot work in the shipped product yet, whatever the code does.
+3. **NOT FIXED — a failed task shows `FAILED` with no reason.** `subagent-view.ts` reads `task.result`,
+   which is null for a failed task, and never surfaces `RegistryTask.lastProblem`. So the one case where a
+   user most needs the reason is the case that shows none.
+
 ## The three real defects found in a real guest (unfixed on `main`)
 
 `evidence/prd09-guest-git` ran the module's exact git commands in a booted Unkernel guest with a real
@@ -51,10 +72,12 @@ before it could be.
 
 ## Still not done, plainly
 
-- **Nothing in PRD 09 had ever been observed working end to end in a real browser against a real guest.** One
-  narrow piece is now proved (the git probe above, and it found bugs). The rest — a foreground agent
-  delegating, three subagents in three worktrees, results integrated — is proved only in tests over fake git
-  ports, `FakeEnvironment` and scripted runners.
+- **Nothing in PRD 09 has been observed working end to end in a real browser against a real guest, and it
+  cannot be yet:** the guest has no `git` (item 2 above), so a delegated task fails at worktree allocation.
+  Two narrow pieces are now proved for real — the git probe, and one agent turn reaching `spawn_subagent` —
+  and both found bugs. The rest (three subagents in three worktrees, concurrency under real I/O,
+  cancellation, integration review) is proved only in tests over fake git ports, `FakeEnvironment` and
+  scripted runners.
 - **A fresh worktree cannot run this repo's tests.** (Work on this was in progress: `prd09-deps-sharing`
   above is its unfinished beginning.) `git worktree add` copies tracked files only, so
   `node_modules` is absent; every subagent's test commands fail, so no delegated task can produce test
