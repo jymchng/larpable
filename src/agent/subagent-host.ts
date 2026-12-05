@@ -246,6 +246,40 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
   };
 
   /**
+   * Record what became of a task's worktree. **The single place** any terminal path reports it.
+   *
+   * It used to be one block at the bottom of the success path, and the early `return`s on the crash and
+   * cancellation paths skipped it: the directory was left on disk by git (so no data was lost) but no
+   * `worktree-preserved` event was emitted, so nothing recorded *why* it was still there — which is the
+   * whole point of calling `planCleanup` at all (§8.3, §13.1, §13.4). Every terminal path now funnels
+   * through here, so a future branch cannot forget it: there is nothing to copy.
+   *
+   * `planCleanup` is still consulted on every path rather than the answer being assumed: it is the module
+   * that says "preserve unless merged and clean", and keeping the call in one place means the host cannot
+   * drift from that rule. `merged: false` is correct on all paths — nothing has been integrated (§11), and a
+   * crashed or cancelled run certainly has not been.
+   */
+  const recordWorktreeEnding = (taskId: string, worktree: WorktreePlan | null, ending: WorktreeEnding): void => {
+    if (worktrees === null || worktree === null) return;
+    const cleanup = planCleanup({
+      path: worktree.path,
+      branch: worktree.branch,
+      merged: false,
+      // Only the normal path knows whether anything was written. A crash or a cancellation leaves the tree
+      // in a state nobody inspected, so it is counted as dirty: the conservative answer, and the one that
+      // cannot lead to a delete.
+      hasUncommittedChanges: ending.kind === "completed" ? ending.changedFiles > 0 : true,
+    });
+    if (cleanup.action !== "preserve") return;
+    emit({
+      type: "worktree-preserved",
+      taskId,
+      path: worktree.path,
+      reason: ending.kind === "completed" ? cleanup.reason : preserveReasonFor(worktree, ending),
+    });
+  };
+
+  /**
    * Apply a worker-protocol event to the registry.
    *
    * The registry validates it. A refusal is surfaced rather than swallowed: a message path that ignores a
@@ -267,6 +301,22 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       ...(task.slug === undefined ? {} : { slug: task.slug }),
       ...(task.dependsOn === undefined ? {} : { dependsOn: task.dependsOn }),
       worktree: null,
+    };
+
+    /**
+     * The one place this run records the worktree's fate, and it fires at most once.
+     *
+     * Every terminal path calls it — success, runner throw, cancellation, and the host's own last-resort
+     * `.catch` — so no path can leave a worktree on disk with nothing saying why. The latch is what makes it
+     * safe to call from the `.catch` after a path that already recorded: a throwing `onEvent` subscriber
+     * must not turn one ending into two events. It lives outside the async body only so the `.catch` chain
+     * can reach it.
+     */
+    let worktreeRecorded = false;
+    const record = (ending: WorktreeEnding): void => {
+      if (worktreeRecorded) return;
+      worktreeRecorded = true;
+      recordWorktreeEnding(task.id, taskSpec.worktree, ending);
     };
 
     const run = (async (): Promise<void> => {
@@ -319,12 +369,22 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
         outcome = await options.runner.run({ task: taskSpec, worktree, signal: controller.signal, report });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
+        // §13.4: a crashed worker's worktree is preserved, and the record says it crashed rather than reusing
+        // the normal path's "not merged" wording. The early `return` here used to skip preservation entirely.
+        //
+        // A runner that throws *because* its signal was aborted is not a crash. An aborted run commonly
+        // surfaces as a rejection (`AbortError`, or a provider's "request aborted"), and recording that as
+        // "the subagent crashed (The operation was aborted)" would send a reader hunting a bug that is not
+        // there. The task's own settlement is untouched by this choice.
+        record(controller.signal.aborted ? { kind: "cancelled" } : { kind: "crashed", detail: reason });
         settle(task.id, false, reason);
         return;
       }
 
       if (controller.signal.aborted) {
         // Cancelled while running: the result is not a success to integrate, whatever the runner returned.
+        // §13.1 lists "preserve the worktree" among cancellation's obligations, so this path records it too.
+        record({ kind: "cancelled" });
         settle(task.id, false, "The task was cancelled while it was running.", true);
         return;
       }
@@ -342,23 +402,16 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       apply(task.id, { type: "COMPLETED", taskId: task.id, result });
       settle(task.id, result.status !== "failed", describeResult(result), false, result);
 
-      if (worktrees !== null && worktree !== null) {
-        // §8.3: preserve unless merged and clean. Nothing has been merged, so this preserves -- the
-        // call is still made so the *reason* is recorded rather than a worktree silently left behind.
-        const cleanup = planCleanup({
-          path: worktree.path,
-          branch: worktree.branch,
-          merged: false,
-          hasUncommittedChanges: outcome.changedFiles.length > 0,
-        });
-        if (cleanup.action === "preserve") {
-          emit({ type: "worktree-preserved", taskId: task.id, path: worktree.path, reason: cleanup.reason });
-        }
-      }
+      // §8.3: preserve unless merged and clean. Nothing has been merged, so this preserves -- the call is
+      // still made so the *reason* is recorded rather than a worktree silently left behind.
+      record({ kind: "completed", changedFiles: outcome.changedFiles.length });
     })()
       .catch((error: unknown) => {
         // A bug in this module must not leave the gate holding a slot for ever: that would stall every
-        // other queued task, which is exactly what §13.3 forbids.
+        // other queued task, which is exactly what §13.3 forbids. This path can only be reached by a throw
+        // *outside* the runner call (a throwing `onEvent` subscriber, say), where the worktree's state is
+        // unknown -- so it is preserved, and said to be unknown rather than guessed at.
+        record({ kind: "unknown" });
         settle(task.id, false, `The host failed while running this task: ${String(error)}`);
       })
       .finally(() => {
@@ -533,6 +586,39 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
 /** `STARTED` as `worker-protocol.ts` types it. Named so the `satisfies` above is checkable. */
 type WorkerEventForStart = { type: "STARTED"; taskId: string };
+
+/**
+ * How a run ended, as far as the worktree is concerned.
+ *
+ * The distinction exists because §8.3 (normal end), §13.4 (crash) and §13.1 (cancellation) each require the
+ * worktree to be kept, but for different reasons, and a parent tearing a session down needs to be told which
+ * one happened. `unknown` is for a run that ended in a way this module did not anticipate — a bug in the
+ * host rather than in the runner — where the honest statement is "nobody knows what is in there".
+ */
+type WorktreeEnding =
+  | { kind: "completed"; changedFiles: number }
+  | { kind: "crashed"; detail: string }
+  | { kind: "cancelled" }
+  | { kind: "unknown" };
+
+/**
+ * The `worktree-preserved` reason for endings `planCleanup` cannot describe.
+ *
+ * `planCleanup` words its refusal in terms of the branch's merge status, which is true of every ending and
+ * therefore tells a reader nothing about a crash. §13.4 asks for the *failure* to be reported, so the crash
+ * reason names the crash and quotes the runner's own error; `unknown` says plainly that the host could not
+ * tell. The `completed` case is deliberately absent: it keeps `planCleanup`'s wording verbatim.
+ */
+function preserveReasonFor(worktree: WorktreePlan, ending: Exclude<WorktreeEnding, { kind: "completed" }>): string {
+  switch (ending.kind) {
+    case "crashed":
+      return `The subagent crashed (${ending.detail}). Its worktree "${worktree.path}" on branch "${worktree.branch}" is preserved for inspection rather than deleted (§13.4: a crashed worker's worktree is kept, and this run must not be retried automatically).`;
+    case "cancelled":
+      return `The task was cancelled while it was running. Its worktree "${worktree.path}" on branch "${worktree.branch}" is preserved for inspection (§13.1: cancellation preserves the worktree), and nothing in it was integrated.`;
+    case "unknown":
+      return `The host failed while ending this task, so what is in worktree "${worktree.path}" on branch "${worktree.branch}" is unknown. It is preserved: deleting a tree whose contents nobody inspected would be the one unrecoverable outcome (§8.3).`;
+  }
+}
 
 /**
  * A slug for the branch name, derived from the task's prompt.

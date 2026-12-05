@@ -496,6 +496,235 @@ describe("worktree isolation (§8)", () => {
   });
 });
 
+describe("worktree preservation on every terminal path (§8.3, §13.1, §13.4)", () => {
+  /** A git port answering as a repository with no existing worktrees. Same shape as the one above, kept
+   *  local because these tests need their own `commands` log and a test file's helpers are not shared. */
+  function fakeGit(): GitPort {
+    return {
+      run: async (args) => {
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    };
+  }
+
+  function preservedEvents(events: { type: string; reason?: string; path?: string }[]): { reason?: string; path?: string }[] {
+    return events.filter((event) => event.type === "worktree-preserved");
+  }
+
+  it("records a crashed run's worktree as preserved, with a crash-specific reason (§13.4)", async () => {
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string; path?: string }[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason, path: event.path } : { type: event.type });
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    runner.runs[0]!.reject(new Error("provider exploded"));
+    await host.settled();
+    await flush();
+
+    // The task itself: settled, and by evidence (a FAILED transition), not by assertion.
+    expect(host.tree()[0]?.status).toBe("failed");
+
+    // The worktree: recorded as preserved, at the path the runner was handed, and never silently dropped.
+    // Before the fix this array was empty on this path -- the early `return` in the catch block skipped the
+    // preservation block entirely, so the directory was on disk with no event saying why.
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.path).toBe("/workspace/.worktrees/t1-x");
+
+    // The *reason* is the point of the event, and it must say the run crashed rather than reusing the
+    // success path's "uncommitted|not merged" wording. The runner's own message is quoted so a reader can
+    // find the cause; `not merged` would be true and useless.
+    expect(preserved[0]?.reason).toMatch(/crashed/);
+    expect(preserved[0]?.reason).toContain("provider exploded");
+    expect(preserved[0]?.reason).not.toMatch(/is not merged/);
+  });
+
+  it("records a cancelled run's worktree as preserved, with a cancellation reason (§13.1)", async () => {
+    // §13.1 lists "preserve the worktree" among cancellation's obligations, so the cancellation path owes the
+    // same record as the others. This is the branch that also `return`s early, and it had the same gap.
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string; path?: string }[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason, path: event.path } : { type: event.type });
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "long task" }]);
+    await flush();
+
+    host.cancel("t1");
+    // The runner ignores the signal and returns a happy result anyway, so the *cancellation* branch is the
+    // one that must do the recording, not the success branch.
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+    await flush();
+
+    expect(host.tree()[0]?.status).toBe("cancelled");
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.path).toBe("/workspace/.worktrees/t1-long-task");
+    expect(preserved[0]?.reason).toMatch(/cancelled/);
+  });
+
+  it("still records exactly one worktree event when the run succeeds, so the fix added no duplicate (§8.3)", async () => {
+    // The success path's behaviour must not change. `planCleanup`'s own wording is kept verbatim there, and
+    // one run produces one event -- a second recording point would show up here as two.
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string }[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason } : { type: event.type });
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+    await flush();
+
+    expect(host.tree()[0]?.status).toBe("completed");
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.reason).toMatch(/uncommitted|not merged/);
+    expect(preserved[0]?.reason).not.toMatch(/crashed/);
+  });
+
+  it("records the worktree once, as unknown, when the host itself fails and the state was never inspected", async () => {
+    // The `.catch` path: a subscriber that throws on the `started` event. That throw happens *inside* the run
+    // body but outside the runner call, so the host's last-resort catch handles it -- and there the worktree's
+    // contents genuinely are unknown, which is what the event must say. It is also the path that proves the
+    // once-only latch: without it, an ending recorded before a later throw would be emitted twice.
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string }[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason } : { type: event.type });
+        if (event.type === "started") throw new Error("subscriber blew up");
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await host.settled();
+    await flush();
+
+    expect(host.tree()[0]?.status).toBe("failed");
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.reason).toMatch(/unknown/);
+  });
+
+  it("records each ending once even when a subscriber throws after the recording", async () => {
+    // The latch. On the crash path the host records the crash, then `settle` notifies subscribers -- and a
+    // subscriber that throws there sends control to the last-resort `.catch`, which would record a *second*
+    // ending. Without the once-only latch the panel sees two `worktree-preserved` events for one task, the
+    // second contradicted by the first. The throw is limited to the first `refused` so the second settle
+    // notification is quiet and this test measures the latch alone.
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string }[] = [];
+    let threw = false;
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason } : { type: event.type });
+        if (event.type === "refused" && !threw) {
+          threw = true;
+          throw new Error("subscriber blew up on the failure notification");
+        }
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    runner.runs[0]!.reject(new Error("provider exploded"));
+    await host.settled();
+    await flush();
+
+    expect(threw).toBe(true);
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.reason).toMatch(/crashed/);
+  });
+
+  it("records a run that threw while cancelled as cancelled, not as a crash (§13.1 vs §13.4)", async () => {
+    // An aborted run very often surfaces as a rejection: `AbortError`, or a provider's "request aborted".
+    // Recording that as "the subagent crashed" would point a reader at a bug that is not there, so the
+    // recording distinguishes the two. The task is still settled failed (this path is not the happy one), and
+    // the worktree is still recorded exactly once.
+    const runner = controlledRunner();
+    const events: { type: string; reason?: string }[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: fakeGit() },
+      onEvent: (event) => {
+        events.push(event.type === "worktree-preserved" ? { type: event.type, reason: event.reason } : { type: event.type });
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    host.cancel("t1");
+    runner.runs[0]!.reject(new Error("The operation was aborted"));
+    await host.settled();
+    await flush();
+
+    const preserved = preservedEvents(events);
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0]?.reason).toMatch(/cancelled/);
+    expect(preserved[0]?.reason).not.toMatch(/crashed/);
+  });
+
+  it("records the failure as the runner reported it when there is no worktree at all (§8.1)", async () => {
+    // The negative control: with `worktrees: null` there is nothing to preserve, and an event naming a path
+    // that does not exist would be a lie the panel would render.
+    //
+    // The refusal-reason assertion is what makes the null guard inside `recordWorktreeEnding` killable.
+    // Without the guard the function dereferences a null worktree and throws a TypeError, which the host's
+    // last-resort `.catch` swallows: the task still ends `failed`, but for the wrong reason ("the host
+    // failed" instead of the runner's). A version of this test that only checked the status passed on that
+    // mutation, which is exactly the trap of an assertion that cannot distinguish the two causes.
+    const runner = controlledRunner();
+    const events: string[] = [];
+    const refusals: string[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      onEvent: (event) => {
+        events.push(event.type);
+        if (event.type === "refused") refusals.push(event.reason);
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    runner.runs[0]!.reject(new Error("boom"));
+    await host.settled();
+    await flush();
+
+    expect(host.tree()[0]?.status).toBe("failed");
+    expect(events).not.toContain("worktree-preserved");
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toBe("boom");
+  });
+});
+
 describe("gaps the mutation sweep found", () => {
   // NOTE on why this test does not (and cannot) fail when the host's own `signal.aborted` check is
   // deleted: `task-registry.ts` independently refuses to move a `cancelled` task to `completed` (§5.1's
