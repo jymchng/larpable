@@ -26,6 +26,12 @@
  * 3. **Git failure is a value, not an exception.** This runs while sibling tasks are working (§13.3); a
  *    thrown error here fails one task through the host's catch, but a returned outcome can *say* what went
  *    wrong in `findings`, which the parent reads.
+ * 4. **Paths are read from NUL-separated git output (`-z`), not from git's quoted text.** A real guest
+ *    measured three defects in the old unquoting (`\t` → `t`, octal escapes never decoded, the rename arrow
+ *    found with `lastIndexOf` on unquoted text). `-z` never quotes and never escapes a path, so all three stop
+ *    being possible by construction. The reasoning, and the measured field order of `-z` rename records, are
+ *    in the long comment above `unquoteGitPath`. The exported line parsers are kept correct as well, because
+ *    they are public API and the evidence probe feeds them real non-`-z` stdout.
  *
  * ## What it does not do
  *
@@ -520,20 +526,37 @@ export async function collectGitFacts(input: {
     );
   }
 
-  const status = await runGit(input.git, ["status", "--porcelain"], workCwd, input.signal);
+  // `-z` on both: NUL-separated, so git never quotes and never escapes a path. A path that cannot be decoded
+  // is dropped and named in `findings`, never returned as a plausible-but-wrong path — see the module comment.
+  const status = await runGit(input.git, ["status", "--porcelain", "-z"], workCwd, input.signal);
   if (!status.ok) {
     findings.push(`Could not read \`git status\` in ${workCwd}, so no changed files are reported: ${status.reason}`);
   } else {
-    for (const path of parsePorcelainChanges(status.stdout)) changed.add(path);
+    for (const path of parsePorcelainChanges(status.stdout, (problem) =>
+      findings.push(`Could not decode a path from \`git status --porcelain -z\` in ${workCwd}, so it is not reported: ${problem}.`),
+    )) {
+      changed.add(path);
+    }
   }
 
-  const diff = await runGit(input.git, ["diff", "--name-only", input.baseRef, target], input.parentRoot, input.signal);
+  const diff = await runGit(
+    input.git,
+    ["diff", "--name-only", "-z", input.baseRef, target],
+    input.parentRoot,
+    input.signal,
+  );
   if (!diff.ok) {
     findings.push(
       `Could not diff ${input.baseRef} against ${target}, so committed changes are not listed among the changed files: ${diff.reason}`,
     );
   } else {
-    for (const path of parseNameList(diff.stdout)) changed.add(path);
+    for (const path of parseNameList(diff.stdout, (problem) =>
+      findings.push(
+        `Could not decode a path from \`git diff --name-only -z ${input.baseRef} ${target}\`, so it is not reported: ${problem}.`,
+      ),
+    )) {
+      changed.add(path);
+    }
   }
 
   const log = await runGit(
@@ -577,38 +600,250 @@ async function runGit(
   }
 }
 
-/** Strip git's quotes from a path that needed them (a space, a non-ASCII byte). */
-function unquoteGitPath(path: string): string {
-  if (path.length >= 2 && path.startsWith('"') && path.endsWith('"')) {
-    return path.slice(1, -1).replace(/\\(.)/g, "$1");
+/**
+ * ## Reading paths out of git, and why this is the shape it is
+ *
+ * A real guest (git 2.47.3, `docs/evidence/prd09-guest-git.md` on branch `origin/evidence/prd09-guest-git`)
+ * measured three ways the old parsers returned paths that *do not exist*: `\t` decoded to the letter `t`,
+ * octal escapes were never decoded (so every non-ASCII path came back as digits — `\303\257` → `303257`),
+ * and the rename arrow was found with `lastIndexOf(" -> ")` on already-unquoted text, which both split a
+ * rename whose *destination* contains ` -> ` and invented a rename for a path that merely contains one.
+ *
+ * **Decision: ask git for NUL-separated output (`-z`) rather than get the unquoting right.** With `-z` git
+ * never quotes a path and never escapes a byte; the separator is NUL, which cannot occur in a path. So the
+ * three defects stop being possible *by construction* instead of being handled by a cleverer parser: there is
+ * no quoting grammar to get wrong, no arrow to disambiguate, and no trimming pass that can eat a real leading
+ * or trailing space. A parser that has to be correct about `\a\b\f\n\r\t\v`, `\\`, `\"` and three-digit octal
+ * sequences, run as *bytes* and then decoded as UTF-8, is a parser that will be wrong again the next time
+ * somebody edits it. This is also the form `git` documents for machine consumption.
+ *
+ * Measured against real git 2.53, because the field order differs between the two `-z` forms and guessing it
+ * is exactly the kind of mistake this change exists to remove:
+ *
+ * - `git status --porcelain -z` emits, for a rename, **destination first, then source**:
+ *   `R  <dest>\0<source>\0` (`\\0` = NUL). The non-`-z` form of the same record is `<source> -> <dest>`.
+ * - `git diff --name-only -z` emits **one** path per record even for a rename (the destination), so no
+ *   pairing is needed there; `git diff --name-status -z` is the form that pairs, and there it is
+ *   **source first, then destination** — the opposite of porcelain. `collectGitFacts` uses `--name-only`,
+ *   so it sees one field per record and the ordering trap does not apply to it.
+ *
+ * **The line parsers stay correct too**, because the exported functions are public API: the evidence probe
+ * feeds them real non-`-z` stdout, and a caller may hand in output captured from a plain
+ * `git status --porcelain`. So each parser detects the form (a NUL means `-z`; git never puts a NUL in a path,
+ * and always NUL-terminates its `-z` output) and handles both, sharing one strict decoder. What it no longer
+ * does is *guess*: a field that cannot be decoded is dropped and reported through `onProblem`, never replaced
+ * by a plausible-but-wrong path — returning a wrong path is the bug being fixed.
+ */
+
+/** The escapes git's C-style quoting can contain, as bytes. Everything else must be a `\NNN` octal byte. */
+const GIT_PATH_ESCAPES: Readonly<Record<string, number>> = {
+  a: 0x07,
+  b: 0x08,
+  f: 0x0c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+  v: 0x0b,
+  "\\": 0x5c,
+  '"': 0x22,
+};
+
+/** Called with a human-readable reason whenever a path is dropped instead of returned mangled. */
+export type GitPathProblem = (message: string) => void;
+
+/**
+ * Decode one path field of git's *non*-`-z` output: quoted (`"a\tb"`) or bare (`src/a.ts`).
+ *
+ * The quoted form is `git`'s C-style quoting: the escapes in `GIT_PATH_ESCAPES`, everything else skipped as a
+ * three-digit `<octal>` byte. The bytes are assembled and decoded as UTF-8 as a *sequence* — decoding each
+ * escape on its own would turn the two bytes of `ï` into two Latin-1 characters, which is the second defect
+ * from the guest report wearing a different hat.
+ *
+ * Returns `null` and calls `onProblem` when the field is malformed (an unknown escape, a short octal, a missing
+ * closing quote) or the bytes are not valid UTF-8: a path that cannot be named exactly is not reported at all.
+ *
+ * `-z` output needs none of this, and is used for the live commands; this exists for the exported parsers,
+ * which are still handed line-form output.
+ */
+export function unquoteGitPath(field: string, onProblem?: GitPathProblem): string | null {
+  const startsQuoted = field.startsWith('"');
+  const endsQuoted = field.endsWith('"');
+  const encoder = new TextEncoder();
+  // git quotes a name containing a quote, a backslash, a control character or (with the default
+  // `core.quotePath`) a byte above 0x7f, so a bare field can never begin or end with `"`. Half a quote pair is
+  // therefore a truncated record, not a name — reporting it is the whole rule this change is about.
+  if (startsQuoted !== endsQuoted || (startsQuoted && field.length < 2)) {
+    return fail(field, "an unbalanced quote", onProblem);
   }
-  return path;
+  // A bare field is literal: git cannot print a quote, a backslash or a control character bare, so there is
+  // nothing to unescape, and unescaping anyway would corrupt a name that legitimately contains a backslash.
+  // It is still checked for bytes the transport already lost (see `decodeBytes`).
+  if (!startsQuoted) return decodeBytes([...encoder.encode(field)], field, onProblem);
+  const inner = field.slice(1, -1);
+  const bytes: number[] = [];
+  for (let i = 0; i < inner.length; i += 1) {
+    const char = inner[i] ?? "";
+    if (char !== "\\") {
+      for (const byte of encoder.encode(char)) bytes.push(byte);
+      continue;
+    }
+    const next = inner[i + 1];
+    if (next === undefined) return fail(field, "a trailing backslash", onProblem);
+    const named = GIT_PATH_ESCAPES[next];
+    if (named !== undefined) {
+      bytes.push(named);
+      i += 1;
+      continue;
+    }
+    const octal = inner.slice(i + 1, i + 4);
+    if (!/^[0-7]{3}$/.test(octal)) return fail(field, `the escape \\${next}`, onProblem);
+    bytes.push(Number.parseInt(octal, 8));
+    i += 3;
+  }
+  return decodeBytes(bytes, field, onProblem);
+}
+
+/** Decode a byte sequence as UTF-8, refusing to hand back replacement characters as if they were names. */
+function decodeBytes(bytes: readonly number[], field: string, onProblem?: GitPathProblem): string | null {
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+  } catch {
+    return fail(field, "bytes that are not valid UTF-8", onProblem);
+  }
+  // The guest transport decodes its stdout with a non-fatal decoder, so a non-UTF-8 byte reaches us as U+FFFD
+  // and the original byte is already lost. Reporting that is honest; returning `na?ve` is not.
+  if (decoded.includes("\uFFFD")) return fail(field, "bytes that are not valid UTF-8", onProblem);
+  return decoded;
+}
+
+function fail(field: string, reason: string, onProblem?: GitPathProblem): null {
+  onProblem?.(`${reason} in ${JSON.stringify(field)}`);
+  return null;
+}
+
+/** True when `stdout` is `-z` output: git never writes a NUL into a path, and always NUL-terminates. */
+function isNulSeparated(stdout: string): boolean {
+  return stdout.includes("\u0000");
 }
 
 /**
- * Paths from `git status --porcelain` (`XY <path>`, or `XY <old> -> <new>` for a rename).
+ * Split a non-`-z` porcelain path field into its source and destination halves, honouring git's quoting.
  *
- * The new path is what the parent needs to review, so a rename reports where the file is now.
+ * The separator git writes is the literal ` -> ` *between two fields*, and it quotes each field that needs it
+ * independently (`"a b" -> plain.txt`, `plain.txt -> "dest -> arrow.txt"`). So the only faithful reading is a
+ * quote-aware scan for the first ` -> ` outside quotes — the old code searched the already-unquoted text with
+ * `lastIndexOf`, which was wrong in both directions.
+ *
+ * This is safe because of an invariant measured on real git rather than assumed: `git status --porcelain`
+ * quotes any path containing a space, and ` -> ` contains one, so an *unquoted* field can never contain the
+ * separator.
  */
-export function parsePorcelainChanges(stdout: string): string[] {
-  const paths: string[] = [];
-  for (const raw of stdout.split("\n")) {
-    const line = raw.replace(/\r$/, "");
-    if (line.trim().length === 0) continue;
-    const rest = unquoteGitPath(line.slice(2).trim());
-    if (rest.length === 0) continue;
-    const arrow = rest.lastIndexOf(" -> ");
-    paths.push(unquoteGitPath(arrow === -1 ? rest : rest.slice(arrow + 4)));
+function splitRenameField(rest: string): { unchanged: string } | { source: string; destination: string } {
+  let inQuote = false;
+  for (let i = 0; i < rest.length; i += 1) {
+    const char = rest[i];
+    if (inQuote) {
+      if (char === "\\") i += 1;
+      else if (char === '"') inQuote = false;
+      continue;
+    }
+    if (char === '"') {
+      inQuote = true;
+      continue;
+    }
+    if (rest.startsWith(" -> ", i)) {
+      return { source: rest.slice(0, i), destination: rest.slice(i + 4) };
+    }
   }
-  return paths;
+  return { unchanged: rest };
 }
 
-/** Non-empty trimmed lines, deduplicated: the shape of `git diff --name-only`. */
-export function parseNameList(stdout: string): string[] {
-  const paths = new Set<string>();
+/**
+ * Paths from `git status --porcelain [-z]` (`XY <path>`, or a two-path record for a rename or copy).
+ *
+ * The new path is what the parent needs to review, so a rename reports where the file is now. That ordering is
+ * *the opposite* in the two forms — `<source> -> <destination>` in the line form, `<destination>\0<source>\0`
+ * with `-z` — which is measured, not remembered, and is why both forms are parsed separately instead of one
+ * being bent into the other.
+ *
+ * `onProblem` receives a reason for every path dropped rather than returned mangled.
+ */
+export function parsePorcelainChanges(stdout: string, onProblem?: GitPathProblem): string[] {
+  return isNulSeparated(stdout) ? parsePorcelainNul(stdout, onProblem) : parsePorcelainLines(stdout, onProblem);
+}
+
+/** `git status --porcelain -z`: `XY <path>\0`, and for a rename/copy `XY <destination>\0<source>\0`. */
+function parsePorcelainNul(stdout: string, onProblem?: GitPathProblem): string[] {
+  const fields = stdout.split("\u0000");
+  const paths: string[] = [];
+  for (let i = 0; i < fields.length; i += 1) {
+    const entry = fields[i] ?? "";
+    if (entry.length === 0) continue;
+    if (entry.length < 3) {
+      // `XY` with no separator, or a truncated record: not a path this parser can name.
+      onProblem?.(`a \`git status --porcelain -z\` record shorter than three characters: ${JSON.stringify(entry)}`);
+      continue;
+    }
+    const status = entry.slice(0, 2);
+    const paired = status[0] === "R" || status[0] === "C";
+    // The source path is the next NUL-separated field. It is consumed either way, so a record cannot be
+    // mistaken for the following one; only the destination is reported (where the file is now).
+    if (paired) i += 1;
+    const field = entry.slice(3);
+    // No quoting in `-z`, so the only way this fails is bytes the transport already replaced with U+FFFD.
+    const decoded = decodeBytes([...new TextEncoder().encode(field)], field, onProblem);
+    if (decoded !== null) paths.push(decoded);
+  }
+  return [...new Set(paths)];
+}
+
+/** `git status --porcelain`: one line per record, `XY <path>`, or `XY <source> -> <destination>`. */
+function parsePorcelainLines(stdout: string, onProblem?: GitPathProblem): string[] {
+  const paths: string[] = [];
   for (const raw of stdout.split("\n")) {
-    const line = raw.replace(/\r$/, "").trim();
-    if (line.length > 0) paths.add(unquoteGitPath(line));
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line.trim().length === 0) continue;
+    if (line.length < 3) {
+      onProblem?.(`a \`git status --porcelain\` line shorter than three characters: ${JSON.stringify(line)}`);
+      continue;
+    }
+    // Exactly the three bytes git writes before a path: two status characters and one space. No `.trim()`,
+    // which is what used to eat a path beginning with a space.
+    const rest = line.slice(3);
+    const split = splitRenameField(rest);
+    const field = "unchanged" in split ? split.unchanged : split.destination;
+    const decoded = unquoteGitPath(field, onProblem);
+    // A rename's *destination* that cannot be decoded drops the whole record: falling back to the source would
+    // report the file at a path it no longer has.
+    if (decoded !== null && decoded.length > 0) paths.push(decoded);
+  }
+  return [...new Set(paths)];
+}
+
+/**
+ * Paths from `git diff --name-only [-z]`: one path per record, `/`-separated, already relative to the repo root.
+ *
+ * `-z` records are NUL-terminated and take no trimming at all. The line form needs `\r` stripped for a CRLF
+ * checkout, and must not be trimmed either: git prints a name with a leading or trailing space *unquoted* here
+ * (`git diff --name-only` quotes only quotes, backslashes, control characters and — with the default
+ * `core.quotePath`) bytes above 0x7f), so trimming would silently rewrite the name.
+ */
+export function parseNameList(stdout: string, onProblem?: GitPathProblem): string[] {
+  const paths = new Set<string>();
+  if (isNulSeparated(stdout)) {
+    for (const field of stdout.split("\u0000")) {
+      if (field.length === 0) continue;
+      const decoded = decodeBytes([...new TextEncoder().encode(field)], field, onProblem);
+      if (decoded !== null) paths.add(decoded);
+    }
+    return [...paths];
+  }
+  for (const raw of stdout.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line.length === 0) continue;
+    const decoded = unquoteGitPath(line, onProblem);
+    if (decoded !== null) paths.add(decoded);
   }
   return [...paths];
 }
