@@ -2546,3 +2546,41 @@ deliberately not revived.**
 
 One thing did come out of the survey, and it is not PRD 09: `.claude/` is untracked in the shared checkout
 while `prd-07` holds 8 modified files. That is a separate goal's business and I have left it untouched.
+
+## 2026-12-05 — the §4 call path, traced from the real UI entry point instead of asserted
+
+The recurring doubt is "a module with tests is not a capability; is it wired?" That question was answered by
+grep once before and the answer changed; here it is traced end to end with file:line, so the next reader can
+re-check it in one command each instead of trusting the paragraph.
+
+```
+Settings → Agents switch (preferences.subagents.enabled)
+  └─ src/ui/App.tsx:363        const subagentDelegation = useMemo(() => subagentDelegationFor(preferences.subagents), …)
+  └─ src/ui/delegation.ts:42   subagentDelegationFor()  → null when enabled !== true, else { maxConcurrent }
+  └─ src/ui/App.tsx:388        passes `delegation: subagentDelegation` into the chat hook
+  └─ src/ui/use-agent-chat.ts:256   `delegation: current.delegation ?? null` into createAgentSession
+  └─ src/agent/session.ts:281  createSubagentHost({ runner: createLoopSubagentRunner({ provider, environment, … }), worktrees, … })
+       ├─ runner        = the real agent loop against the real provider/guest (§4)
+       ├─ worktrees     = allocateWorktree/planCleanup over the environment's git port (§8)
+       └─ maxConcurrent = OrchestrationGate limit (§7)
+  └─ the host registers §4's tools: spawn_subagent, list_subagents (+ ask_foreground, review_integration)
+  └─ src/agent/session.ts      tools are appended to the *foreground* agent's tool list, so the model can call them
+```
+
+Two properties worth naming, because each was a real bug that a unit test could not see:
+
+- **`null` vs absent is load-bearing.** `use-agent-chat.ts:249` keeps an *absent* port distinct from an
+  explicit `null`; coercing absent→null switched delegation off for every caller that did not pass one.
+- **The gate is shared per workspace, not per session.** `session.ts:265` documents that a caller which
+  built its own host owns it, so wrapping it in another would give the workspace two gates and double §7's
+  limit.
+
+Proof that this path executes (not merely exists): 24 tests across the three join-point files —
+`tests/agent-session.test.ts` (6: delegation built/off/`null`/explicit-tool-list), 
+`tests/use-agent-chat-subagents.test.tsx` (12), `tests/prd09-end-to-end.test.ts` — all green.
+
+**The honest limit, unchanged:** the end-to-end test fakes the two outer edges (the model, and the guest's
+git). It proves the *orchestration* is joined; it does not prove a guest can host it. That needs a browser run
+with a working model key, and `docs/prd09-implementation-plan.md` records the exhausted OpenRouter key as the
+blocker. "Wired" here means the app really builds the host and really offers the tools; it does not mean the
+full loop has been observed in a browser.
