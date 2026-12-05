@@ -267,3 +267,71 @@ What that means clause by clause:
 This is the same shape of bug the PRD's own diagnosis recorded: correct, tested, unreachable. Recorded here
 rather than fixed in one pass because each item needs its own decision about whether the module or the call
 path is wrong.
+
+## §12 instruction delivery: fixed 2026-12-05, with what is still missing
+
+The paragraph above recorded that `host.instruct` "is wired, but drops the instruction". That was measured
+by reading the code; the fix is measured by running it. What changed:
+
+- `SubagentHost.instruct` no longer returns `ok: true` on the strength of the task being running. It
+  returns `ok: true` only after queueing the text into a **live** inbox, and the inbox is live only once
+  the runner itself called `openInstructions()`. A runner that never opens one (an older double, a Worker
+  host without an `INSTRUCTION` handler) makes `instruct` refuse with
+  `Task "…" is running, but its runner has not opened an instruction channel, so the instruction was not
+  delivered.`
+- `runAgentLoop` gained one optional seam, `drainInstructions`, called once at the top of every iteration.
+  Omitted (the default, and every caller in `src/` except the subagent runner), the loop is unchanged —
+  `tests/agent-loop.test.ts` asserts the transcript and every provider request are equal with the option
+  absent and with an empty drain.
+- `createLoopSubagentRunner` opens the channel before its first `await`, forwards what it drains to
+  `report` as `Instruction from the foreground agent: …` (bounded to `MAX_EVENT_TEXT` so the registry does
+  not refuse an over-long note about a delivery that worked), and hands the text to the loop.
+
+What is *not* fixed and is not implied by the above:
+
+- **No UI caller of `instruct`.** `grep -rn '\.instruct(' src/` finds only the host's own definition. §14.5's
+  instruct control in the detail view is still unbuilt, so a user cannot send an instruction yet.
+- **Subagent-initiated clarification requests are still unimplemented.** The vocabulary exists in
+  `cancellation.ts` (`instruction-request`) and nothing emits it. A subagent that needs a decision must put
+  its question in its final summary and end the run; it cannot ask mid-run and wait. This is a real gap in
+  §12, not a design choice: §12's ban on peer-to-peer messaging removes the alternative, and the missing
+  piece is a channel *into* a running loop's turn, which is a larger change than this one (the loop's turn
+  is a provider request, and "waiting for a human" has to be a stop reason the host understands).
+- **Nothing has been verified in a browser or against the Unkernel guest.** Every claim above is from
+  vitest over an injected provider and `FakeEnvironment`.
+
+### Mutation table (each mutation applied alone, suite re-run, file restored and hash-checked)
+
+| # | Guard removed / broken | Tests | Result |
+| --- | --- | --- | --- |
+| M1 | the loop never calls `drainInstructions` | `agent-loop` | killed (4 fail) |
+| M2 | drained text is discarded instead of appended | `agent-loop` | killed (4) |
+| M3 | an extra copy of the instruction is appended | `agent-loop` | killed (1) |
+| M4 | a blank instruction is appended | `agent-loop` | killed (1) |
+| M5 | the drain runs *after* the turn instead of before | `agent-loop` | killed (4) |
+| M6 | no merge into a trailing user message (two user turns) | `agent-loop` | killed (1) |
+| M7 | the instruction is not scrubbed of secrets | `agent-loop` | killed (1) |
+| M8 | a non-string instruction is accepted | `agent-loop` | killed (1) |
+| M9 | only the first turn pulls | `agent-loop` | killed (2) |
+| M10 | `instruct` succeeds with no live channel | `subagent-host` | killed (1) |
+| M11 | the inbox reports live before the runner opens it | `subagent-host` | killed (1) |
+| M12 | `drain` returns without clearing the queue | `subagent-host` | killed (1) |
+| M13 | an empty instruction is queued | `subagent-host` | killed (1) |
+| M14 | a cancelled-but-unwound task is instructable | `subagent-host` | killed (1) |
+| M15 | the unknown-task reason changes | `subagent-host` | killed (1) |
+| M16 | the host reports success but does not queue | `subagent-host` | killed (1) |
+| M17 | the runner never opens the channel | `subagent-runner` | killed (3) |
+| M18 | the runner discards what it drains | `subagent-runner` | killed (2) |
+| M19 | no progress note when an instruction arrives | `subagent-runner` | killed (2) |
+| M20 | the progress note is not bounded | `subagent-runner` | killed (1) |
+
+Two notes on honesty here:
+
+1. **One guard was deleted because it could not be shown to matter.** An `Inbox.close()` (so that a drain
+   after the task settled yielded nothing) survived every mutation — the host deletes the inbox in the run's
+   `finally`, and by then the runner has returned, so no reachable path drains a closed inbox. Rather than
+   leave a guard whose test cannot fail, it was removed and the reason is in the code.
+2. **M14 survived the first sweep.** `instruct` originally checked only for a controller; a task cancelled
+   while its runner is still unwinding keeps its controller, so that check alone let an instruction be
+   queued into a dead run — the same silent-drop defect one state further on. The test that kills it
+   (`refuses a cancelled task whose run has not yet unwound`) was written *because* the mutation survived.

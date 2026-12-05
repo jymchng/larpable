@@ -28,6 +28,8 @@ import { MockProvider } from "../src/llm/mock";
 import { FakeEnvironment } from "../src/env/fake-environment";
 import type { GitPort, WorktreePlan } from "../src/agent/worktree";
 import type { SubagentProgress, SubagentTask } from "../src/agent/subagent-host";
+import { createSubagentHost, type SubagentHost } from "../src/agent/subagent-host";
+import { MAX_EVENT_TEXT } from "../src/agent/worker-protocol";
 import { toolsFor } from "../src/agent/tools";
 import type { SubagentPort, ToolContext } from "../src/agent/tools/types";
 import type { ConversationMessage, GenerateOptions, LLMProvider, LLMResponse, ToolDefinition } from "../src/llm/types";
@@ -149,6 +151,153 @@ describe("createLoopSubagentRunner: event mapping (§12)", () => {
     // A model can emit unparseable arguments; the loop refuses the call, and the summary stays empty.
     expect(summariseToolCall({ id: "1", name: "read_file", arguments: "{not json" })).toBe("");
     expect(summariseToolCall({ id: "1", name: "read_file", arguments: JSON.stringify({}) })).toBe("");
+  });
+});
+
+describe("createLoopSubagentRunner: instructions reach the running loop (§12)", () => {
+  /**
+   * A provider that lets the test act *while* a turn is in flight.
+   *
+   * That is the only moment `instruct` is meaningful: the first request has been sent, so the only place
+   * the text can appear is the next one. Driving it from `generate` is what makes "next turn, not this
+   * one" a fact rather than an assumption about ordering.
+   */
+  function providerThatActsOnTurn(
+    turns: { text?: string; toolCalls?: { name: string; arguments?: Record<string, unknown> }[] }[],
+    act: (turn: number) => void,
+  ): LLMProvider & { requests: readonly ConversationMessage[][] } {
+    const requests: ConversationMessage[][] = [];
+    let index = 0;
+    return {
+      id: "acting",
+      model: "acting",
+      requests,
+      async generate(messages, _tools, options: GenerateOptions = {}) {
+        requests.push([...messages]);
+        if (options.signal?.aborted === true) throw new Error("aborted");
+        const turn = turns[Math.min(index, turns.length - 1)];
+        const position = index;
+        index += 1;
+        act(position);
+        const calls = (turn?.toolCalls ?? []).map((call, position_) => ({
+          id: `call-${String(position)}-${String(position_)}`,
+          name: call.name,
+          arguments: JSON.stringify(call.arguments ?? {}),
+        }));
+        const text = turn?.text ?? "";
+        if (text.length > 0) options.onText?.(text);
+        return { text, toolCalls: calls, finishReason: calls.length > 0 ? "tool_calls" : "stop", raw: {} };
+      },
+    };
+  }
+
+  it("drains an instruction onto the next turn only, and reports it as progress", async () => {
+    const env = await environment({ "src/App.tsx": "<h1>hi</h1>" });
+    /** Stands in for the host's inbox: draining removes, exactly as the real one does. */
+    const queue: string[] = [];
+    const inbox = { drain: (): readonly string[] => queue.splice(0, queue.length) };
+    const instruction = "Also handle the empty state.";
+
+    const provider = providerThatActsOnTurn(
+      [
+        { toolCalls: [{ name: "read_file", arguments: { path: "src/App.tsx" } }] },
+        { toolCalls: [{ name: "read_file", arguments: { path: "src/App.tsx" } }] },
+        { text: "Done." },
+      ],
+      (turn) => {
+        // The foreground types while the subagent is on its first turn.
+        if (turn === 0) queue.push(instruction);
+      },
+    );
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+    const { reports, report } = recorder();
+
+    const outcome = await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report,
+      openInstructions: () => inbox,
+    });
+
+    const contains = (index: number): number =>
+      (provider.requests[index] ?? []).filter((message) => message.content.includes(instruction)).length;
+
+    // The first request had already gone when the instruction was typed: it cannot be there.
+    expect(contains(0)).toBe(0);
+    // The second sees it once — this is the whole of §12 delivery.
+    expect(contains(1)).toBe(1);
+    // And the third still sees exactly one copy: draining removed it, so the loop did not re-append it.
+    expect(contains(2)).toBe(1);
+    // The conversation the run produces carries it too, so a parent reading the transcript sees why the
+    // subagent changed course.
+    expect(outcome.summary).toContain("Done.");
+    expect(queue).toEqual([]);
+    // The parent learns an instruction arrived, not only what the subagent did next.
+    const messages = reports.filter((entry) => entry.kind === "message").map((entry) => entry.text);
+    expect(messages.some((text) => text.includes(`Instruction from the foreground agent: ${instruction}`))).toBe(true);
+  });
+
+  it("bounds the progress note for a long instruction, so the registry does not refuse it", async () => {
+    const env = await environment();
+    const long = "z".repeat(MAX_EVENT_TEXT + 500);
+    const queue = [long];
+    const inbox = { drain: (): readonly string[] => queue.splice(0, queue.length) };
+    const provider = providerThatActsOnTurn([{ text: "ok" }], () => undefined);
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+    const { reports, report } = recorder();
+
+    await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report,
+      openInstructions: () => inbox,
+    });
+
+    const note = reports
+      .filter((entry) => entry.kind === "message")
+      .map((entry) => entry.text)
+      .find((text) => text.startsWith("Instruction from the foreground agent:"));
+    expect(note).toBeDefined();
+    // The host turns `report` into a `PROGRESS` event, which `worker-protocol.ts` rejects above
+    // `MAX_EVENT_TEXT`; an over-long note would show up as a refused message about a delivery that worked.
+    expect((note ?? "").length).toBeLessThanOrEqual(MAX_EVENT_TEXT);
+  });
+
+  it("delivers a host instruction end to end through the real host and runner (§12)", async () => {
+    // The integration that matters: the host queues, the runner drains, the model sees it. Every other test
+    // here fixes one side of that and would pass while the seam between them was missing.
+    const env = await environment({ "src/App.tsx": "<h1>hi</h1>" });
+    const instruction = "Stop; the design changed.";
+    let host: SubagentHost | null = null;
+    const provider = providerThatActsOnTurn(
+      [
+        { toolCalls: [{ name: "read_file", arguments: { path: "src/App.tsx" } }] },
+        { text: "Acknowledged." },
+      ],
+      (turn) => {
+        if (turn !== 0) return;
+        const outcome = host?.instruct("task1", instruction);
+        // Recorded, not thrown: a throw here is swallowed by the runner's catch and the test would read a
+        // failed run as evidence about instructions.
+        delivered.push(outcome);
+      },
+    );
+    const delivered: unknown[] = [];
+    host = createSubagentHost({
+      runner: createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) }),
+      maxConcurrent: 1,
+    });
+    host.submit(null, [{ id: "task1", prompt: "Add a heading", slug: "add-a-heading" }]);
+    await host.settled();
+
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ ok: true, command: { type: "INSTRUCTION", taskId: "task1" } });
+    const second = provider.requests[1] ?? [];
+    expect(second.filter((message) => message.content.includes(instruction))).toHaveLength(1);
+    // The task still classified normally: an instruction is not a result.
+    expect(host.tree()[0]?.status).not.toBe("running");
   });
 });
 
