@@ -172,12 +172,38 @@ export function reviewIntegrationTool(port: IntegrationPort): AgentTool {
         .map((task) => task.result)
         .filter((result): result is NonNullable<typeof result> => result !== null);
 
+      /**
+       * A result with no branch is **not a candidate**, and this is not a formality.
+       *
+       * A task that ran in the shared tree — delegation in a workspace that is not a git repository, which
+       * is now the honest degraded path rather than a failure — produces a result with commits and changed
+       * files and *no branch of its own*. Measured: such a result was planned as a normal candidate whose
+       * branch was `""`, and the plan then offered "review the diff on branch " and "re-run the suite on the
+       * branch as it is now", steps that cannot be carried out and that read as if the work were isolated
+       * and reviewed. Its commits are already in whatever branch the user is on, so "merging" it is
+       * meaningless and the only truthful instruction is "look at what it wrote where it wrote it".
+       *
+       * It must also not be *silently* dropped: a result that disappears from the review is the "silently
+       * lost work" §16 forbids. So it is reported in its own list with the reason it cannot be planned.
+       */
+      const branchOf = new Map(results.map((result) => [result.taskId, branchFor(port, result.taskId)]));
+      // Only *completed* branchless work is the shared-tree case. A partial or failed result with no branch is
+      // not "already in your tree": it is a result §10 forbids integrating, and its reasons are the most
+      // valuable thing in the review. Excluding it here would swallow those reasons — measured: a partial
+      // result with no branch stopped being reported as HelD with "One test failed." and was described as
+      // shared-tree work instead, which is both wrong and less informative. So it goes through
+      // `planIntegration` and is held there.
+      const isSharedTree = (result: (typeof results)[number]): boolean =>
+        (branchOf.get(result.taskId) ?? "") === "" && result.status === "completed";
+      const shareWork = results.filter(isSharedTree);
+      const isolated = results.filter((result) => !isSharedTree(result));
+
       // Match each result to its branch: the host allocated one per task, and there is no other place that
-      // mapping exists. A result with no branch cannot be merged, and `baseCommit` is deliberately null so
-      // `integration.ts` reports staleness as unknown rather than as up to date.
-      const planned: IntegrationCandidate[] = results.map((result) => ({
+      // mapping exists. `baseCommit` is deliberately null so `integration.ts` reports staleness as unknown
+      // rather than as up to date.
+      const planned: IntegrationCandidate[] = isolated.map((result) => ({
         result,
-        branch: branchFor(port, result.taskId),
+        branch: branchOf.get(result.taskId) ?? "",
         baseCommit: null,
       }));
 
@@ -196,8 +222,14 @@ export function reviewIntegrationTool(port: IntegrationPort): AgentTool {
         withoutResult.length === 0
           ? ""
           : `\n\nEnded without a result (nothing to merge): ${withoutResult.map((task) => `${task.id} (${task.status})`).join(", ")}.`;
-      const content = `${describePlan(plan)}${failedNote}\n\nConflict check: ${verdict}. This tool merged nothing.`;
-      return success(content, { plan, verdict });
+      const sharedNote =
+        shareWork.length === 0
+          ? ""
+          : `\n\nWorked in the shared tree, so there is no branch to merge: ${shareWork
+              .map((result) => `${result.taskId} (${result.changedFiles.length} file(s) changed${result.commits.length === 0 ? "" : `, ${String(result.commits.length)} commit(s) already on this branch`})`)
+              .join(", ")}. These are not integration candidates and were not planned: their changes are already in the tree you are on. Review them where they are with the shell tools, and note that anything else running at the same time may have edited the same files.`;
+      const content = `${describePlan(plan)}${failedNote}${sharedNote}\n\nConflict check: ${verdict}. This tool merged nothing.`;
+      return success(content, { plan, verdict, sharedTree: shareWork.map((result) => result.taskId) });
     },
   );
 }
