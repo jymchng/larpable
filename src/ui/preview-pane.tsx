@@ -310,32 +310,7 @@ export interface PreviewPaneProps {
    * nothing to look at.
    */
   onFrameReady?: (frame: HTMLIFrameElement | null) => void;
-  /**
-   * Who owns the tab (PRD 07 §9.3). Absent when the caller has no arbitration — the pane then
-   * behaves exactly as before, with no ownership strip.
-   *
-   * §9.3 asks for ownership to be made *explicit*, so this is a visible control rather than a rule
-   * enforced out of sight: the user hands the tab over, and sees when the agent has it.
-   */
-  ownership?: PreviewOwnership;
   className?: string;
-}
-
-export interface PreviewOwnership {
-  owner: "user" | "agent";
-  /** Why the agent has it, shown while it does. */
-  grantedFor: string | null;
-  /** Hand the tab to the agent. Called by the user's own click, never by a tool. */
-  onGrant: () => void;
-  /** Take it back. */
-  onRelease: () => void;
-  /**
-   * The user did something to the page. §9.3's unconditional promise: the agent's claim ends
-   * immediately, even mid-action. Wired to the same call as `onRelease` but kept separate, because
-   * one is a deliberate hand-back and the other is an interruption that must not be refused while
-   * an agent action is in flight.
-   */
-  onUserInput: () => void;
 }
 
 /** A pane without a port gateway answers every port check the same way: nothing to open. */
@@ -413,7 +388,6 @@ export function PreviewPane({
   portsMenu,
   notice,
   onFrameReady,
-  ownership,
   className,
 }: PreviewPaneProps) {
   // The chosen frame size and the custom numbers beside it, kept together and remembered in
@@ -451,8 +425,6 @@ export function PreviewPane({
   const { session, dispatch } = control;
   const active = activeTab(session);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  /** The ownership strip, so a press on it is not mistaken for the user grabbing the page. */
-  const ownershipStripRef = useRef<HTMLDivElement | null>(null);
   /** Every mounted frame, by tab: observation and Stop are per tab. */
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const frameRefs = useRef(new Map<string, (element: HTMLIFrameElement | null) => void>());
@@ -721,30 +693,8 @@ export function PreviewPane({
       data-served={phase.kind === "ready" ? phase.served : ""}
       data-workspace={session.workspaceId}
       onKeyDown={onKeyDown}
-      // Any pointer press on the preview is the user interacting with *their* tab, which §9.3 says
-      // must end the agent's ownership at once. Captured on the container rather than on the strip
-      // so a click anywhere in the pane counts, including inside the frame's chrome.
-      onPointerDownCapture={
-        ownership === undefined
-          ? undefined
-          : (event) => {
-              // The ownership strip is chrome, not the page: pressing its button is the user
-              // *deciding* about ownership, and interrupting first would take the tab back before
-              // the click handler ran — so "Take back" would re-grant instead of release. Every
-              // other press in the pane is real interaction with the page, and interrupts.
-              if (event.target instanceof Node && ownershipStripRef.current?.contains(event.target) === true) {
-                return;
-              }
-              ownership.onUserInput();
-            }
-      }
       className={cn("flex min-h-0 flex-1 flex-col", className)}
     >
-      {ownership === undefined ? null : (
-        <div ref={ownershipStripRef}>
-          <OwnershipStrip ownership={ownership} />
-        </div>
-      )}
       <PreviewPanel
         state={state}
         tabStrip={<BrowserTabStrip {...tabControls} panelId={PANEL_ID} />}
@@ -1111,55 +1061,3 @@ function ServedBy({
 
 /** Kept for callers that used the old name; the levels live in `build-state.ts`. */
 export type { BuildStatus };
-
-/**
- * Who is holding the preview tab (PRD 07 §9.3).
- *
- * A visible strip rather than a hidden rule. §9.3's requirement is "never let an agent unexpectedly
- * take over a browser tab" and "make concurrent navigation and control behaviour explicit" — a
- * control the user cannot see cannot satisfy either. So the strip always says who owns the tab, and
- * the button changes with it: hand over, or take back.
- *
- * While the agent has it the strip names what it is for. That is the difference between a takeover
- * and a delegation: the user can read *why* their page is being driven, and stop it with one click
- * (`onRelease` → `TabArbiter.release`, which the arbiter honours immediately because the agent's
- * actions check their token).
- */
-export function OwnershipStrip({ ownership }: { ownership: PreviewOwnership }): ReactElement {
-  const agent = ownership.owner === "agent";
-  return (
-    <div
-      data-testid="preview-ownership"
-      data-owner={ownership.owner}
-      // `assertive` only while the agent holds it: losing the tab to an agent is worth interrupting
-      // a screen reader for, handing it over is not.
-      role="status"
-      aria-live={agent ? "assertive" : "polite"}
-      className={cn(
-        "flex items-center gap-2 border-b px-2 py-1 text-[11px]",
-        agent
-          ? "border-sky-500/40 bg-sky-500/10 text-sky-200"
-          : "border-slate-800 bg-slate-900/40 text-muted-foreground",
-      )}
-    >
-      <span className="min-w-0 flex-1 truncate">
-        {agent
-          ? `The agent is using this tab${ownership.grantedFor === null ? "" : `: ${ownership.grantedFor}`}. Typing on the page takes it back.`
-          : "You have this tab. The agent can read it but will not click or type until you hand it over."}
-      </span>
-      <button
-        type="button"
-        data-testid="preview-ownership-toggle"
-        onClick={agent ? ownership.onRelease : ownership.onGrant}
-        className={cn(
-          "shrink-0 rounded px-1.5 py-0.5 font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-sky-400/70",
-          agent
-            ? "bg-slate-800 text-slate-100 hover:bg-slate-700"
-            : "bg-sky-500/20 text-sky-200 hover:bg-sky-500/30",
-        )}
-      >
-        {agent ? "Take back" : "Let the agent use it"}
-      </button>
-    </div>
-  );
-}

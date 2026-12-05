@@ -3,7 +3,10 @@
  *
  * §9.1 lists snapshot, click, type, navigate, screenshot, console and network. Four are here:
  * `browser_snapshot` (read-only), and `browser_click` / `browser_type` / `browser_navigate`
- * (mutating, gated by §9.3's arbitration in `src/ui/tab-arbiter.ts`). Still absent, on purpose:
+ * (mutating). **The mutating tools are not gated:** the user decided on 2026-12-05 that the agent has full
+ * control of the inline browser, so there is no ownership to acquire and no action to arbitrate. An earlier
+ * design required the user to hand the tab over and revoked it when they touched the page; both were removed
+ * on instruction. Still absent, on purpose:
  * screenshot, console and network capture need a hook *inside* the preview frame, and the only
  * injection point in this codebase is `src/gateway/html-inject.ts`. Shipping those behind a
  * half-built bridge would give the model a tool that answers *something* and lets it believe it
@@ -14,9 +17,8 @@
  * - A *snapshot* answers the question an agent has right after it writes a component — "did it
  *   render, and does the markup mean what I meant?" — without touching the page. The user keeps
  *   their tab exactly as it was.
- * - A *mutation* does touch it, so §9.3 applies: the tab is the user's until they hand it over,
- *   and a mid-action takeover is reported as abandoned rather than as a success. The arbitration
- *   lives in the port, not here, so no tool can accidentally skip it.
+ * - A *mutation* does touch it. It acts immediately: there is no grant to wait for and no revocation to
+ *   check for, so a tool cannot fail for a reason the model could not have predicted from its own call.
  *
  * **Everything a snapshot returns is guest-authored text** — the page belongs to whatever the user
  * built, including a page that is hostile by accident or on purpose. The outline and title are
@@ -150,7 +152,14 @@ function targetOf(args: Record<string, unknown>): BrowserActionTarget {
   return { selector: pick("selector"), role: pick("role"), name: pick("name") };
 }
 
-/** The failure a model gets when it has not been granted the tab, worded so it stops and asks. */
+/**
+ * The failure a model gets when the port reported a refusal.
+ *
+ * Nothing produces one under the current policy (the agent has full control of the preview, 2026-12-05), so
+ * these four branches are unreachable today. They are kept and tested anyway, because `refusal` is still part
+ * of the port's result type and a future refusal — a page that blocks scripting, say — must reach the model as
+ * a *reason* rather than being flattened into "failed". Deleting the branch would silently drop that reason.
+ */
 function refusalFailure(refusal: { code: string; message: string }): ReturnType<typeof failure> {
   return failure(refusal.message, { refused: true, code: refusal.code });
 }

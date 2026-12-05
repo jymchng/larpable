@@ -18,7 +18,6 @@ import {
   resolveTarget,
   typeIntoElement,
 } from "../src/ui/browser-port";
-import { TabArbiter } from "../src/ui/tab-arbiter";
 
 /**
  * A *live* document, attached to the test window.
@@ -134,74 +133,86 @@ describe("navigateFrame", () => {
   });
 });
 
-describe("the port refuses to act without the tab (§9.3)", () => {
+describe("the port acts without asking, because the agent has full control (2026-12-05 policy)", () => {
   /** A port over a real frame in the document, so `contentDocument` is genuinely same-origin. */
-  function portWith(arbiter: TabArbiter | null) {
+  function portWith(seed?: "click-counter") {
     const frame = document.createElement("iframe");
     document.body.appendChild(frame);
     frame.contentDocument!.body.innerHTML = '<button>Save</button><input aria-label="Name" />';
-    // Built through the real factory, imported lazily so the jsdom document above is in place.
+    if (seed === "click-counter") {
+      const counter = { clicks: 0 };
+      frame.contentDocument!.querySelector("button")!.addEventListener("click", () => {
+        counter.clicks += 1;
+      });
+      // Built through the real factory, imported lazily so the jsdom document above is in place.
+      return import("../src/ui/browser-port").then(({ createBrowserPort }) => ({
+        frame,
+        counter,
+        port: createBrowserPort(() => frame),
+      }));
+    }
     return import("../src/ui/browser-port").then(({ createBrowserPort }) => ({
       frame,
-      port: createBrowserPort(() => frame, arbiter),
+      counter: null,
+      port: createBrowserPort(() => frame),
     }));
   }
 
-  it("refuses a click while the user owns the tab", async () => {
-    const { port, frame } = await portWith(new TabArbiter());
+  it("clicks on a tab nobody handed over", async () => {
+    // The regression this pins: the port used to consult an arbiter, so this click returned
+    // `{ ok: false, refusal: { code: "not-granted" } }` and the element was never touched.
+    const { port, frame, counter } = await portWith("click-counter");
     const result = await port.click({ role: "button", name: "Save" });
-    expect(result.ok).toBe(false);
-    expect(result.refusal?.code).toBe("not-granted");
+    expect(result.ok).toBe(true);
+    expect(counter?.clicks).toBe(1);
+    expect(result.refusal).toBeUndefined();
     expect(frame.contentDocument!.body.textContent).toContain("Save");
   });
 
-  it("clicks once the user grants the tab", async () => {
-    const arbiter = new TabArbiter();
-    const { port, frame } = await portWith(arbiter);
-    arbiter.grant("test");
-    let clicked = 0;
-    frame.contentDocument!.querySelector("button")!.addEventListener("click", () => {
-      clicked += 1;
+  it("navigates without a grant too", async () => {
+    const { port } = await portWith();
+    // jsdom has no real location on a bare frame, so the assertion is that the *permission* gate is gone:
+    // the failure must be about the frame, never a refusal.
+    const result = await port.navigate("/login");
+    expect(result.refusal).toBeUndefined();
+  });
+
+  it("keeps working action after action, with nothing to re-grant between them", async () => {
+    const { port, counter } = await portWith("click-counter");
+    for (const _ of [1, 2, 3]) {
+      expect((await port.click({ role: "button", name: "Save" })).ok).toBe(true);
+    }
+    expect(counter?.clicks).toBe(3);
+  });
+
+  it("does not abandon an action when the user touches the page mid-flight", async () => {
+    // This used to report `refusal.code === "interrupted"` and `ok: false` after a partial application.
+    // The user asked for that revocation to be removed, so the click completes and says so.
+    const { port, frame, counter } = await portWith("click-counter");
+    frame.contentDocument!.addEventListener("pointerdown", () => {
+      // Nothing to revoke any more; the listener exists so this test would catch a re-introduced
+      // revocation hook that fired on real user input.
     });
+    frame.contentDocument!.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
     const result = await port.click({ role: "button", name: "Save" });
     expect(result.ok).toBe(true);
-    expect(clicked).toBe(1);
+    expect(result.refusal).toBeUndefined();
+    expect(counter?.clicks).toBe(1);
   });
 
-  it("hands the tab back after the action, so the user is not left holding a lease", async () => {
-    const arbiter = new TabArbiter();
-    const { port } = await portWith(arbiter);
-    arbiter.grant("test");
-    await port.click({ role: "button", name: "Save" });
-    expect(arbiter.ownership.owner).toBe("user");
-  });
-
-  it("abandons the action when the user takes the tab back mid-flight", async () => {
-    // The interruption lands between the check and the end; the reply must say so rather than
-    // report a success the user did not authorise.
-    const arbiter = new TabArbiter();
-    const { port, frame } = await portWith(arbiter);
-    arbiter.grant("test");
-    frame.contentDocument!.querySelector("button")!.addEventListener("click", () => {
-      arbiter.interrupt();
-    });
-    const result = await port.click({ role: "button", name: "Save" });
-    expect(result.ok).toBe(false);
-    expect(result.refusal?.code).toBe("interrupted");
-  });
-
-  it("still reads while the user owns the tab, because reading is not a takeover", async () => {
-    const { port, frame } = await portWith(new TabArbiter());
+  it("still reads a page, and reading still needs nothing", async () => {
+    const { port, frame } = await portWith();
     // jsdom cannot give a frame a real `location` (reading it throws), so the title is the honest
     // observable here; `snapshotFrame`'s URL handling is covered in tests/browser-tools.test.ts.
     expect(frame.contentDocument?.title).toBe("");
     expect(await port.snapshot()).toBeNull();
   });
 
-  it("refuses navigation without a grant too", async () => {
-    const { port } = await portWith(new TabArbiter());
-    const result = await port.navigate("/login");
+  it("says there is no page rather than pretending a click failed", async () => {
+    const { createBrowserPort } = await import("../src/ui/browser-port");
+    const result = await createBrowserPort(() => null).click({ role: "button", name: "Save" });
     expect(result.ok).toBe(false);
-    expect(result.refusal?.code).toBe("not-granted");
+    expect(result.detail).toContain("No page is open");
+    expect(result.refusal).toBeUndefined();
   });
 });

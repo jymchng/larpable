@@ -420,7 +420,14 @@ function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolR
           ) : (
             <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           )}
-          {entry.text}
+          {/*
+            Wrapped, not a bare text node. A provider error carries the provider's own message, which can run to
+            hundreds of unbroken characters (a key-limit URL is one: a single 200-character token with no spaces),
+            and a bare node in a flex row cannot wrap that — it pushed the notice past the panel's border and
+            under the next column. `min-w-0` is required as well as `break-words`: a flex item's default
+            `min-width: auto` is the content's min-content size, so the child would still refuse to shrink.
+          */}
+          <span className="min-w-0 break-words">{entry.text}</span>
         </li>
       );
   }

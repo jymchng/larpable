@@ -356,18 +356,20 @@ describe("the mutating tools (PRD 07 §9.1 + §9.3)", () => {
     expect(calls[0]).toEqual({ method: "navigate", path: "/login" });
   });
 
-  it("turns a §9.3 refusal into a failure that says why", async () => {
-    // The model must not read this as "the thing does not exist": the page is there, it is the
-    // *user* who has it. The message is what stops it retrying blindly.
+  it("turns a refusal from the port into a failure that says why", async () => {
+    // Unreachable under the current policy — the agent has full control of the preview, so nothing refuses
+    // (2026-12-05) — but kept because `refusal` is still part of the port's result type. If a refusal ever
+    // comes back, the model must receive its reason rather than a bare "failed", and this is the seam that
+    // guarantees it. The old wording ("the user has the tab") is gone with the arbitration it described.
     const { port } = actingPort({
       ok: false,
-      detail: "Nothing was done: the tab is the user's.",
-      refusal: { code: "not-granted", message: "The preview tab belongs to the user right now." },
+      detail: "Nothing was done.",
+      refusal: { code: "scripting-blocked", message: "The page blocks scripted changes, so it was not modified." },
     });
     const tool = BROWSER_TOOLS.find((candidate) => candidate.definition.name === "browser_click")!;
     const result = await tool.run({ selector: "#save" }, context(port));
     expect(result.ok).toBe(false);
-    expect(result.content).toContain("belongs to the user");
+    expect(result.content).toContain("blocks scripted changes");
     expect((result.data as { refused?: boolean }).refused).toBe(true);
   });
 

@@ -26,7 +26,6 @@ import type { ConsoleEntry } from "@/preview/capture";
 import { SubagentsPanel } from "@/ui/subagents-panel";
 import { ConsolePanel } from "@/ui/console-panel";
 import { conventionalMapPath, createConsoleMapRegistry } from "@/preview/console-map-registry";
-import { TabArbiter } from "@/ui/tab-arbiter";
 import { ProcessesList } from "@/ui/processes-panel";
 import { Landing } from "@/ui/landing";
 import { detectHandset } from "@/ui/mobile";
@@ -217,18 +216,6 @@ export function App() {
   // The page the agent may inspect (PRD 07 §9.1). A ref because the pane replaces the frame on
   // every tab switch and viewport change; the port reads whatever is there when a tool is called.
   const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
-  /**
-   * Who may drive the preview tab (PRD 07 §9.3). Reading never consults it; the three mutating
-   * tools do, and refuse while the user holds the tab. Kept in a ref-stable instance so a re-render
-   * cannot mint a second arbiter behind the port's back.
-   */
-  const tabArbiter = useMemo(() => new TabArbiter(), []);
-  // Subscribed, not polled: the strip has to change the instant ownership does, including when the
-  // agent's own action released it.
-  const tabOwnership = useSyncExternalStore(
-    useCallback((onChange: () => void) => tabArbiter.subscribe(onChange), [tabArbiter]),
-    () => tabArbiter.ownership,
-  );
   // The latest settings, for callbacks that outlive a render (the capture listener is one).
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
@@ -304,7 +291,6 @@ export function App() {
     () =>
       createBrowserPort(
         () => previewFrameRef.current,
-        tabArbiter,
         () =>
           captureBridge === null
             ? null
@@ -332,7 +318,7 @@ export function App() {
                 },
               },
       ),
-    [tabArbiter, captureBridge],
+    [captureBridge],
   );
 
   // ---------------------------------------------------------------------------
@@ -1189,14 +1175,6 @@ export function App() {
             // which is the common case since the pane hands out the same frame until it navigates.
             if (frame !== previewFrameRef.current) captureBridge?.clear();
             previewFrameRef.current = frame;
-          }}
-          // PRD 07 §9.3: who holds the preview tab, visible and changeable by the user.
-          ownership={{
-            owner: tabOwnership.owner,
-            grantedFor: tabOwnership.grantedFor,
-            onGrant: () => { tabArbiter.grant("the user handed it over"); },
-            onRelease: () => { tabArbiter.release(); },
-            onUserInput: () => { tabArbiter.interrupt(); },
           }}
           phase={preview.phase}
           // The reload arrow hands back the build id it is showing, so a reload re-publishes

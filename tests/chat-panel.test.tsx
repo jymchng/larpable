@@ -105,6 +105,27 @@ describe("ChatPanel", () => {
     expect(html).toContain("The last run was cancelled.");
   });
 
+  it("wraps a long provider error instead of letting it escape the notice's border", () => {
+    // The measured failure: a real 403 key-limit message is one unbroken ~200-character token (a URL with no
+    // spaces), and as a bare text node in a flex row it overflowed the panel's border rather than wrapping.
+    // Asserting on the wrapper is what makes this catch the regression: the text alone renders either way.
+    const long =
+      "The provider did not answer (openrouter: HTTP 403 — Key limit exceeded. Manage it using https://openrouter.ai/workspaces/larpable/keys/6a1fb228d94a3eaad100d1d15c2714563e83cbbe96ab07199ea422dfb79df2f5 $0.01 of $0.01 used). Trying again, attempt 1.";
+    const html = render({
+      entries: [{ kind: "notice", id: "retry-1-1", tone: "warn", text: long }],
+      running: true,
+      toolsRunning: 0,
+      lastStop: null,
+    });
+    // The text is still shown in full — wrapping is a layout fix, not truncation.
+    expect(html).toContain("6a1fb228d94a3eaad100d1d15c2714563e83cbbe96ab07199ea422dfb79df2f5");
+    const notice = html.slice(html.indexOf('data-testid="chat-notice"'));
+    expect(notice).toContain("break-words");
+    expect(notice).toContain("min-w-0");
+    // And not swallowed by an `overflow-hidden`/`truncate` fix, which would hide the end of the reason.
+    expect(notice.slice(0, notice.indexOf("</li>"))).not.toContain("truncate");
+  });
+
   it("marks a streamed answer as still streaming, and a finished one as not", () => {
     const streaming = render({
       entries: [{ kind: "assistant", id: "assistant-1", iteration: 1, text: "Writing index.html", streaming: true }],

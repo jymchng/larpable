@@ -107,8 +107,12 @@ export interface BrowserPort {
    * Click, type or navigate — the mutating half of PRD 07 §9.1.
    *
    * Every method reports an outcome rather than throwing, because each one is turned straight into
-   * a sentence for the model and a stack trace is not that sentence. `refusal` is set when §9.3's
-   * arbitration said no, so the tool can say *why* nothing happened rather than "failed".
+   * a sentence for the model and a stack trace is not that sentence.
+   *
+   * `refusal` is retained in the result type but **nothing sets it any more**: the agent has full control of
+   * the preview (2026-12-05), so there is no arbitration to refuse an action. It is left optional rather than
+   * deleted so callers that already branch on it keep compiling; the branches are unreachable, and a future
+   * real refusal (say, a page that blocks scripting) has somewhere to go.
    */
   click(target: BrowserActionTarget, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;
   type(target: BrowserActionTarget, text: string, options?: { signal?: AbortSignal | undefined }): Promise<BrowserActionResult>;

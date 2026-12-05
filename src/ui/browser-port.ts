@@ -31,7 +31,6 @@ import type {
   BrowserPort,
   BrowserSnapshot,
 } from "@/agent/tools/types";
-import { INTERRUPTED_REFUSAL, type TabArbiter } from "@/ui/tab-arbiter";
 
 /** How many outline lines a snapshot may carry. Beyond this the model is reading a sitemap. */
 export const OUTLINE_MAX_LINES = 60;
@@ -521,11 +520,6 @@ function readFrameUrl(frame: HTMLIFrameElement): string {
 export function createBrowserPort(
   getFrame: () => HTMLIFrameElement | null,
   /**
-   * Who may drive the tab (PRD 07 §9.3). Optional so the read-only port still works without one —
-   * and `snapshot` never consults it, because reading is not a takeover.
-   */
-  arbiter?: TabArbiter | null,
-  /**
    * The console/network history for the frame the app is showing (PRD 07 §18.5).
    *
    * Optional because a capture bridge is only created once the pane exists, and because the rest of
@@ -536,13 +530,12 @@ export function createBrowserPort(
   capture?: () => { console: BrowserCaptureReport; network: BrowserCaptureReport } | null,
 ): BrowserPort {
   /**
-   * Run one mutating action under §9.3 arbitration.
+   * Run one mutating action.
    *
-   * The order is the whole point: **check ownership, then act, then re-check**. A grant at the start
-   * does not survive the user touching the page during the action, so the re-check is what turns
-   * "the user grabbed the tab" into an honest reply instead of a silent half-applied interaction.
-   * Ownership is also re-released here when the action was the only one in flight, so the tab goes
-   * back to the user without a second tool call.
+   * There is no ownership check, by the user's instruction (2026-12-05): the agent has full control of the
+   * inline browser and no action is arbitrated or refused. What remains here is the two things that are
+   * still true — a cancelled turn must not touch the page, and "no page is open" is reported as that rather
+   * than as a failed click.
    */
   const act = (
     perform: (document: Document) => { ok: boolean; detail: string },
@@ -551,49 +544,16 @@ export function createBrowserPort(
     if (options?.signal?.aborted === true) {
       return Promise.resolve({ ok: false, detail: "The turn was cancelled before the page was touched." });
     }
-    if (arbiter != null) {
-      const started = arbiter.beginAction();
-      if ("refusal" in started) {
-        return Promise.resolve({
-          ok: false,
-          detail: "Nothing was done: the tab is the user's.",
-          refusal: { code: started.refusal.code, message: started.refusal.message },
-        });
-      }
-      try {
-        const frame = getFrame();
-        const document = frame?.contentDocument ?? null;
-        if (document === null) {
-          return Promise.resolve({ ok: false, detail: "No page is open in the preview, so there was nothing to act on." });
-        }
-        const outcome = perform(document);
-        if (!started.token.valid) {
-          // The user took the tab back during the action: say so rather than report a success.
-          return Promise.resolve({
-            ok: false,
-            detail: outcome.detail,
-            refusal: { code: INTERRUPTED_REFUSAL.code, message: INTERRUPTED_REFUSAL.message },
-          });
-        }
-        return Promise.resolve({
-          ok: outcome.ok,
-          detail: outcome.detail,
-          ...(frame === null ? {} : { url: readFrameUrl(frame) }),
-        });
-      } finally {
-        arbiter.endAction();
-        // Give it back when nothing else is running, so the user is not left holding a lease the
-        // agent forgot about. `release` itself refuses while an action is in flight.
-        arbiter.release();
-      }
-    }
     const frame = getFrame();
-    const document = frame?.contentDocument ?? null;
-    if (document === null) {
+    // Checked on the frame, not on the derived document, so the `url` below needs no cast: a frame that
+    // exists may still have no document yet, and that case is reported by the same sentence.
+    if (frame === null || frame.contentDocument === null) {
       return Promise.resolve({ ok: false, detail: "No page is open in the preview, so there was nothing to act on." });
     }
-    const outcome = perform(document);
-    return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
+    const outcome = perform(frame.contentDocument);
+    // The url is reported because a click can navigate: without it the tool would describe the page it
+    // acted on rather than the page the user is now looking at.
+    return Promise.resolve({ ok: outcome.ok, detail: outcome.detail, url: readFrameUrl(frame) });
   };
 
   const UNAVAILABLE: BrowserCaptureReport = {
@@ -631,30 +591,6 @@ export function createBrowserPort(
       }
       const frame = getFrame();
       if (frame === null) return Promise.resolve({ ok: false, detail: "No page is open in the preview." });
-      if (arbiter != null) {
-        const started = arbiter.beginAction();
-        if ("refusal" in started) {
-          return Promise.resolve({
-            ok: false,
-            detail: "Nothing was done: the tab is the user's.",
-            refusal: { code: started.refusal.code, message: started.refusal.message },
-          });
-        }
-        try {
-          const outcome = navigateFrame(frame, path);
-          if (!started.token.valid) {
-            return Promise.resolve({
-              ok: false,
-              detail: outcome.detail,
-              refusal: { code: INTERRUPTED_REFUSAL.code, message: INTERRUPTED_REFUSAL.message },
-            });
-          }
-          return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
-        } finally {
-          arbiter.endAction();
-          arbiter.release();
-        }
-      }
       const outcome = navigateFrame(frame, path);
       return Promise.resolve({ ok: outcome.ok, detail: outcome.detail });
     },
