@@ -2325,10 +2325,19 @@ the bullet still backticked six names. The doc note had to become its own bullet
 | §12 subagent → foreground questions, end to end | `d7a4d43` | 9 clarification + 8 tool + 5 runner + 1 end-to-end tests |
 | §13.4 retry decided by policy in the crash path | `cb1aeae` | crash test asserts the module's refusal code; mutation of the call dies |
 | docs: six → five uncalled helpers, `decideRetry` wired | `5483bce`, `cb1aeae` | `prd09-docs-status` derives the list; it caught my stale count |
+| the ask round trip through the real loop runner | `b814e47` | turn 2's tool-result message carries the answer; 3 mutations die |
 
 **Full suite on `d7a4d43`: 274 files passed / 7 skipped, 4702 tests passed / 8 skipped, exit 0** in a pinned
 detached worktree. A suite on the `cb1aeae` tip was started after that and its numbers are reported separately
 when it finishes, because a suite result belongs to the tree it ran on.
+
+**The join is now tested, not assumed** (`b814e47`). The gate was covered with the real runner, and the waiting
+machinery against the real host, but nothing proved a model's `ask_foreground` call actually parked the run and
+wore the answer as its result — and `session.ts` ships exactly that join. A scripted provider now drives the
+real `createLoopSubagentRunner` for two turns and the assertion reads the *tool-result message the model was
+given*. My first version of that test checked the outcome summary instead and **survived a mutation that
+discarded the answer entirely**, because the second turn's own scripted text contained the answer too. Three
+mutations now die: answer discarded, announcement dropped, question never withdrawn.
 
 The remaining limit is unchanged and is **environmental, not code**: the OpenRouter key is exhausted
 (`$0.01 of $0.01 used; does not reset`), so every model call 403s. That blocks the real-guest end-to-end run
