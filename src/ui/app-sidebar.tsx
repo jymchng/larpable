@@ -21,8 +21,21 @@
  *    screen, it jumps (Files and Changes open the inspector, Build output the bottom panel).
  * 3. **Project** — the project the workspace is working on (read-only; switching is the
  *    Projects directory's job).
- * 4. **App** — Command palette, Settings, Login (inert: there are no accounts). The foot
- *    holds the theme toggle, help, the collapse control and the version.
+ * 4. **App** — Command palette, Settings, and the account row: "Login" while signed out, and
+ *    the person's own record once signed in (see below). The foot holds the theme toggle,
+ *    help, the collapse control and the version.
+ *
+ * The account row is the only row whose identity changes with state, and it keeps one
+ * `data-testid` (`sidebar-login`) across both so anything looking for the entry point finds it:
+ *
+ * - **Signed out** — a real, enabled button labelled "Login" when the shell supplies
+ *   `onSignIn`; disabled with an honest hint when it does not (a build with no auth wired up
+ *   says so rather than opening an error page).
+ * - **Signed in** — the same row becomes the account: the person's short name (or the
+ *   email's local part), their photo as an avatar, `data-signed-in="true"`. Pressing it opens
+ *   Settings, where the account lives; signing out is the separate `sidebar-sign-out` control
+ *   in the row's trailing slot (its own row when the rail is collapsed, because a 48 px row
+ *   has no room for a second target), so it is always one press and always reachable.
  *
  * Contracted behaviours: everything is a real `<button>` in DOM order (no roving tabindex);
  * the current surface carries `aria-current="page"` with colour as the second channel only;
@@ -42,6 +55,7 @@ import {
   LayoutTemplate,
   ListChecks,
   LogIn,
+  LogOut,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -52,7 +66,7 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { IconButton } from "@/ui/components/icon-button";
 import { Tooltip, TOOLTIP_ANCHOR } from "@/ui/components/tooltip";
@@ -66,10 +80,23 @@ import { cn } from "@/lib/utils";
 export const PALETTE_SHORTCUT = "Ctrl+K";
 
 /**
- * Why Login is a disabled control: there are no accounts. Projects, settings and keys all
- * live in this browser, so the control says so rather than pretending to sign anyone in.
+ * Why the Login row can still be disabled: the shell did not pass `onSignIn`, so this build has
+ * no account service wired in. Distinct from the old, now false, "accounts do not exist" — the
+ * service is real; this *render* simply has nothing to call.
  */
-export const LOGIN_UNAVAILABLE_HINT = "Accounts are not available yet — your work stays in this browser";
+export const LOGIN_UNAVAILABLE_HINT = "Sign-in is not wired into this build — your work stays in this browser";
+
+/** What the row says when it can sign people in. */
+export const LOGIN_HINT = "Sign in to open the workspace";
+
+/** The account as the auth client reports it. Mirrors `GET /auth/me`'s `user`. */
+export interface SidebarAccount {
+  /** The person's full name, when the provider gave one. */
+  name: string | null;
+  email: string;
+  /** A URL to their photo, when the provider gave one. */
+  picture: string | null;
+}
 
 /** A primary destination. "templates" is a view of the landing page (scrolled to the gallery). */
 export type SidebarNavKind = Exclude<SurfaceKind, "settings"> | "templates";
@@ -152,6 +179,16 @@ export interface AppSidebarProps {
   /** Open the command palette (listed with its Ctrl+K hint). */
   onOpenPalette?: () => void;
   /**
+   * Start the provider round trip (`/auth/google/start`). The account row is enabled only when
+   * this is supplied: a build without auth wiring shows the row disabled with an honest hint
+   * instead of a button that leads nowhere.
+   */
+  onSignIn?: () => void;
+  /** The signed-in person, or null/absent while signed out. */
+  account?: SidebarAccount | null;
+  /** Revoke the session. The `sidebar-sign-out` control is offered only when this is supplied. */
+  onSignOut?: () => void;
+  /**
    * Called before any row acts. The sheet passes its close here, so navigating from the
    * sheet closes it — a sheet that stays open after a tap must be dismissed twice.
    */
@@ -188,6 +225,9 @@ export function AppSidebar({
   version,
   helpUrl = null,
   onOpenPalette,
+  onSignIn,
+  account = null,
+  onSignOut,
   onDismiss,
   presentation = "rail",
 }: AppSidebarProps): ReactNode {
@@ -326,7 +366,46 @@ export function AppSidebar({
             current={surface === "settings" ? "page" : undefined}
             onClick={act(onOpenSettings)}
           />
-          <SidebarRow {...row} testId="sidebar-login" label="Login" hint={LOGIN_UNAVAILABLE_HINT} icon={LogIn} disabled />
+          {account === null ? (
+            // Signed out. Enabled only when the shell can actually start a sign-in; a render
+            // with no `onSignIn` says so in the hint rather than opening a dead end.
+            <SidebarRow
+              {...row}
+              testId="sidebar-login"
+              label="Login"
+              hint={onSignIn === undefined ? LOGIN_UNAVAILABLE_HINT : LOGIN_HINT}
+              icon={LogIn}
+              disabled={onSignIn === undefined}
+              onClick={onSignIn === undefined ? undefined : act(onSignIn)}
+            />
+          ) : (
+            <>
+              {/* Signed in: the same row, now the person. Its one stable test id means a client
+                  can find the entry point without knowing whether anyone is signed in. */}
+              <SidebarRow
+                {...row}
+                testId="sidebar-login"
+                signedIn
+                label={shortAccountName(account)}
+                hint={`Signed in as ${account.email}`}
+                icon={LogIn}
+                avatar={<AccountAvatar account={account} />}
+                onClick={act(onOpenSettings)}
+                trailing={collapsed || onSignOut === undefined ? undefined : <SignOutButton onClick={act(onSignOut)} />}
+              />
+              {/* Collapsed, a 48 px row holds one 32 px target: the sign-out control moves to
+                  its own row underneath (the same arrangement as Projects' `+`), so signing out
+                  is still one press from the rail. */}
+              {collapsed && onSignOut !== undefined ? (
+                <li className={TOOLTIP_ANCHOR}>
+                  {/* `hint={null}`: the bubble below is the tooltip here, and two over one
+                      control is one too many (`tooltip.tsx`'s rule). */}
+                  <SignOutButton onClick={act(onSignOut)} hint={null} />
+                  <Tooltip id="sidebar-sign-out-tip">Sign out</Tooltip>
+                </li>
+              ) : null}
+            </>
+          )}
         </SidebarSegment>
       </div>
 
@@ -424,6 +503,83 @@ function NewProjectButton({ onClick, align = "end" }: { onClick: () => void; ali
   );
 }
 
+/** The full name the row and its avatar are identified by: the name, or the address. */
+function accountName(account: SidebarAccount): string {
+  const name = account.name?.trim();
+  return name !== undefined && name !== "" ? name : account.email;
+}
+
+/**
+ * The row's visible label. The rail is 48 px collapsed and 13.5 rem expanded, so a full name
+ * would truncate to an ellipsis in both: the first name, or the email's local part.
+ */
+export function shortAccountName(account: SidebarAccount): string {
+  const name = account.name?.trim() ?? "";
+  const first = name.split(/\s+/)[0] ?? "";
+  if (first !== "") return first;
+  const local = account.email.split("@")[0]?.trim() ?? "";
+  return local !== "" ? local : account.email;
+}
+
+/**
+ * The account's picture, or initials, never an empty circle.
+ *
+ * A remote avatar URL is the one asset on this row that can fail: providers expire them, and an
+ * offline tab renders a broken image. `onError` swaps to initials (the same size and shape), so
+ * the row always has something in the avatar slot. The image's `alt` is the person's name as
+ * the row's owner would say it; the button's own `aria-label` is what a screen reader announces,
+ * so the alt is a description and not a second name.
+ */
+function AccountAvatar({ account }: { account: SidebarAccount }): ReactNode {
+  const [broken, setBroken] = useState(false);
+  const name = accountName(account);
+  const source = account.picture?.trim() ?? "";
+  if (source !== "" && !broken) {
+    return (
+      <img
+        data-testid="sidebar-account-avatar"
+        src={source}
+        alt={name}
+        // A person's photo is not decorative content to be lazy about, but 20 px is not worth a
+        // blocking request either.
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="size-5 shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      data-testid="sidebar-account-initials"
+      aria-hidden="true"
+      className="bg-sidebar-accent text-sidebar-accent-foreground flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+/** "Priya Sharma" → "PS"; "priya@example.test" → "P"; capped at two characters. */
+export function initials(value: string): string {
+  const words = value
+    .replace(/[^\p{L}\p{N}@.\s_-]/gu, " ")
+    .split(/[\s._-]+|@/u)
+    .filter((word) => word !== "");
+  const letters = words.slice(0, 2).map((word) => [...word][0] ?? "");
+  const joined = letters.join("").toUpperCase();
+  return joined === "" ? "?" : joined;
+}
+
+/** Sign out: a sibling control on the account row, never nested inside its button. */
+function SignOutButton({ onClick, hint }: { onClick: () => void; hint?: string | null }): ReactNode {
+  return (
+    <IconButton testId="sidebar-sign-out" label="Sign out" hint={hint} tone="muted" onClick={onClick} className="size-7">
+      <LogOut aria-hidden="true" />
+    </IconButton>
+  );
+}
+
 /** A captioned group of rows. Collapsed, the caption is a hairline: the icons carry it. */
 function SidebarSegment({
   testId,
@@ -475,6 +631,8 @@ function SidebarRow({
   disabled = false,
   onClick,
   trailing,
+  signedIn = false,
+  avatar,
 }: {
   testId: string;
   label: string;
@@ -487,12 +645,23 @@ function SidebarRow({
   disabled?: boolean;
   onClick?: () => void;
   trailing?: ReactNode;
+  /**
+   * Marks the row as the signed-in account. The row already looks different (it carries a
+   * face); this puts the difference in the DOM for a test, a stylesheet or an automated
+   * click-through to read.
+   */
+  signedIn?: boolean;
+  /** Drawn in place of the icon — the account's photo or initials. */
+  avatar?: ReactNode;
 }): ReactNode {
   const tip = hint ?? (shortcut === undefined ? label : `${label} (${shortcut})`);
   const button = (
     <button
       type="button"
       data-testid={testId}
+      // Only present when signed in, so `[data-signed-in="true"]` is a positive statement about
+      // the account row and never a claim about some other row.
+      data-signed-in={signedIn ? "true" : undefined}
       aria-current={current}
       aria-label={collapsed ? label : undefined}
       aria-keyshortcuts={shortcut === undefined ? undefined : "Control+K Meta+K"}
@@ -510,8 +679,14 @@ function SidebarRow({
           : "text-muted-foreground enabled:hover:bg-sidebar-accent/60 enabled:hover:text-sidebar-accent-foreground",
       )}
     >
-      <Icon aria-hidden="true" />
-      {collapsed ? null : <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
+      {/* The account row draws a face where every other row draws its icon: the rail is 48 px
+          collapsed, so the avatar *is* the row's identity there. */}
+      {avatar ?? <Icon aria-hidden="true" />}
+      {collapsed ? null : (
+        <span data-testid={`${testId}-label`} className="min-w-0 flex-1 truncate text-left">
+          {label}
+        </span>
+      )}
       {collapsed || shortcut === undefined ? null : <kbd className="font-mono text-[10px]">{shortcut}</kbd>}
     </button>
   );

@@ -158,6 +158,16 @@ and can therefore read its `localStorage` — are written down in
 [`docs/security.md`](docs/security.md). WebAssembly isolation is not treated as a complete
 security boundary.
 
+## Accounts and sign-in
+
+An account is optional: projects, settings and keys stay in the browser. Sign-in exists so a
+workspace can be tied to a person, and it is served by a small account service on Wasmer Edge
+(<https://larpable-auth.wasmer.app>, source in `services/auth/`) rather than by this front end.
+The sidebar's Login row starts the flow; Google sign-in is **not configured on the live
+deployment yet**, so the row explains that instead of opening a Google error page. The service,
+the flow, the three Wasmer resources it runs on, how to turn Google on and the known gaps are
+in [`docs/authentication.md`](docs/authentication.md).
+
 ## Documentation
 
 | Document | What it covers |
@@ -170,6 +180,7 @@ security boundary.
 | [`docs/deploy-report.md`](docs/deploy-report.md) | Production deployment measurements and headers |
 | [`docs/feasibility-report.md`](docs/feasibility-report.md) | The measured unkernel probes behind every runtime decision |
 | [`docs/toast.md`](docs/toast.md) | Notifications: every message the app announces is a coloured, dismissible toast, and where the sentences that used to live in the panes went |
+| [`docs/authentication.md`](docs/authentication.md) | The account service: what is deployed, the sign-in flow, how to turn Google on, and what is not protected |
 | [`docs/mobile.md`](docs/mobile.md) | What a phone changes: one pane at a time, 44 px targets, and the limits a handset browser has when it cannot boot the kernel |
 
 ## License

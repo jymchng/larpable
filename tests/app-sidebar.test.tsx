@@ -10,7 +10,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AppSidebar, SIDEBAR_NAV, SIDEBAR_WORKSPACE, isCurrentWorkspaceTarget } from "../src/ui/app-sidebar";
+import {
+  AppSidebar,
+  LOGIN_HINT,
+  LOGIN_UNAVAILABLE_HINT,
+  SIDEBAR_NAV,
+  SIDEBAR_WORKSPACE,
+  isCurrentWorkspaceTarget,
+  shortAccountName,
+} from "../src/ui/app-sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -257,7 +265,7 @@ describe("AppSidebar", () => {
     expect(html).toMatch(/data-testid="sidebar-workspace-files"[^>]*aria-label="Files"/);
   });
 
-  it("carries the command palette (with its chord) and an inert Login beside Settings", () => {
+  it("carries the command palette (with its chord) and a Login row beside Settings", () => {
     const events: string[] = [];
     const root = mounted({ onOpenPalette: () => events.push("palette") });
     expect(root.querySelector('[data-testid="sidebar-nav-settings"]')).not.toBeNull();
@@ -267,8 +275,111 @@ describe("AppSidebar", () => {
     act(() => palette.click());
     expect(events).toEqual(["palette"]);
     const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    // No `onSignIn` in these props: the build cannot sign anyone in, and says so.
     expect(login.disabled).toBe(true);
-    expect(login.title).toMatch(/not available/);
+    expect(login.title).toBe(LOGIN_UNAVAILABLE_HINT);
+    expect(login.title).toMatch(/not wired into this build/);
+  });
+
+  it("enables Login and calls onSignIn once when the shell supplies it", () => {
+    const calls: string[] = [];
+    const root = mounted({ onSignIn: () => calls.push("sign-in") });
+    const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(login.disabled).toBe(false);
+    expect(login.textContent).toContain("Login");
+    expect(login.title).toBe(LOGIN_HINT);
+    expect(login.getAttribute("data-signed-in")).toBeNull();
+    act(() => login.click());
+    expect(calls).toEqual(["sign-in"]);
+  });
+
+  it("dismisses the sheet before starting a sign-in, like every other row", () => {
+    const calls: string[] = [];
+    const root = mounted({
+      presentation: "sheet",
+      onDismiss: () => calls.push("close"),
+      onSignIn: () => calls.push("sign-in"),
+    });
+    act(() => root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!.click());
+    expect(calls).toEqual(["close", "sign-in"]);
+  });
+
+  it("becomes the account row when someone is signed in, and signs out in one press", () => {
+    const calls: string[] = [];
+    const root = mounted({
+      account: { name: "Priya Sharma", email: "priya@example.test", picture: null },
+      onSignOut: () => calls.push("sign-out"),
+      onSignIn: () => calls.push("sign-in"),
+    });
+    const row = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(row.getAttribute("data-signed-in")).toBe("true");
+    // Short: the rail is 48 px collapsed and 13.5 rem expanded.
+    expect(row.querySelector('[data-testid="sidebar-login-label"]')?.textContent).toBe("Priya");
+    expect(row.title).toBe("Signed in as priya@example.test");
+    // Without a picture, initials stand in — never an empty slot.
+    expect(root.querySelector('[data-testid="sidebar-account-avatar"]')).toBeNull();
+    expect(root.querySelector('[data-testid="sidebar-account-initials"]')?.textContent).toBe("PS");
+    // Signing out is its own control, a sibling of the row's button and not inside it.
+    const out = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-sign-out"]')!;
+    expect(out.closest("button")).toBe(out);
+    expect(out.getAttribute("aria-label")).toBe("Sign out");
+    act(() => out.click());
+    expect(calls).toEqual(["sign-out"]);
+  });
+
+  it("uses the email's local part when the provider gave no name", () => {
+    const root = mounted({ account: { name: null, email: "ada.lovelace@example.test", picture: null } });
+    expect(root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!.querySelector('[data-testid="sidebar-login-label"]')?.textContent).toBe("ada.lovelace");
+    expect(shortAccountName({ name: "   ", email: "grace@example.test", picture: null })).toBe("grace");
+  });
+
+  it("shows the account's picture with their name as alt, and falls back to initials if it fails", () => {
+    const root = mounted({
+      account: { name: "Priya Sharma", email: "priya@example.test", picture: "https://example.test/p.png" },
+    });
+    const image = root.querySelector<HTMLImageElement>('[data-testid="sidebar-account-avatar"]')!;
+    expect(image.src).toBe("https://example.test/p.png");
+    expect(image.alt).toBe("Priya Sharma");
+    // A broken avatar must not leave an empty circle: the same slot renders initials instead.
+    act(() => {
+      image.dispatchEvent(new Event("error", { bubbles: false }));
+    });
+    expect(root.querySelector('[data-testid="sidebar-account-avatar"]')).toBeNull();
+    expect(root.querySelector('[data-testid="sidebar-account-initials"]')?.textContent).toBe("PS");
+  });
+
+  it("keeps the account row named, with a tooltip, and sign-out reachable in the collapsed rail", () => {
+    const calls: string[] = [];
+    const root = mounted({
+      collapsed: true,
+      account: { name: "Priya Sharma", email: "priya@example.test", picture: null },
+      onSignOut: () => calls.push("sign-out"),
+    });
+    // Collapsed, the icon carries the row: it keeps its accessible name and gains a bubble.
+    const row = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(row.getAttribute("aria-label")).toBe("Priya");
+    // No visible label in the 48 px rail — only the avatar.
+    expect(row.querySelector('[data-testid="sidebar-login-label"]')).toBeNull();
+    expect(row.getAttribute("data-signed-in")).toBe("true");
+    expect(root.querySelector('[data-testid="sidebar-login-tip"]')?.textContent).toBe(
+      "Signed in as priya@example.test",
+    );
+    // A 48 px row has no room for a second target, so sign-out gets its own row — still one
+    // press, still named, still with a bubble.
+    const out = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-sign-out"]')!;
+    expect(out.getAttribute("aria-label")).toBe("Sign out");
+    expect(out.querySelector("svg")?.getAttribute("class")).toContain("lucide-log-out");
+    expect(root.querySelector('[data-testid="sidebar-sign-out-tip"]')?.textContent).toBe("Sign out");
+    act(() => out.click());
+    expect(calls).toEqual(["sign-out"]);
+  });
+
+  it("stays signed out — Login, not an account — when no account is passed", () => {
+    const root = mounted({ onSignIn: () => undefined });
+    const row = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(row.getAttribute("data-signed-in")).toBeNull();
+    expect(row.textContent).toBe("Login");
+    expect(root.querySelector('[data-testid="sidebar-sign-out"]')).toBeNull();
   });
 
   it("keeps the palette and Login named in the collapsed rail", () => {
