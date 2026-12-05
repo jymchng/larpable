@@ -16,6 +16,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SubagentsPanel } from "../src/ui/subagents-panel";
 import type { RegistryTask } from "../src/agent/task-registry";
+import type { SubagentActivityEntry } from "../src/agent/subagent-host";
+
+const message = (text: string): SubagentActivityEntry => ({ kind: "message", text });
+const tool = (name: string, summary = "src/a.ts"): SubagentActivityEntry => ({ kind: "tool", name, summary });
+const activityOf = (id: string, ...entries: SubagentActivityEntry[]) =>
+  new Map([[id, { entries, dropped: 0 }]]);
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -73,6 +79,17 @@ const all = (host: HTMLElement, testId: string): HTMLElement[] => [
 ];
 const one = (host: HTMLElement, testId: string): HTMLElement | null =>
   host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+
+/** Type into an input the way a user does: set the value through the prototype setter, then fire `input`. */
+function type(host: HTMLElement, testId: string, value: string): void {
+  const input = host.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`);
+  if (input === null) throw new Error(`no ${testId} to type into`);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 
 /** Click a button inside `act`, so React's state update is flushed before the assertion. */
 function click(host: HTMLElement, testId: string): void {
@@ -185,7 +202,7 @@ describe("worktrees and evidence", () => {
     const host = mount(
       <SubagentsPanel
         tree={[task({ id: "a", status: "running" })]}
-        progress={new Map([["a", ["Read the files", "Wrote the form"]]])}
+        activity={activityOf("a", message("Read the files"), message("Wrote the form"))}
       />,
     );
     expect(one(host, "subagent-steps")?.textContent).toContain("2 steps");
@@ -255,5 +272,314 @@ describe("cancel is confirmed, and offered only where it means something", () =>
   it("offers no cancel when the caller has no way to cancel", () => {
     const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} />);
     expect(one(host, "subagent-cancel")).toBeNull();
+  });
+});
+
+describe("§14.3 activity compression in the row", () => {
+  it("shows the grouped counts, and still shows the individual events on request", () => {
+    const entries = [
+      ...Array.from({ length: 8 }, () => tool("read_file")),
+      ...Array.from({ length: 4 }, () => tool("edit_file")),
+      tool("execute_command", "bun run build"),
+    ];
+    const host = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "running" })]} activity={activityOf("a", ...entries)} />,
+    );
+    expect(all(host, "subagent-activity-group").map((node) => node.textContent)).toEqual([
+      "Read 8 files",
+      "Modified 4 files",
+      "Ran 1 command",
+    ]);
+    // Compressed, not lost: the events are behind the toggle, not absent from the component.
+    expect(one(host, "subagent-event")).toBeNull();
+    click(host, "subagent-details-toggle");
+    expect(all(host, "subagent-event")).toHaveLength(13);
+  });
+
+  it("says how many earlier events the host no longer holds", () => {
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "running" })]}
+        activity={new Map([["a", { entries: [tool("read_file")], dropped: 3 }]])}
+      />,
+    );
+    expect(one(host, "subagent-activity-dropped")?.textContent).toContain("3 earlier events");
+  });
+
+  it("shows no activity block at all when nothing was reported", () => {
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "queued" })]} />);
+    // The control for the block above: a task that has done nothing does not get "Read 0 files".
+    expect(one(host, "subagent-activity")).toBeNull();
+    expect(one(host, "subagent-activity-group")).toBeNull();
+  });
+});
+
+describe("§14.2 the detail view", () => {
+  it("starts collapsed, and the toggle opens and closes it", () => {
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} />);
+    expect(one(host, "subagent-details")).toBeNull();
+    expect(one(host, "subagent-details-toggle")?.getAttribute("aria-expanded")).toBe("false");
+
+    click(host, "subagent-details-toggle");
+    expect(one(host, "subagent-details")).not.toBeNull();
+    expect(one(host, "subagent-details-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    expect(one(host, "subagent-details-toggle")?.textContent).toContain("Hide details");
+
+    click(host, "subagent-details-toggle");
+    expect(one(host, "subagent-details")).toBeNull();
+  });
+
+  it("exposes the task description, the worktree path and the branch", () => {
+    const prompt = "Add authentication\n\nWith a login form and tests.";
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "running", prompt })]}
+        worktrees={new Map([["a", { branch: "agent/a-add-auth", path: "/workspace/.worktrees/a" }]])}
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    // The whole prompt, not the row's bounded first line.
+    expect(one(host, "subagent-description")?.textContent).toBe(prompt);
+    expect(one(host, "subagent-worktree")?.textContent).toBe("/workspace/.worktrees/a");
+    expect(one(host, "subagent-detail-branch")?.textContent).toBe("agent/a-add-auth");
+  });
+
+  it("says a task has no worktree rather than leaving the field empty", () => {
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} />);
+    click(host, "subagent-details-toggle");
+    expect(one(host, "subagent-worktree")?.textContent).toContain("No worktree");
+    expect(one(host, "subagent-detail-branch")).toBeNull();
+  });
+
+  it("shows the current activity while running, and the result and test report once settled", () => {
+    const running = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "running" })]}
+        activity={activityOf("a", tool("read_file", "src/a.ts"), tool("edit_file", "src/a.ts"))}
+      />,
+    );
+    click(running, "subagent-details-toggle");
+    expect(one(running, "subagent-current-activity")?.textContent).toBe("edit_file src/a.ts");
+
+    const settled = mount(
+      <SubagentsPanel
+        tree={[task({ id: "b", status: "completed", result: result({ tests: { executed: ["bun test"], passed: 3, failed: 0 }, summary: "All done." }) })]}
+        // Activity is supplied for the settled task too, on purpose: without it, "the line is hidden because
+        // the task finished" and "the line is hidden because nothing was recorded" look identical, and a
+        // mutation that keys off `activity.length` instead of the status would survive.
+        activity={activityOf("b", tool("read_file", "src/a.ts"), tool("edit_file", "src/a.ts"))}
+      />,
+    );
+    click(settled, "subagent-details-toggle");
+    // The activity really is there …
+    expect(all(settled, "subagent-event")).toHaveLength(2);
+    // … and it is still not presented as what the subagent is doing *now*, because it has finished.
+    expect(one(settled, "subagent-current-activity")).toBeNull();
+    expect(one(settled, "subagent-tests")?.textContent).toBe("bun test — 3 passed, 0 failed.");
+    expect(one(settled, "subagent-detail-result")?.textContent).toBe("All done.");
+  });
+
+  it("distinguishes 'no test command ran' from 'tests ran and none passed'", () => {
+    // The runner's default report has executed=[] and passed/failed=0; a single "0 passed" line would make
+    // those two cases indistinguishable, which is the §10 mistake this pane exists to avoid.
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "partial", result: result({ status: "partial", tests: { executed: [], passed: 0, failed: 0 } }) })]}
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    expect(one(host, "subagent-tests")?.textContent).toBe("No test command was run.");
+  });
+
+  it("lists the tool calls it counted, one line each", () => {
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "running" })]}
+        activity={activityOf("a", tool("read_file", "src/a.ts"), message("thinking about it"))}
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    expect(one(host, "subagent-tool-calls-count")?.textContent).toBe("Tool calls (1)");
+    expect(all(host, "subagent-event").map((node) => node.textContent)).toEqual([
+      "read_file src/a.ts",
+      "thinking about it",
+    ]);
+  });
+
+  it("shows every changed file, not the row's first three", () => {
+    const files = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    const host = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "completed", result: result({ changedFiles: files }) })]} />,
+    );
+    click(host, "subagent-details-toggle");
+    expect(all(host, "subagent-detail-file").map((node) => node.textContent)).toEqual(files);
+  });
+
+  it("offers no approve or merge control anywhere, in the row or the details", () => {
+    // §11: integration is the foreground agent's deliberate act, via `review_integration` and its own tools.
+    // A merge button here would be the auto-merge §11 forbids, wearing a UI.
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "completed", result: result() })]}
+        onCancel={vi.fn()}
+        onInstruct={vi.fn(() => ({ ok: true as const }))}
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    expect(host.textContent).not.toMatch(/merge|approve|integrate/i);
+    for (const button of [...host.querySelectorAll("button")]) {
+      expect(button.textContent ?? "").not.toMatch(/merge|approve|integrate/i);
+      expect(button.getAttribute("aria-label") ?? "").not.toMatch(/merge|approve|integrate/i);
+    }
+  });
+
+  it("keeps one row's details from opening another's", () => {
+    const host = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "running" }), task({ id: "b", status: "running" })]} />,
+    );
+    click(host, "subagent-details-toggle");
+    expect(all(host, "subagent-details")).toHaveLength(1);
+    expect(one(host, "subagent-description")?.textContent).toBe("Do the thing");
+    // The second toggle is row b's; opening it closes row a's details.
+    const toggles = all(host, "subagent-details-toggle");
+    expect(toggles).toHaveLength(2);
+    act(() => {
+      toggles[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(all(host, "subagent-details")).toHaveLength(1);
+    expect(all(host, "subagent-details-toggle").map((node) => node.getAttribute("aria-expanded"))).toEqual([
+      "false",
+      "true",
+    ]);
+  });
+});
+
+describe("§14.5 sending an instruction", () => {
+  it("offers the control only when the caller can send, and only inside the details", () => {
+    const without = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} />);
+    click(without, "subagent-details-toggle");
+    expect(one(without, "subagent-instruct-input")).toBeNull();
+    expect(one(without, "subagent-instruct")).toBeNull();
+
+    const with_ = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={vi.fn(() => ({ ok: true as const }))} />,
+    );
+    click(with_, "subagent-details-toggle");
+    expect(one(with_, "subagent-instruct-input")).not.toBeNull();
+  });
+
+  it("sends what was typed, and clears the field when the host accepts it", () => {
+    const onInstruct = vi.fn(() => ({ ok: true as const }));
+    const host = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={onInstruct} />,
+    );
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "use the existing helper");
+    click(host, "subagent-instruct");
+
+    expect(onInstruct).toHaveBeenCalledWith("a", "use the existing helper");
+    expect(host.querySelector<HTMLInputElement>('[data-testid="subagent-instruct-input"]')?.value).toBe("");
+    expect(one(host, "subagent-instruct-refusal")).toBeNull();
+  });
+
+  it("shows the host's refusal reason and keeps the text, because nothing was sent", () => {
+    const onInstruct = vi.fn(() => ({ ok: false as const, reason: 'Task "a" is not running (status: completed).' }));
+    const host = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "completed", result: result() })]} onInstruct={onInstruct} />,
+    );
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "please stop");
+    click(host, "subagent-instruct");
+
+    // The reason is the host's own words, including the status: a silent no-op would look like a send.
+    expect(one(host, "subagent-instruct-refusal")?.textContent).toContain("not running");
+    expect(one(host, "subagent-instruct-refusal")?.textContent).toContain("completed");
+    expect(host.querySelector<HTMLInputElement>('[data-testid="subagent-instruct-input"]')?.value).toBe("please stop");
+  });
+
+  it("sends on Enter as well as on the button", () => {
+    const onInstruct = vi.fn(() => ({ ok: true as const }));
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={onInstruct} />);
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "go on");
+    const input = host.querySelector<HTMLInputElement>('[data-testid="subagent-instruct-input"]')!;
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(onInstruct).toHaveBeenCalledWith("a", "go on");
+  });
+
+  it("does not send a blank instruction", () => {
+    const onInstruct = vi.fn(() => ({ ok: true as const }));
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={onInstruct} />);
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "   ");
+    click(host, "subagent-instruct");
+    expect(onInstruct).not.toHaveBeenCalled();
+  });
+
+  it("reports a throwing caller instead of letting the click vanish", () => {
+    const onInstruct = vi.fn(() => {
+      throw new Error("host is gone");
+    });
+    const host = mount(<SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={onInstruct} />);
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "hello");
+    click(host, "subagent-instruct");
+    expect(one(host, "subagent-instruct-refusal")?.textContent).toContain("host is gone");
+  });
+});
+
+describe("§14.5 an accepted instruction can be qualified by the caller", () => {
+  it("shows the caller's notice on success", () => {
+    // The panel does not own the words for what an acceptance means: only the caller knows whether its
+    // `instruct` reached a running loop. So an acceptance may carry a notice and the panel must render it
+    // rather than drop it on the floor. The app itself no longer sends one (a delivery into an opened
+    // channel needs no qualification), but the seam stays for a caller that does — and this test is what
+    // keeps the seam from being silently deleted as unused.
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "running" })]}
+        onInstruct={() => ({ ok: true as const, notice: "Queued for the running loop's next turn." })}
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "use the helper");
+    click(host, "subagent-instruct");
+
+    expect(one(host, "subagent-instruct-notice")?.textContent).toContain("next turn");
+    // An acceptance must not also paint a refusal: the two blocks are told apart by `ok`, never by which
+    // fields happen to be present on the object.
+    expect(one(host, "subagent-instruct-refusal")).toBeNull();
+    // The control: an acceptance with no notice shows no notice, so this is not unconditional text.
+    const silent = mount(
+      <SubagentsPanel tree={[task({ id: "a", status: "running" })]} onInstruct={() => ({ ok: true as const })} />,
+    );
+    click(silent, "subagent-details-toggle");
+    type(silent, "subagent-instruct-input", "go");
+    click(silent, "subagent-instruct");
+    expect(one(silent, "subagent-instruct-notice")).toBeNull();
+    expect(one(silent, "subagent-instruct-refusal")).toBeNull();
+  });
+
+  it("shows the refusal, not a notice, when the feedback carries both fields", () => {
+    // The union makes `notice` unreachable on a refusal, but a caller can still pass an object with extra
+    // fields at runtime. This pins that the panel branches on `ok` rather than on the presence of `notice` —
+    // the mutation that dropped the `ok` test from that condition is otherwise behaviourally identical and
+    // would survive, which is exactly the kind of inert-looking guard this repo's notes warn about.
+    const host = mount(
+      <SubagentsPanel
+        tree={[task({ id: "a", status: "completed", result: result() })]}
+        onInstruct={() =>
+          ({ ok: false as const, reason: "Task \"a\" is not running (status: completed).", notice: "Sent." }) as never
+        }
+      />,
+    );
+    click(host, "subagent-details-toggle");
+    type(host, "subagent-instruct-input", "hello");
+    click(host, "subagent-instruct");
+
+    expect(one(host, "subagent-instruct-refusal")?.textContent).toContain("is not running");
+    expect(one(host, "subagent-instruct-notice")).toBeNull();
   });
 });

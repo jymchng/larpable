@@ -832,6 +832,7 @@ export function App() {
       <SubagentsPanel
         tree={chat.subagentTree}
         worktrees={chat.subagentWorktrees}
+        activity={chat.subagentActivity}
         capacity={chat.subagentCounts}
         // Cancel goes straight to the host's own `cancel`, which also cancels the task's children (§13.2).
         // Omitted entirely before a session exists, so the panel does not offer a button that would do
@@ -841,6 +842,25 @@ export function App() {
             ? undefined
             : (taskId) => {
                 void chat.subagents?.cancel(taskId);
+              }
+        }
+        // §14.5's "send instructions", wired the same way and omitted on the same condition. The host's
+        // refusal reason is reported rather than dropped, so the panel can show why an instruction to a
+        // finished task did nothing instead of appearing to have sent it.
+        //
+        // A success is now a real delivery, so there is no notice to show. `host.instruct` returns `ok` only
+        // when the text went into an inbox the running loop has *opened*, and refuses with a reason when the
+        // runner never opened one (`subagent-host.ts`). This block previously attached a notice saying the
+        // command was built but never delivered, which was true before the delivery seam existed and became
+        // false once it did — removed rather than left as a stale horizon statement.
+        onInstruct={
+          chat.subagents === null
+            ? undefined
+            : (taskId, instruction) => {
+                const outcome = chat.subagents?.instruct(taskId, instruction);
+                if (outcome === undefined) return { ok: false as const, reason: `No subagent host to instruct "${taskId}".` };
+                if (!outcome.ok) return { ok: false as const, reason: outcome.reason };
+                return { ok: true as const };
               }
         }
         unavailableReason={

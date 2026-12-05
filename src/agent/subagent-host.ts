@@ -133,6 +133,35 @@ export interface RunnerOutcome {
   suggestedIntegration: string;
 }
 
+/**
+ * One thing a subagent did, as the parent can see it (§14.2's "tool calls", §14.3's raw material).
+ *
+ * A `message` is the subagent's own prose — one entry per assistant turn, never one per streamed delta
+ * (`subagent-runner.ts`'s `forward` reports `assistant`, not `text`, for exactly this reason). A `tool` is one
+ * call, with the identifying argument the runner extracted. There is no third kind: the runner reports nothing
+ * else, and inventing a category here would produce a count of something that does not exist.
+ *
+ * Mirrors `SubagentProgress` minus `started`, which carries no information once a task is running.
+ */
+export type SubagentActivityEntry =
+  | { kind: "message"; text: string }
+  | { kind: "tool"; name: string; summary: string };
+
+/**
+ * A task's recorded activity, and how much of the *start* was discarded to keep it bounded.
+ *
+ * The cap exists because a long run's entry list would otherwise grow without limit in a browser tab, and
+ * §6.2 already asks for bounded payloads. `dropped` is reported rather than swallowed: the panel says how
+ * many earlier events are no longer available, so a count of "12 tool calls" is never quietly short.
+ */
+export interface SubagentActivityRecord {
+  entries: readonly SubagentActivityEntry[];
+  dropped: number;
+}
+
+/** How many entries per task the host keeps. The most recent win; older ones are counted in `dropped`. */
+export const MAX_ACTIVITY_PER_TASK = 500;
+
 /** Why a task could not start, or why it ended as it did. */
 export type HostEvent =
   | { type: "started"; taskId: string; worktree: WorktreePlan | null }
@@ -177,6 +206,19 @@ export interface SubagentHost {
   instruct(taskId: string, instruction: string): InstructOutcome;
   /** The tree as the registry holds it. */
   tree(): readonly RegistryTask[];
+  /**
+   * Every activity entry per task, in the order it arrived (§14.2, §14.3).
+   *
+   * The registry keeps a task's *status* and its *result*, and nothing else: `PROGRESS` and `TOOL_CALL` events
+   * change the status and are then dropped, so "Read 8 files" cannot be recovered from the tree by any later
+   * reader. The host is what sees the events, so it keeps them — a copy on read, like `branches()`.
+   *
+   * Ordering is arrival order and is the only ordering claim made. Nothing here is deduped or summarised: the
+   * compression in §14.3 is a view decision (`compressActivity`), and a host that dropped the individual
+   * events would leave nothing for the pane's "View details" to reveal. Each task's list is capped at
+   * `MAX_ACTIVITY_PER_TASK`; the number discarded is reported in `dropped`, never silently lost.
+   */
+  activity(): ReadonlyMap<string, SubagentActivityRecord>;
   /** Active and queued counts for the UI (§7, §14.1). */
   counts(): { running: number; queued: number; max: number };
   /**
@@ -271,6 +313,28 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
    * Absent for a task whose base could not be resolved: §11 wants "unknown", never a guess.
    */
   const baseCommitByTask = new Map<string, string>();
+  /** Task id -> the events its runner reported (§14.2, §14.3). Never cleared: a finished task's activity is
+   *  what the pane's detail view shows, and cleared at settle it would be empty exactly when asked for. */
+  const activityByTask = new Map<string, { entries: SubagentActivityEntry[]; dropped: number }>();
+
+  /**
+   * Append one entry, keeping the list bounded.
+   *
+   * `shift()` off the front when over the cap, and count it: the most recent activity is what a person
+   * watching a live run needs, and the count is what stops the panel from claiming a total it no longer holds.
+   */
+  const recordActivity = (taskId: string, entry: SubagentActivityEntry): void => {
+    const record = activityByTask.get(taskId);
+    if (record === undefined) {
+      activityByTask.set(taskId, { entries: [entry], dropped: 0 });
+      return;
+    }
+    record.entries.push(entry);
+    while (record.entries.length > MAX_ACTIVITY_PER_TASK) {
+      record.entries.shift();
+      record.dropped += 1;
+    }
+  };
 
   /** Listeners for `subscribe`. Kept beside the registry's own hook rather than replacing it. */
   const listeners = new Set<(tree: readonly RegistryTask[]) => void>();
@@ -420,10 +484,12 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       const report = (progress: SubagentProgress): void => {
         if (progress.kind === "started") return;
         if (progress.kind === "message") {
+          recordActivity(task.id, { kind: "message", text: progress.text });
           apply(task.id, { type: "PROGRESS", taskId: task.id, message: progress.text });
           emit({ type: "progress", taskId: task.id, text: progress.text });
           return;
         }
+        recordActivity(task.id, { kind: "tool", name: progress.name, summary: progress.summary });
         apply(task.id, { type: "TOOL_CALL", taskId: task.id, event: { name: progress.name, summary: progress.summary } });
       };
 
@@ -648,6 +714,16 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
     worktrees() {
       return new Map(worktreeByTask);
+    },
+
+    activity() {
+      // Copies on read, for the same reason as `branches()`: an entry list handed out live would let the panel
+      // rewrite the host's record of what a subagent did. The arrays are copied too, not just the map.
+      const copy = new Map<string, SubagentActivityRecord>();
+      for (const [taskId, record] of activityByTask) {
+        copy.set(taskId, { entries: [...record.entries], dropped: record.dropped });
+      }
+      return copy;
     },
 
     baseCommitOf(taskId) {

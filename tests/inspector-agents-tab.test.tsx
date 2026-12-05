@@ -246,6 +246,8 @@ describe("App supplies the agents body", () => {
     // The tree is the host's snapshot, not a local copy or a placeholder array.
     expect(props).toMatch(/tree=\{chat\.subagentTree\}/);
     expect(props).toMatch(/worktrees=\{chat\.subagentWorktrees\}/);
+    // §14.2/§14.3 need the events themselves: a tree alone can only ever show a count.
+    expect(props).toMatch(/activity=\{chat\.subagentActivity\}/);
     expect(props).toMatch(/capacity=\{chat\.subagentCounts\}/);
     // §14's unavailable notice is still driven by the delegation preference, not hard-coded.
     expect(props).toMatch(/unavailableReason=\{/);
@@ -272,5 +274,24 @@ describe("App supplies the agents body", () => {
     // then would be a button that does nothing; the guard is the ternary below.
     expect(props).toMatch(/onCancel=\{\s*chat\.subagents === null\s*\?\s*undefined\s*:/);
     expect(props).toContain("void chat.subagents?.cancel(taskId)");
+  });
+});
+
+describe("App supplies the instruct control (§14.5)", () => {
+  it("wires onInstruct through the host, omitted on the same null-session guard as cancel", () => {
+    const props = /agents:\s*\(\s*<SubagentsPanel\b([^]*?)\/>\s*\)\s*,/.exec(appSource)?.[1] ?? "";
+    // The guard is the same ternary, in the same direction: an inverted one would offer instruct with no
+    // host (a control that always fails) and hide it whenever a host exists.
+    expect(props).toMatch(/onInstruct=\{\s*chat\.subagents === null\s*\?\s*undefined\s*:/);
+    // …and it calls the host's own `instruct`, not a local copy of the rule.
+    expect(props).toContain("chat.subagents?.instruct(taskId, instruction)");
+    // The refusal reason is reported, so the panel can display it: a swallowed refusal would be
+    // indistinguishable from a delivered instruction.
+    expect(props).toMatch(/if \(!outcome\.ok\) return \{ ok: false as const, reason: outcome\.reason \};/);
+    // An acceptance is now a real delivery, so it carries no notice. Asserting the *absence* is the point:
+    // the previous version required a "Nothing delivers it yet" notice, which `feat/prd09-instruction-delivery`
+    // made false. A stale sentence would be worse than none, so a regression that re-adds one fails here.
+    expect(props).toContain("return { ok: true as const };");
+    expect(props).not.toContain("Nothing delivers it");
   });
 });

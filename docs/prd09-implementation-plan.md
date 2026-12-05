@@ -79,11 +79,12 @@ This is the largest remaining deviation and it is stated in the module header to
 | 3 | `src/agent/worktree.ts` — allocate/validate/cleanup per §8 | "in isolated Git worktrees" | **done**, 26 tests |
 | 4 | Real `SubagentRunner` calling `runAgentLoop` against the worktree root, wired in `session.ts` | "execute them concurrently" | **done**, 17 tests + session tests |
 | 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | **done**, 35 tests |
-| 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path | observability for all of the above | **done** — mounted as the "Agents" inspector tab; §14.2 detail view and §14.5 instruct are in progress |
+| 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path, §14.2 detail view, §14.3 compression, §14.5 instruct | observability for all of the above | **done** except §14.5's "inspect diffs", on `feat/prd09-details-instruct` (see docs/evidence) |
 | 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | **done and reachable** — the session builds the facts probe, so the tool is offered |
 | 8 | Instruction delivery (§12): `SubagentHost.instruct` → a live inbox → `runAgentLoop`'s next provider turn | "the foreground agent must be able to send instructions to a running subagent" | **the delivery path is done** (host refuses when there is no live channel; one drain per turn). **The UI control is not**: §14.5's instruct field in the detail view is still unimplemented, and nothing in `src/` calls `host.instruct` yet. Subagent-initiated clarification requests are **not implemented** — see below. |
 
 Rows 4–7 were "in progress"/"pending" in this table for several commits after they landed; corrected
+<<<<<<< HEAD
 2026-12-05. Row 8 was added 2026-12-05: the previous state of this row's work was worse than "not
 supported" — `instruct` returned `ok: true` while delivering nothing, because the command it built was
 never handed to any runner. What remains of PRD 09 is §14.2's detail view and §14.5's instruct control,
@@ -108,6 +109,10 @@ Not implemented, stated plainly rather than implied:
 - **No Worker-host path.** A real Worker pool would post the `INSTRUCTION` command `instruct` already
   returns; `worker-protocol.ts` validates it. That translation is unbuilt because no Worker host exists
   (§6's deviation).
+=======
+2026-12-05. The state column now says what is on `main`, and the only PRD 09 work outstanding is §14.5's
+diff inspection plus the browser/guest verification that no amount of unit testing substitutes for.
+>>>>>>> 19a92ef (feat(agents): the §14.2 detail view, §14.3 compression and §14.5 instruct (PRD 09))
 
 Phases are ordered so that **concurrency and worktree isolation are validated before the UI**, as §22
 requires.

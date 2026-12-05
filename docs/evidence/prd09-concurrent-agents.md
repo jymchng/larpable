@@ -181,7 +181,11 @@ Reading `prds/09-concurrent-agents-prd.md` clause by clause against what is actu
 than against the phase table, which said "done" — turned up three things. Recorded because the phase table
 was the reason they were invisible.
 
-**§14.2 Agent Details is partially implemented.** The requirement lists ten fields per subagent: task
+> **Superseded 2026-12-05** by the section further down ("§14.2, §14.3 and §14.5's instruct control,
+> closed 2026-12-05"). The two §14 paragraphs below describe the state *before* that change, and the §12
+> paragraph's finding is still true — `instruct` builds a command nothing delivers.
+
+**§14.2 Agent Details is partially implemented.** _(before the 2026-12-05 change)_ The requirement lists ten fields per subagent: task
 description, status, progress, tool calls, current activity, working directory, branch, changed files, test
 results, final result. The panel shows status, branch, worktree path, a progress *count*, changed files,
 the summary and the reasons. Missing: the task description (the registry has it in `prompt`, the view model
@@ -268,6 +272,7 @@ This is the same shape of bug the PRD's own diagnosis recorded: correct, tested,
 rather than fixed in one pass because each item needs its own decision about whether the module or the call
 path is wrong.
 
+<<<<<<< HEAD
 ## §12 instruction delivery: fixed 2026-12-05, with what is still missing
 
 The paragraph above recorded that `host.instruct` "is wired, but drops the instruction". That was measured
@@ -335,3 +340,178 @@ Two notes on honesty here:
    while its runner is still unwinding keeps its controller, so that check alone let an instruction be
    queued into a dead run — the same silent-drop defect one state further on. The test that kills it
    (`refuses a cancelled task whose run has not yet unwound`) was written *because* the mutation survived.
+=======
+## §14.2, §14.3 and §14.5's instruct control, closed 2026-12-05
+
+Branch `feat/prd09-details-instruct`, off `origin/main` at `783a37f`. It changes five source files and five
+test files, adds 39 tests, and is **one requirement short of §14.5** — the rest is listed below, measured.
+
+### The gap that had to be closed first: nothing recorded the events
+
+`task-registry.ts` uses `PROGRESS`/`TOOL_CALL` events to set a status and then **drops them**. `task.result`
+holds the outcome; it holds no history. So "Read 8 files" could not be derived by any later reader from the
+tree, and the previous panel's `progress` prop had no producer in `src/` at all — `use-agent-chat` never
+passed it, so `steps` was always 0 in the app. That is why the fix starts at the host:
+
+- `SubagentHost.activity(): ReadonlyMap<string, SubagentActivityRecord>` — every entry the runner reported,
+  per task, in arrival order. Copy-on-read (map **and** per-task array), following `branches()`/`worktrees()`.
+- Capped at `MAX_ACTIVITY_PER_TASK` (500) with the number discarded reported as `dropped`, never silently
+  lost, because a count that is quietly a floor is the understatement this pane exists to avoid.
+- It is **not** cleared at settle: the detail view is opened *after* a task finishes, and a history cleared
+  at settle would be empty exactly when asked for.
+
+### What the real progress messages are — and therefore what §14.3 can honestly count
+
+`createLoopSubagentRunner`'s `forward` reports exactly two things:
+
+| Report | When | Payload |
+| --- | --- | --- |
+| `{ kind: "message" }` | once per **assistant turn** (not per streamed delta — `forward` listens to `assistant`, not `text`) | the turn's text |
+| `{ kind: "tool" }` | once per **tool call** | the tool's `name` + `summariseToolCall`'s identifying argument |
+
+There is no per-file event, no per-test event, and no typed read/write vocabulary. **The tool name is the
+only reliable classification signal**, so `compressActivity` groups on it. Subagent tools are
+`SUBAGENT_TOOL_NAMES` in `subagent-runner.ts` (an allow-list of 12), so the mapping is exhaustive rather
+than guessed:
+
+| Tool(s) | Group | §14.3 line |
+| --- | --- | --- |
+| `read_file` | read | `Read 8 files` |
+| `write_file`, `edit_file`, `delete_file` | modified | `Modified 4 files` |
+| `execute_command` | commands | `Ran 3 commands` |
+| any name the map does not know | its own group | `fetch_url ×1` |
+
+A tool added to the allow-list later is therefore **counted and named**, never dropped and never folded into
+"other".
+
+**§14.3's "Executed 24 tests" is not shown, and this is deliberate.** That number does not exist here: the
+runner reports test *commands* (`testsFrom` matches a command string), and its default
+`SubagentTestReport` has `passed: 0, failed: 0` because it parses no reporter — `describeTestEvidence` says
+so in as many words. So the summary says `Executed 1 test command`, from `tests.executed`, and no line ever
+ends in "N tests". A test asserts the forbidden shape directly (`/Executed \d+ tests?$/` must not match, with
+a positive control proving the regex is not dead).
+
+**Every count is a count of calls, not of distinct things.** `Read 2 files` for two `read_file` calls on the
+same path is correct and is what the detail list disambiguates; this is stated in the code and has its own
+test rather than being left for a reader to trip over.
+
+### §14.2 fields
+
+| Field | Status |
+| --- | --- |
+| Task description | **now** — `row.description` = `task.prompt`, whole (the row title is the bounded first line) |
+| Status | already |
+| Progress | **now** — every entry in `row.activity`; the compressed counts above it |
+| Tool calls | **now** — `row.toolCalls` counted from real entries, listed one per line |
+| Current activity | **now** — `row.currentActivity`, **null for a settled task** (history is not "now") |
+| Working directory | **now** — `row.worktree.path`, and an explicit "no worktree" sentence when there is none |
+| Branch | already in the row; now also in the details |
+| Changed files | **now** whole list in the details (the row keeps the first three) |
+| Test results | **now** — `row.tests` = `{executed, passed, failed}`, or null before a result; "No test command was run." is kept distinct from "0 passed" |
+| Final result | already (`summary`, `reasons`) |
+
+### §14.5 controls
+
+| Control | Status |
+| --- | --- |
+| Inspect subagents | yes (the panel) |
+| Inspect diffs | **NO** — see below |
+| Cancel | already |
+| Send instructions | **now** — optional `onInstruct`, wired in `App` beside `onCancel` |
+| View worktrees | yes (path per task) |
+| View branch names | yes |
+| Inspect results | yes |
+| Approve integration | **deliberately absent** — no merge/approve button; a test asserts `/merge\|approve\|integrate/i` appears nowhere in the rendered panel |
+
+**Inspect diffs is still missing, and it is a separate item from changed files.** Nothing in `src/` renders a
+diff for a task's branch: the host records `changedFiles` and `branches()`, and `review_integration` gets
+`facts` through an injected probe, but there is no UI that shows a hunk. Adding one means a git-diff read per
+branch through the guest (`git diff <base>..<branch>` after `git worktree add`), which is a second git path
+this change did not take.
+
+### The instruct control does not claim delivery, because there is still no delivery
+
+`host.instruct()` checks the task is running and returns `{ ok: true, command: instructionCommand(...) }`. No
+consumer exists: `grep` finds `instructionCommand` called only from `instruct`, `runAgentLoop` has no inbound
+message seam, and `SubagentRunner.run` receives no channel. This is the §12 gap recorded earlier in this
+document ("§12's instruction delivery is a lie in the API") and **it is not fixed here** — fixing it needs a
+queue in the runner and a seam in the loop, not a panel.
+
+So the panel does what it can and no more: the control is offered only when a host exists, the host's refusal
+is displayed verbatim (`Task "a" is not running (status: completed).`) with the text kept so the user can act,
+and an *acceptance* shows the caller's notice instead of "sent". `App.tsx` supplies
+`"Accepted into the task's channel. Nothing delivers it to a running loop yet (§12)."` A mutation that
+replaces that notice with "Instruction sent to the subagent." is killed by the wiring test.
+
+### Mutation table
+
+37 mutations in the first pass and 7 in a second pass after the feedback shape changed. A mutation counts as
+killed only when the pattern matched **exactly once** (the harness refused and reported PATTERN-MISS when it
+did not, rather than calling that a survivor) and the named test failed with a real assertion message. Every
+file was restored and byte-compared afterwards.
+
+| Mutation | Killed by |
+| --- | --- |
+| `description` falls back to the bounded title | whole task description |
+| `activity` emptied | keeps every activity entry |
+| `toolCalls` counts messages too | counts tool calls from real entries |
+| `currentActivity` shown for a settled task | names the current activity only while running |
+| `tests` field dropped | exposes the test report's own numbers |
+| `activityDropped` forced to 0 | reports how many earlier entries |
+| `edit_file` not a modification | counts write_file/edit_file/delete_file |
+| unknown tool folded into `other` | names a tool it does not know |
+| group order = arrival order | orders the known groups as §14.3 |
+| zero counts rendered as lines | returns no groups for no activity |
+| per-test count invented | never claims a per-test count |
+| test line inferred from a command with no report | omits the test line when no result |
+| `compressed.dropped` forced to 0 | reports how many earlier entries |
+| singular noun always plural | uses the singular |
+| details always rendered | starts collapsed / toggle opens and closes |
+| `aria-expanded` always true | same |
+| toggle never closes | same |
+| activity block never rendered | shows the grouped counts |
+| dropped notice hidden | says how many earlier events |
+| refusal swallowed after a send | shows the host's refusal reason |
+| blank instruction sent | does not send a blank instruction |
+| throwing caller swallowed | reports a throwing caller |
+| instruct offered with no caller | offers the control only when the caller can send |
+| "none ran" collapsed into "none failed" | distinguishes no test command ran |
+| current activity rendered from `activity.length` | shows the current activity while running |
+| worktree absence left blank | says a task has no worktree |
+| **merge button added** | offers no approve or merge control |
+| tool events not recorded | host keeps every entry |
+| message events not recorded | host keeps every entry |
+| activity cap off by one | caps a task's list |
+| dropped counter never incremented | caps a task's list |
+| `activity()` hands out the live map | hands out a copy |
+| `activity()` copies the map but not the list | hands out a copy |
+| `App` drops the `activity` prop | builds an agents body |
+| `App` inverts the `onInstruct` guard | wires onInstruct |
+| `App` swallows the refusal | wires onInstruct |
+| hook returns an always-empty activity map | exposes the host the session built |
+| acceptance notice dropped by the panel | caller's notice on success |
+| notice shown on a refusal too | refusal, not a notice |
+| `App` reports a refusal as ok | wires onInstruct |
+| `App` drops the delivery notice | wires onInstruct |
+| `App` claims delivery ("Instruction sent…") | wires onInstruct |
+
+**Survivors, and what they cost:**
+
+1. **`current activity shown for any status`** survived the first pass. The test's settled case had *no*
+   activity, so "hidden because it finished" and "hidden because there was nothing" were indistinguishable.
+   Fixed by supplying activity to the settled task and asserting both that the events are present and that
+   no current-activity line is. Now killed.
+2. **`test report dropped`** first reported PATTERN-MISS (the pattern occurred twice — once inside the
+   compression options, once as the row field). The harness refused rather than mislabelling it; the mutation
+   was re-pointed with more context and killed.
+3. **`refusal shown as an acceptance`** (second pass) "survived" against a `-t` filter that selected only the
+   notice test. Re-run against the whole file by hand, it fails **two** tests. Recorded as killed, and the
+   harness's `-t` narrowing is the reason it looked alive.
+
+### Not verified
+
+- No browser, no Unkernel guest, no real model: every claim here is through a scripted runner, a fake git
+  port or jsdom. Unchanged from the rest of this document.
+- The panel's own render is tested in jsdom; the layout (an expanded row in a narrow inspector column) is
+  not measured.
+>>>>>>> 19a92ef (feat(agents): the §14.2 detail view, §14.3 compression and §14.5 instruct (PRD 09))
