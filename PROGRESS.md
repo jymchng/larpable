@@ -2435,3 +2435,33 @@ abandon loop fails both host tests, removing the status guard fails two gate tes
 
 Worth stating plainly: I had reported "§13.4 is satisfied by policy" and the retry half was; the reconciliation
 half was not, and I only found that by having someone check my work rather than by re-reading it.
+
+## 2026-12-05 — PRD 09's own §21 asked for >90% coverage; measured, and it does not fully hold
+
+§21's additional requirements end with "Greater than 90% coverage for new business logic". That was the one
+clause in the PRD nobody had ever measured — every other clause was argued from the code. Measured with
+`@vitest/coverage-v8` over the PRD 09 modules and their tests only (13 files, 355 tests):
+
+| | Statements | Branches | Functions | Lines |
+| --- | --- | --- | --- | --- |
+| **All PRD 09 modules** | **91.27%** | 85.73% | 94.52% | 91.27% |
+
+So: the statement/line target is **met** (91.27%), the branch figure is **not** (85.73%). Both are stated
+because "greater than 90% coverage" without naming the metric is exactly the kind of claim that gets quoted as
+"90% covered" afterwards.
+
+Per module, weakest first:
+
+| Module | Stmts | What the number means here |
+| --- | --- | --- |
+| `worktree.ts` | 74.86% | The lowest, and the one that matters most: this is the module that creates and deletes Git worktrees. Untested are mostly `git` failure text variants, not decision logic, but "mostly" is an inspection, not a measurement. |
+| `agent/integration.ts` | 78.69% | Conflict-detection edges (the `not-performed` branches). |
+| `subagent-runner.ts` | 86.25% | The summarising and git-fact collection tails. |
+| `subagent-host.ts` | 92.57% | The host's own lifecycle. |
+| `cancellation.ts` | 99.16% | Nearly complete — including the five exports nothing calls, which are *tested and unused*. |
+| `orchestration.ts`, `subagent-result.ts`, `subagent-view.ts` | 100% | |
+
+The honest conclusion: **§21's coverage clause is met on statements and not on branches**, and I have not
+written the tests to close the gap. Closing `worktree.ts` and `integration.ts` branch coverage is a concrete,
+worthwhile next step that I am naming rather than claiming done. Do not report PRD 09 as fully meeting §21
+without that sentence attached.
