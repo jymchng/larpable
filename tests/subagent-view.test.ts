@@ -214,3 +214,51 @@ describe("cancelPreview (§13.2: say what a cancel will stop)", () => {
     expect(cancelPreview([task({ id: "a", status: "running" })], "a").ids).toEqual(["a"]);
   });
 });
+
+describe("a failed task shows why (measured in a real browser, 2026-12-05)", () => {
+  // A real-run defect: a task that failed at worktree allocation rendered as a bare "FAILED" row with no
+  // reason. `reasons` was read only from `task.result`, and a failed task has no result — so the one case
+  // where the reason is most needed was the case that showed nothing, while the registry held the real
+  // message in `lastProblem` the whole time.
+  const failed = (lastProblem: string | null): RegistryTask =>
+    ({
+      id: "t1",
+      // `parentId: null` is what makes it a root: `flatten` walks from null, so a fixture without it is not
+      // reachable and the row silently does not exist (which is how the first version of this test "failed").
+      parentId: null,
+      title: "Write hello.txt",
+      prompt: "Write hello.txt",
+      status: "failed",
+      result: null,
+      lastProblem,
+      dependsOn: [],
+    }) as unknown as RegistryTask;
+
+  it("surfaces the registry's lastProblem when there is no result", () => {
+    const view = deriveSubagentView([failed('git worktree add failed: "fatal: not a git repository"')]);
+    expect(view.rows[0]!.reasons).toEqual(['git worktree add failed: "fatal: not a git repository"']);
+  });
+
+  it("does not invent a reason when the registry has none", () => {
+    // The other direction, so the fix cannot be "always show something": a failure with no recorded problem
+    // must render with no reason rather than a fabricated one.
+    const view = deriveSubagentView([failed(null)]);
+    expect(view.rows[0]!.reasons).toEqual([]);
+  });
+
+  it("still prefers the classified result's own reasons when a result exists", () => {
+    // A partial task HAS a result, and its reasons are the classified ones; the registry's lastProblem must not
+    // overwrite them.
+    const partial = {
+      id: "t2",
+      parentId: null,
+      title: "Partial",
+      prompt: "Partial",
+      status: "partial",
+      result: { status: "partial", summary: "Half done.", changedFiles: [], reasons: ["tests were not run"] },
+      lastProblem: "something else entirely",
+      dependsOn: [],
+    } as unknown as RegistryTask;
+    expect(deriveSubagentView([partial]).rows[0]!.reasons).toEqual(["tests were not run"]);
+  });
+});

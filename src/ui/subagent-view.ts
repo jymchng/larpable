@@ -155,7 +155,12 @@ export function deriveSubagentView(
       active: task.status === "running",
       summary: result === null ? null : result.summary,
       changedFiles: result === null ? [] : result.changedFiles,
-      reasons: result === null ? [] : result.reasons,
+      // A failure produced no result, so `result.reasons` is empty exactly when there is most to say. Measured
+      // in a real browser: a task that failed at worktree allocation rendered as a bare "FAILED" with no reason
+      // at all, while the registry held the real message in `lastProblem`. The reason is the one thing a person
+      // looking at a failed task needs, so it is read from whichever source actually has it — the classified
+      // result's reasons when there is a result, the registry's last problem otherwise.
+      reasons: result === null ? (task.lastProblem === null ? [] : [task.lastProblem]) : result.reasons,
       depth,
     };
   });
