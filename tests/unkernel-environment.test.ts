@@ -267,6 +267,10 @@ function environment(
     },
     workspaceFs: new MemoryWorkspace(),
     commandTimeoutMs: 5_000,
+    // These tests sequence guest commands and assert "the last spawn was mine", which a background
+    // `apt-get` would race. Git acquisition is covered by its own tests (`git-provision.test.ts`,
+    // `git-boot-acquisition.test.ts`) and by the one boot test below that deliberately leaves it on.
+    acquireGit: false,
     ...overrides,
   });
 }
@@ -290,6 +294,56 @@ describe("UnkernelEnvironment initialisation", () => {
     expect(mount).toBeInstanceOf(MemoryWorkspace);
     expect(kernel.spawned[0]?.opts.pty).toBe(false);
     expect(kernel.spawned[0]?.opts.cwd).toBe("/workspace");
+  });
+
+  it("starts acquiring git at boot by default, and announces it", async () => {
+    // The acquisition is ~5 minutes on a cold disk (src/env/git-provision.ts), so awaiting it would
+    // make every first boot five minutes slower. What must be true is that it *starts*, without
+    // being asked: a boot that did nothing would leave `spawn_subagent` with no git until something
+    // else happened to need it.
+    //
+    // Built without the helper so `acquireGit` is genuinely absent — the default is the thing under
+    // test. A mutation that turned the default off survived an earlier version of this test because
+    // it passed `acquireGit: true` explicitly, which proved nothing about the app's own boot.
+    const kernel = bootableKernel();
+    const details: string[] = [];
+    const env = new UnkernelEnvironment({
+      distro: "/distros/debian.erofs",
+      kernelFactory: async (request) => {
+        kernel.boots.push(request);
+        return kernel;
+      },
+      workspaceFs: new MemoryWorkspace(),
+      commandTimeoutMs: 5_000,
+    });
+
+    await env.initialize({ onStage: (_stage, detail) => details.push(detail) });
+
+    // `ready` is reached with git still being checked: the install is backgrounded on purpose.
+    expect(env.status()).toBe("ready");
+    const git = env.gitSnapshot();
+    expect(git).not.toBeNull();
+    expect(["checking", "installing", "present", "absent"]).toContain(git?.state);
+
+    // And the boot says what it is doing, so the UI can show the five minutes.
+    expect(details).toContain("Checking for git");
+
+    // `ensureGit()` is the awaited form; on this fake kernel the probe answers, so it settles.
+    await expect(env.ensureGit()).resolves.toMatchObject({ available: expect.any(Boolean) });
+  });
+
+  it("does not touch git at all when the caller opts out", async () => {
+    // The opt-out exists so tests can sequence guest commands without a background apt racing them.
+    const kernel = bootableKernel();
+    const env = environment(kernel);
+    const details: string[] = [];
+
+    await env.initialize({ onStage: (_stage, detail) => details.push(detail) });
+
+    expect(env.gitSnapshot()).toBeNull();
+    expect(details).not.toContain("Checking for git");
+    // And asking for it anyway is refused rather than silently starting an install mid-sequence.
+    await expect(env.ensureGit()).rejects.toThrow(/no git to acquire/);
   });
 
   it("reports the facts it measured and nothing it did not", async () => {

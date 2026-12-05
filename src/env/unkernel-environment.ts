@@ -60,6 +60,7 @@ import {
 } from "./guest-connect";
 import type { EnvironmentSnapshot, EnvironmentStatus } from "./status";
 import { browserKernelFactory, createMemoryWorkspace } from "./unkernel-kernel";
+import { GitProvisioner, type GitSnapshot } from "./git-provision";
 import type {
   GuestHttpFetch,
   KernelBootRequest,
@@ -92,6 +93,14 @@ export interface UnkernelEnvironmentOptions {
   worker?: boolean;
   /** Attach the persistent IndexedDB data disk (browser). */
   persistentDataDisk?: boolean;
+  /**
+   * Acquire `git` in the background after boot (default true).
+   *
+   * A caller turns this off when it is *sequencing* guest commands rather than using the machine: a
+   * background `apt-get` interleaves processes with everything else, so a test that asserts "the last
+   * process was mine" would be racing it. The app never sets this — it wants git.
+   */
+  acquireGit?: boolean;
   /** Default budget for `execute()`. Default 120 s. */
   commandTimeoutMs?: number;
   /** Default per-stream output cap. Default 8 MiB. */
@@ -197,6 +206,13 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
   #kernel: KernelLike | null = null;
   #fs: WorkspaceFs | null = null;
   #runtime: string | null = null;
+  /**
+   * `git`, acquired at runtime exactly as Bun is (see `git-provision.ts`).
+   *
+   * Null until `initialize()` runs. A caller reads `gitSnapshot()` rather than the provisioner, so
+   * nothing outside this file has to know how the acquisition happens.
+   */
+  #git: GitProvisioner | null = null;
   #cpus: number | null = null;
   #memoryMiB: number | null = null;
   #transition: "initialize" | "shutdown" | null = null;
@@ -217,6 +233,19 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
 
   status(): EnvironmentStatus {
     return this.#status;
+  }
+
+  /** What the git acquisition measured on this boot. Null before `initialize()`. */
+  gitSnapshot(): GitSnapshot | null {
+    return this.#git?.snapshot() ?? null;
+  }
+
+  /** Wait for git to be installed (or known absent). The first call on a cold disk takes ~5 min. */
+  async ensureGit(): Promise<GitSnapshot> {
+    if (this.#git === null) {
+      throw new EnvironmentError("boot", "The guest has not been initialised, so there is no git to acquire.");
+    }
+    return this.#git.ensure();
   }
 
   snapshot(): EnvironmentSnapshot {
@@ -324,6 +353,17 @@ export class UnkernelEnvironment implements ExecutionEnvironment {
 
       report("runtime", "Detecting JavaScript runtimes");
       this.#runtime = await this.#detectRuntime();
+
+      // git is acquired the way Bun is: at runtime, on this boot, and the persistent data disk
+      // keeps it. Probing first is milliseconds on a warm disk; a cold install is ~5 minutes, so it
+      // must NOT be awaited here — a boot that took five extra minutes to acquire a tool most
+      // sessions never call would be a worse product, and a failed install must leave the machine
+      // usable (delegation then degrades honestly) rather than refusing to start.
+      if (this.#options.acquireGit !== false) {
+        report("runtime", "Checking for git");
+        this.#git ??= new GitProvisioner(this);
+        void this.#git.ensure().catch(() => undefined);
+      }
 
       if (options.verifyNetwork) {
         report("network", "Verifying guest connectivity");

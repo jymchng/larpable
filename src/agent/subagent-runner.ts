@@ -896,8 +896,38 @@ export function parseCommitList(stdout: string): string[] {
  * rest of the tools use.
  */
 export function environmentGitPort(environment: ExecutionEnvironment): GitPort {
+  /**
+   * Wait for the boot-time git acquisition before the *first* git command.
+   *
+   * `initialize()` starts that install in the background (it is ~5 minutes on a cold disk, so
+   * awaiting it would make every boot five minutes slower — see `src/env/git-provision.ts`). The
+   * consequence is a real race: a user can ask for a subagent before the install has finished, and
+   * without this gate every `git` call would fail during the install and the task would be
+   * classified as "no git here" — degrading to an unisolated run for a machine that is about to
+   * have a perfectly good git.
+   *
+   * So the first command waits. `environment.ensureGit` is idempotent and resolves immediately once
+   * the state is `present`, so this costs nothing after the first call, and it is read through the
+   * `ExecutionEnvironment` interface rather than `UnkernelEnvironment` so a fake environment without
+   * git simply does not have the method.
+   *
+   * A failed acquisition is **not** an error here: it means there is no git, which is exactly what
+   * the git command below then reports, and `isMissingRepository` decides what to do about it.
+   */
+  const ensureGit = (environment as { ensureGit?: () => Promise<unknown> }).ensureGit;
+  let gitReady: Promise<void> | null = null;
+  const waitForGit = async (): Promise<void> => {
+    if (typeof ensureGit !== "function") return;
+    gitReady ??= ensureGit.call(environment).then(
+      () => undefined,
+      () => undefined,
+    );
+    await gitReady;
+  };
+
   return {
     async run(args, options) {
+      await waitForGit();
       const result = await environment.executeArgv("git", args, {
         cwd: options.cwd,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
