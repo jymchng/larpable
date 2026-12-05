@@ -21,16 +21,18 @@ import { ConnectedApps } from "@/connectors/ui/connected-apps";
 import { ConnectionDialog } from "@/connectors/ui/connection-dialog";
 import { ConnectorDetails } from "@/connectors/ui/connector-details";
 import { ConnectorDirectory } from "@/connectors/ui/connector-directory";
+import { SkillsPanel } from "@/connectors/ui/skills-panel";
 import { useConnectorsSnapshot } from "@/connectors/ui/context";
 import { liveConnections } from "@/connectors/ui/format";
 import { cn } from "@/lib/utils";
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
 
-export type ConnectorsTab = "directory" | "connected" | "activity";
+export type ConnectorsTab = "directory" | "connected" | "skills" | "activity";
 
 const TABS: readonly { kind: ConnectorsTab; label: string }[] = [
   { kind: "directory", label: "Directory" },
   { kind: "connected", label: "Connected apps" },
+  { kind: "skills", label: "Skills" },
   { kind: "activity", label: "Activity" },
 ];
 
@@ -61,7 +63,7 @@ export function ConnectorsPage({ intent = null, initialTab = "directory", sessio
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorView | null>(null);
   const [connectTarget, setConnectTarget] = useState<ConnectTarget | null>(null);
-  const tabRefs = useRef<Record<ConnectorsTab, HTMLButtonElement | null>>({ directory: null, connected: null, activity: null });
+  const tabRefs = useRef<Record<ConnectorsTab, HTMLButtonElement | null>>({ directory: null, connected: null, skills: null, activity: null });
 
   const connectorById = (id: string) => snapshot.connectors.find((connector) => connector.id === id);
 
@@ -117,6 +119,7 @@ export function ConnectorsPage({ intent = null, initialTab = "directory", sessio
   const counts: Record<ConnectorsTab, number | null> = {
     directory: snapshot.connectors.length,
     connected: liveCount,
+    skills: snapshot.skills.length,
     activity: null,
   };
   const attention = snapshot.connections.some((connection) => connection.status === "expired" || connection.status === "error");
@@ -222,6 +225,8 @@ export function ConnectorsPage({ intent = null, initialTab = "directory", sessio
               onBrowse={() => selectTab("directory")}
               {...(now === undefined ? {} : { now })}
             />
+          ) : tab === "skills" ? (
+            <SkillsPanel {...(now === undefined ? {} : { now })} />
           ) : (
             <ActivityLog {...(sessionLabel === undefined ? {} : { sessionLabel })} />
           )}
