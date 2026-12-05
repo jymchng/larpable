@@ -2397,3 +2397,31 @@ subagent's `ToolContext` carries the run's signal, `execute_command` passes it t
 fails (`157a51e`). Worth noting how nearly this was missed: I had already written "cancellation terminates the
 subagent's processes" into the docs from reading the code, which is the same mistake as trusting a comment. The
 test is what makes it a fact.
+
+### The audit found a real bug, and it was not one of the six helpers
+
+I had a subagent audit the six uncalled `cancellation.ts` helpers independently. It confirmed the zero-caller
+claim with a positive control and agreed with my per-helper verdicts — and then reported something I had not
+looked for: **a task whose prerequisite failed never settled.**
+
+Reproduced it myself before believing it: submit `a` and `b` (`b` depends on `a`), crash `a`, and `settled()`
+never resolves — the tree sits at `[a failed, b queued]` for ever. `OrchestrationGate.finish` only touches a
+*running* task (correctly: a task that never ran neither succeeded nor failed), but `settled` counts `pending` as
+unsettled, so the gate could never say the tree was done.
+
+That was not cosmetic. `spawn_subagent` awaits `settled()` with a 120 s bound, so on this path it **paid the
+whole two-minute wait and then reported "Still running: b"** — a statement about a task that had never started
+and never would. The foreground agent would read that as "wait a bit longer" and try again.
+
+Fixed in `0c4e873` by wiring two things that already existed and were uncalled: `registry.isolate` (the §13.3
+seam, written and never called) names the `blockedByFailure` set, and a new `gate.abandon(id)` marks each of
+those failed. `abandon` refuses anything that is not `pending`, so it cannot shortcut a run that is in progress;
+a running task still has to go through the host, which stops its process and records its worktree.
+
+**The existing test had enshrined the bug as the specification:** it asserted `b?.status === "queued"` and never
+awaited `settled()`, which is precisely why nothing caught it. Corrected, plus a transitive case (`a→b→c`) that
+asserts the tree really settles, and three gate tests for `abandon`'s refusals. Two mutations: dropping the
+abandon loop fails both host tests, removing the status guard fails two gate tests.
+
+Worth stating plainly: I had reported "§13.4 is satisfied by policy" and the retry half was; the reconciliation
+half was not, and I only found that by having someone check my work rather than by re-reading it.
