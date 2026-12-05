@@ -70,6 +70,8 @@ than per call, and swallows an acquisition failure so that git's own error is wh
   stage announcement) because it passed `acquireGit: true` explicitly and so proved nothing about the
   default. The test now builds the environment **without** the helper so the default is what is under
   test, and asserts both `gitSnapshot() !== null` and the announced detail. Both mutations then died.
+- **Full suite on the committed tip `52f2b56`** (clean tree, hook passed): 281 files passed /
+  7 skipped, **4789 tests passed / 8 skipped**, exit 0, 398 s.
 - The Husky hook again failed on three real type errors the tests did not otherwise catch
   (`FakeCall.command` on a union that needs narrowing to `method === "execute"`; `release` narrowed to
   `never` by TypeScript because it is assigned inside a promise executor). Fixed, then committed with
