@@ -17,7 +17,12 @@ dist-ssr/
 # "too many levels of symbolic links" loop and every script that re-execs under `.tooling` broke.
 .tooling
 .cache/
-public/distros/
+# No trailing slash: `public/distros/` matches directories only, so a *symlink* named
+# `public/distros` was committed (same commit as `.tooling` and `node_modules`) pointing at
+# `/root/typescript_projects/larpable/public/distros`. On Netlify `fetch:distros` then dies with
+# `EEXIST: mkdir public/distros` — `mkdirSync(recursive:true)` only raises EEXIST for a
+# symlink-or-file, never for an existing directory — so `prebuild` fails before any code runs.
+public/distros
 coverage/
 
 # Test/agent artifacts
