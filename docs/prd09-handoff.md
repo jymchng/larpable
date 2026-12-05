@@ -106,17 +106,30 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
 
 ## Still not done, plainly
 
-- **Nothing in PRD 09 has been observed working end to end in a real browser against a real guest, and it
-  cannot be yet:** the guest has no `git` (item 2 above), so a delegated task fails at worktree allocation.
-  Two narrow pieces are now proved for real — the git probe, and one agent turn reaching `spawn_subagent` —
-  and both found bugs. The rest (three subagents in three worktrees, concurrency under real I/O,
-  cancellation, integration review) is proved only in tests over fake git ports, `FakeEnvironment` and
-  scripted runners.
-- **A fresh worktree cannot run this repo's tests.** (Work on this was in progress: `prd09-deps-sharing`
-  above is its unfinished beginning.) `git worktree add` copies tracked files only, so
-  `node_modules` is absent; every subagent's test commands fail, so no delegated task can produce test
-  evidence, and §8.6's "report tests executed" is structurally unsatisfiable. §8.5 (shared dependency
-  directories, and the locking that stops concurrent installs corrupting them) is not implemented.
+- **Nothing in PRD 09 has been observed working end to end in a real browser against a real guest.** Two
+  narrow pieces are proved for real — the git probe, and one agent turn reaching `spawn_subagent` — and both
+  found bugs. The rest (three subagents in three worktrees, concurrency under real I/O, cancellation,
+  integration review, and now a question being answered from the panel) is proved only in tests over fake git
+  ports, `FakeEnvironment`, scripted providers and the real loop runner.
+
+  **What blocks it is no longer code, and it changed on 2026-12-05:** the OpenRouter key is exhausted
+  (`$0.01 of $0.01 used; does not reset`), so every model call returns 403 and no turn can run. The earlier
+  claim that "the guest has no `git`, so a delegated task fails at worktree allocation" is also out of date:
+  git installs at runtime in the guest in ~5 minutes (see `docs/evidence/guest-git.md`), §8.5 now provisions
+  dependency directories so a worktree can run tests, and a worktree-allocation failure is a *task* failure
+  (§13.3) rather than a silent fallback. Replacing the key is the only step left to see any of this run.
+- ~~**A fresh worktree cannot run this repo's tests.**~~ **Fixed: §8.5 is implemented and wired.** `git
+  worktree add` copies tracked files only, so a worktree arrived with no `node_modules`, which made every
+  subagent's test command fail. `allocateWorktree` now provisions the directory through a `ProvisionPort`,
+  `subagent-host.ts` passes `dependencies: { port: worktrees.provision ?? null }`, and `session.ts` **defaults
+  it** to `environmentProvisionPort(...)` so "delegation on" cannot quietly mean "no worktree can run a test".
+  Sharing is a symlink the *guest* creates, and concurrency safety comes from the link being created atomically
+  (a second create fails) with an existence probe first, so a dangling link counts as present — there is **no
+  lock**, and that limit is stated rather than papered over. Covered by
+  `tests/worktree-dependency-sharing.test.ts`, `tests/dependency-sharing-reachable.test.ts` and
+  `tests/dependency-sharing-session-default.test.ts` (38 tests). One residual risk remains: a subagent can
+  still run `bun install` through `execute_command` and write into the shared `node_modules`; no install *tool*
+  is offered, which is a prompt-level mitigation only.
 - **§14.5 "inspect diffs" now works, with one limit worth stating.** Opening a task's details fetches
   `git diff -M --find-renames <base> <branch>` from the guest and renders files, hunks and line numbers, with
   binary-ness, truncation and read failures each said explicitly. It is fetched on demand rather than with the
