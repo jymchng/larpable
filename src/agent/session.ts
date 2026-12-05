@@ -31,7 +31,7 @@ import { subagentTools } from "./tools/subagents";
 import { environmentIntegrationProbe } from "./subagent-runner";
 import { createSubagentHost, type HostEvent, type SubagentHost, type SubagentRunner } from "./subagent-host";
 import { createLoopSubagentRunner, environmentGitPort } from "./subagent-runner";
-import type { GitPort } from "./worktree";
+import { environmentProvisionPort, type GitPort, type ProvisionPort } from "./worktree";
 import type { RegistryTask } from "./task-registry";
 import { ProcessRegistry } from "./tools/processes";
 import { runAgentLoop, type AgentEvent, type AgentRunResult } from "./loop";
@@ -78,6 +78,13 @@ export interface SubagentDelegationOptions {
         baseRef?: string;
         /** The git port. Default: `environmentGitPort(environment)`. */
         git?: GitPort;
+        /**
+         * §8.5: how dependency directories are linked into a new worktree.
+         * Default: `environmentProvisionPort(environment)`.
+         *
+         * `null` means "do not share", which the subagent's outcome reports rather than hides.
+         */
+        provision?: ProvisionPort | null;
       }
     | null;
   /**
@@ -259,6 +266,14 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
    */
   const delegation = options.delegation ?? null;
   const git = delegation?.worktrees?.git ?? environmentGitPort(options.environment);
+  // §8.5, and the reason it is defaulted here rather than left to the caller: without it every subagent
+  // worktree has no `node_modules`, so every subagent's test command fails and §8.6's "report tests executed"
+  // is unsatisfiable. A default that is silently absent would make "delegation on" look like "delegation
+  // works" while nothing could ever be verified.
+  const provision =
+    delegation?.worktrees?.provision === undefined
+      ? environmentProvisionPort(options.environment)
+      : delegation.worktrees.provision;
   const baseRef = delegation?.worktrees?.baseRef ?? "HEAD";
   const host: SubagentHost | null =
     delegation === null
@@ -279,7 +294,9 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
           // anything else gets one worktree per task, because a session that quietly skipped it is the bug
           // the whole PRD is about.
           worktrees:
-            delegation.worktrees === null ? null : { workspaceRoot: delegation.worktrees?.workspaceRoot ?? root, baseRef, git },
+            delegation.worktrees === null
+              ? null
+              : { workspaceRoot: delegation.worktrees?.workspaceRoot ?? root, baseRef, git, provision },
           ...(delegation.onEvent === undefined ? {} : { onEvent: delegation.onEvent }),
           ...(delegation.onChange === undefined ? {} : { onChange: delegation.onChange }),
         });

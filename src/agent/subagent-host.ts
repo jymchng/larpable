@@ -54,7 +54,7 @@ import { OrchestrationGate, describeDependencyProblems, type OrchestrationTask }
 import { createTaskRegistry, type RegistryTask, type TaskRegistry, type TaskSpec } from "@/agent/task-registry";
 import { classifyResult, describeResult, type SubagentResult, type SubagentTestReport } from "@/agent/subagent-result";
 import { instructionCommand, startCommand, type WorkerCommand } from "@/agent/worker-protocol";
-import { allocateWorktree, planCleanup, type GitPort, type WorktreePlan } from "@/agent/worktree";
+import { allocateWorktree, planCleanup, type GitPort, type ProvisionPort, type WorktreePlan } from "@/agent/worktree";
 
 /**
  * The receiving end of §12's foreground → running-subagent channel.
@@ -177,8 +177,17 @@ export interface SubagentHostOptions {
   runner: SubagentRunner;
   /** §7: configurable, with a sensible default (3) and an enforced ceiling (12). */
   maxConcurrent?: unknown;
-  /** §8.1: allocate a worktree per task. Off only where there is no git repository to isolate from. */
-  worktrees?: { workspaceRoot: string; baseRef: string; git: GitPort } | null;
+  /**
+   * §8.1: allocate a worktree per task. Off only where there is no git repository to isolate from.
+   *
+   * `provision` is §8.5: `git worktree add` copies tracked files only, so a worktree arrives with no
+   * `node_modules` and a subagent's test command fails for a reason that has nothing to do with its work.
+   * Absent means "nothing was attempted", which the runner reports as a finding instead of implying the
+   * subagent's tests ran on its own dependencies.
+   */
+  worktrees?:
+    | { workspaceRoot: string; baseRef: string; git: GitPort; provision?: ProvisionPort | null }
+    | null;
   /** Called for every event, so a UI can render without polling (§14). */
   onEvent?: (event: HostEvent) => void;
   /** Called with the whole tree after every change; the registry's own change hook, forwarded. */
@@ -459,6 +468,10 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
             slug: slugFor(task.slug ?? task.prompt),
             baseRef: worktrees.baseRef,
             signal: controller.signal,
+            // §8.5: share the repository's ignored dependency directories into the new worktree. Passing the
+            // port here is what makes those 500-odd lines reachable at all — they existed with zero callers
+            // in `src/` before, so every worktree still had no `node_modules`.
+            dependencies: { port: worktrees.provision ?? null },
           },
           worktrees.git,
         );

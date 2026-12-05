@@ -499,6 +499,71 @@ describe("failure isolation (§13.3, §13.4)", () => {
   });
 });
 
+describe("dependency sharing reaches the allocation (§8.5)", () => {
+  /**
+   * The defect this covers was measured: `worktree.ts` had ten exports implementing §8.5 and `allocateWorktree`
+   * called none of them, so every subagent worktree arrived without `node_modules` and every subagent's test
+   * command failed for a reason unrelated to its work. Testing `allocateWorktree` directly does **not** catch
+   * that — the missing link was the host not passing the port at all. So this drives a real host.
+   */
+  function spawningGit(): GitPort {
+    return {
+      run: async (args) => {
+        const key = args.join(" ");
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        if (key === "status --ignored=matching --porcelain -z") return { code: 0, stdout: "!! node_modules/\0", stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    };
+  }
+
+  it("passes the host's provision port into the allocation, so a directory is linked", async () => {
+    const linked: string[][] = [];
+    const provision = {
+      exists: async () => "absent" as const,
+      symlink: async (target: string, link: string) => {
+        linked.push([target, link]);
+        return { ok: true as const };
+      },
+    };
+
+    const runner = controlledRunner();
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: spawningGit(), provision },
+    });
+    host.submit(null, [{ id: "t1", prompt: "add auth" }]);
+    await flush();
+
+    // The assertion that dies when the host stops forwarding `dependencies`: `linked` stays empty, which is
+    // exactly the state the product was in with the whole module dead.
+    expect(linked.length).toBeGreaterThan(0);
+    expect(linked[0]![1]).toMatch(/\.worktrees\/t1-add-auth\/node_modules$/);
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+  });
+
+  it("says dependencies were not shared when the host was built without a port", async () => {
+    // The honest default, at the layer that matters: no port means "unavailable", never a silent "shared".
+    const runner = controlledRunner();
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: spawningGit() },
+    });
+    host.submit(null, [{ id: "t2", prompt: "no port" }]);
+    await flush();
+    // The run still starts — a worktree without dependencies is still isolated under §8 — and the finding the
+    // runner reports is derived from the plan, which `test/subagent-runner.test.ts` covers. Here the claim is
+    // narrower and checkable: allocation did not fail.
+    expect(runner.runs).toHaveLength(1);
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+  });
+});
+
 describe("worktree isolation (§8)", () => {
   /** A git port answering as a repository with no existing worktrees. */
   function fakeGit(): GitPort & { commands: (readonly string[])[] } {
