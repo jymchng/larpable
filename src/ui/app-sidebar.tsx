@@ -591,8 +591,10 @@ export function initials(value: string): string {
 
 /** Sign out: a sibling control on the account row, never nested inside its button. */
 function SignOutButton({ onClick, hint }: { onClick: () => void; hint?: string | null }): ReactNode {
+  // No size override: `IconButton` already paints 32 px and carries the 44 px tap target below
+  // `lg`, and signing out is not an action to make small on a phone.
   return (
-    <IconButton testId="sidebar-sign-out" label="Sign out" hint={hint} tone="muted" onClick={onClick} className="size-7">
+    <IconButton testId="sidebar-sign-out" label="Sign out" hint={hint} tone="muted" onClick={onClick}>
       <LogOut aria-hidden="true" />
     </IconButton>
   );

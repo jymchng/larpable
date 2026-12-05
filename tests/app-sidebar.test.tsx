@@ -18,6 +18,7 @@ import {
   SIDEBAR_WORKSPACE,
   isCurrentWorkspaceTarget,
   shortAccountName,
+  initials,
 } from "../src/ui/app-sidebar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -346,6 +347,10 @@ describe("AppSidebar", () => {
     });
     expect(root.querySelector('[data-testid="sidebar-account-avatar"]')).toBeNull();
     expect(root.querySelector('[data-testid="sidebar-account-initials"]')?.textContent).toBe("PS");
+    // Two characters at most, whatever the name or address:
+    expect(initials("Priya Sharma")).toBe("PS");
+    expect(initials("ada.lovelace@example.test")).toBe("AL");
+    expect(initials("")).toBe("?");
   });
 
   it("keeps the account row named, with a tooltip, and sign-out reachable in the collapsed rail", () => {
