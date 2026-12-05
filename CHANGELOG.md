@@ -8,7 +8,7 @@ All notable changes to Larpable are documented here. The format follows
 
 ### Added
 - **Larpable now has an account service, deployed as its own Wasmer Edge app**
-  (`services/auth/`, https://larpable-auth.wasmer.app). It runs on the three resources the request
+  (`services/auth/`, https://larpable-auth-larpable.wasmer.app). It runs on the three resources the request
   named: a managed PostgreSQL database (schema applied on boot from an idempotent `schema.sql`), an
   object store on the app's volume at `/data` — indexed in the `objects` table and also reachable
   over the S3 API — and an OAuth server for Google.

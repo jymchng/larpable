@@ -10,8 +10,8 @@ browser. An account is what will gate a workspace and what will let work follow 
 instead of a tab.
 
 - Service source: `services/auth/` (`server.js`, `src/`, `schema.sql`, `app.yaml`)
-- Deployed at: <https://larpable-auth.wasmer.app>
-- Wasmer dashboard: <https://wasmer.io/apps/bnbchad90/larpable-auth>
+- Deployed at: <https://larpable-auth-larpable.wasmer.app>
+- Wasmer dashboard: <https://wasmer.io/apps/larpable/larpable-auth>
 
 ## 1. What exists
 
@@ -32,16 +32,16 @@ while `/health` answered 200, so the platform's own check and ours had to be mad
 What the live service answers right now (measured 2026-12-05):
 
 ```bash
-$ curl -s https://larpable-auth.wasmer.app/health
+$ curl -s https://larpable-auth-larpable.wasmer.app/health
 {"ok":true,"database":"ok","storage":"ok","google":"not configured",
  "allowedOrigins":["https://larpable.netlify.app"]}
 
-$ curl -s https://larpable-auth.wasmer.app/auth/providers
+$ curl -s https://larpable-auth-larpable.wasmer.app/auth/providers
 {"providers":[{"id":"google","label":"Google","available":false},
               {"id":"github","label":"GitHub","available":false}],"configured":false}
 
 $ curl -s -o /dev/null -w '%{http_code}\n' \
-    'https://larpable-auth.wasmer.app/auth/google/start?redirect=https://larpable.netlify.app'
+    'https://larpable-auth-larpable.wasmer.app/auth/google/start?redirect=https://larpable.netlify.app'
 503
 ```
 
@@ -134,12 +134,12 @@ take a backup or move the bytes elsewhere. The volume is a single region (see li
 ```yaml
 kind: wasmer.io/App.v0
 name: larpable-auth
-owner: bnbchad90
+owner: larpable
 package: .
 env:
   NODE_ENV: production
   AUTH_STORAGE_DIR: /data/objects
-  AUTH_PUBLIC_URL: https://larpable-auth.wasmer.app
+  AUTH_PUBLIC_URL: https://larpable-auth-larpable.wasmer.app
   AUTH_ALLOWED_ORIGINS: https://larpable.netlify.app
 ```
 
@@ -156,14 +156,14 @@ side rather than locally, which is what `scripts/enable-google-signin.sh` runs t
 
 ```bash
 cd services/auth
-wasmer deploy --owner bnbchad90 --app-name larpable-auth --non-interactive --build-remote
+wasmer deploy --owner larpable --app-name larpable-auth --non-interactive --build-remote
 ```
 
 Creating the app the first time:
 
 ```bash
 cd services/auth
-wasmer app create --name larpable-auth --owner bnbchad90 --use-local-manifest
+wasmer app create --name larpable-auth --owner larpable --use-local-manifest
 ```
 
 `AUTH_PUBLIC_URL` must be the bare origin Google redirects back to, and the service refuses to
@@ -194,7 +194,7 @@ on an empty list: without it any site could ask for a sign-in and receive the to
 ```
 
 1. **Press Login.** The sidebar's account row calls `onSignIn`, which navigates the top-level
-   window to `https://larpable-auth.wasmer.app/auth/google/start?redirect=<the app's origin>`.
+   window to `https://larpable-auth-larpable.wasmer.app/auth/google/start?redirect=<the app's origin>`.
 2. **Start.** The service rejects a `redirect` that is not on its origin allowlist (`400
    redirect_not_allowed` — the check is on the parsed origin, not a string prefix, so
    `https://larpable.netlify.app.evil.test` fails), then writes a single-use `state` row good
@@ -234,7 +234,7 @@ replayed `auth_code` (a reload, a shared URL, a history entry) finds nothing and
 ### Why bearer tokens and not cookies
 
 The app is served from its own origin (Netlify), the account service from another
-(`larpable-auth.wasmer.app`). A cookie from the service would therefore be a **third-party
+(`larpable-auth-larpable.wasmer.app`). A cookie from the service would therefore be a **third-party
 cookie**, blocked by default in current browsers — and the workaround, `SameSite=None`, is a
 weaker setting than a header the page has to attach deliberately. So:
 
@@ -249,19 +249,23 @@ weaker setting than a header the page has to attach deliberately. So:
 
 ## 4. Turning Google sign-in on
 
-**This is not configured yet.** Until it is, `/auth/providers` reports
-`"available": false` for Google, `/auth/google/start` answers `503 google_not_configured`, and
-the app must show the row disabled with the reason rather than sending people to an error page.
-The sidebar does exactly that: `AppSidebar`'s `signInUnavailable` prop is the sentence to give
-it (see [the sidebar contract](#5-the-sidebar-contract) below), and without `onSignIn` at all it
-falls back to its own "not wired into this build" hint.
+The client credentials are set as app secrets on `larpable/larpable-auth`, so `/auth/providers`
+reports `"available": true` for Google. **One step is still outstanding**: the callback URI below
+must be registered on the Google client. Until it is, Google answers the authorize URL with
+`redirect_uri_mismatch` (measured) and no consent screen appears. Without the credentials at all,
+`/auth/providers` reports `"available": false`, `/auth/google/start` answers
+`503 google_not_configured`, and the app must show the row disabled with the reason rather than
+sending people to an error page. The sidebar does exactly that: `AppSidebar`'s
+`signInUnavailable` prop is the sentence to give it (see
+[the sidebar contract](#5-the-sidebar-contract) below), and without `onSignIn` at all it falls
+back to its own "not wired into this build" hint.
 
 1. **Google Cloud Console** → *APIs & Services* → *Credentials* → **Create credentials** →
    **OAuth client ID** → application type **Web application**.
 2. **Authorised redirect URIs** — add exactly:
 
    ```
-   https://larpable-auth.wasmer.app/auth/google/callback
+   https://larpable-auth-larpable.wasmer.app/auth/google/callback
    ```
 
    No trailing slash, `https`, and no other host: the service builds this URI from
@@ -297,15 +301,15 @@ falls back to its own "not wired into this build" hint.
    `ok:true` with `"google":"configured"`:
 
    ```bash
-   curl -s https://larpable-auth.wasmer.app/auth/providers
+   curl -s https://larpable-auth-larpable.wasmer.app/auth/providers
    # {"providers":[{"id":"google","label":"Google","available":true},…],"configured":true}
 
-   curl -s https://larpable-auth.wasmer.app/health
+   curl -s https://larpable-auth-larpable.wasmer.app/health
    # {"ok":true,"database":"ok","storage":"ok","google":"configured",…}
    ```
 
 5. **Smoke test the round trip** without the app: open
-   `https://larpable-auth.wasmer.app/auth/google/start?redirect=https://larpable.netlify.app`
+   `https://larpable-auth-larpable.wasmer.app/auth/google/start?redirect=https://larpable.netlify.app`
    in a browser. Consent should end at
    `https://larpable.netlify.app/?auth_code=…` — and that code should be worth a token exactly
    once. Running it twice with the same code must fail with `code_invalid`.

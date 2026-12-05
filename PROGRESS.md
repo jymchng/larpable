@@ -26,10 +26,10 @@ resources the request named: a managed Postgres database, an object store on the
 
 | Resource | Identity | Proof |
 | --- | --- | --- |
-| App | `bnbchad90/larpable-auth` → https://larpable-auth.wasmer.app | `GET /` and `/health` → 200 `{ok:true,database:"ok",storage:"ok"}` |
-| Database | Wasmer managed Postgres `db_8bea1774` | `database:"ok"`; the schema is applied on boot and a session/user/object round trip ran against it |
-| Object store | volume `data` at `/data`, S3 enabled, bucket `6b8ad88e7ee840d1a38b55646a30a87f` | signed SigV4 PUT → GET (same bytes) → DELETE (204) through `https://ogh5i7vf7mkp.s3.wasmer.app` |
-| OAuth | Google, descriptor in `src/oauth.js` | **not configured yet** — no credentials exist. `/auth/providers` says so and the sign-in screen repeats it rather than sending people to Google's error page |
+| App | `larpable/larpable-auth` → https://larpable-auth-larpable.wasmer.app | `GET /` and `/health` → 200 `{ok:true,database:"ok",storage:"ok"}` |
+| Database | Wasmer managed Postgres `db_8bea1774` (created with the `bnbchad90/larpable-auth` app; the `larpable/larpable-auth` app has its own, provisioned by the same `capabilities.database` block) | `database:"ok"`; the schema is applied on boot |
+| Object store | volume `data` at `/data`, S3 enabled, bucket `6b8ad88e7ee840d1a38b55646a30a87f` (likewise carried by the `bnbchad90` app) | signed SigV4 PUT → GET (same bytes) → DELETE (204) through `https://ogh5i7vf7mkp.s3.wasmer.app` |
+| OAuth | Google, descriptor in `src/oauth.js` | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set as app secrets on `larpable/larpable-auth`; `/auth/providers` → `configured:true`. Still needs the new callback URI registered on the Google client |
 
 The full OAuth flow is exercised over real HTTP with a fake Google by `services/auth/test/flow.test.js`
 (10 tests, skipped without `TEST_DATABASE_URL`): authorize redirect, `state` round trip and replay
@@ -47,8 +47,10 @@ All four were silent in the code and each is now commented at the line that fixe
    but fails with a non-success status code of 404". `server.js` now serves the same readiness body
    on both. `app.yaml` also cannot carry a `health_checks:` block on this CLI version — it fails the
    deploy with `invalid type: map, expected a Value::Tagged enum`.
-3. **The assigned host is `larpable-auth.wasmer.app`**, not the `<app>-<owner>` form it was first
-   set to, so the OAuth `redirect_uri` was wrong until `wasmer app info` was read.
+3. **The assigned host is `<app>-<owner>.wasmer.app` for a namespace owner** — `larpable/larpable-auth`
+   is `larpable-auth-larpable.wasmer.app`, while the earlier personal-owner app `bnbchad90/larpable-auth`
+   was bare `larpable-auth.wasmer.app`. The `<owner>-<app>` form was guessed first and does not exist;
+   `wasmer app info` is the only reliable source, and the OAuth `redirect_uri` follows from it.
 4. **The S3 gateway rejects boto3's default streaming checksums** (`XAmzContentSHA256Mismatch`). A
    plain SigV4 request with the hex sha256 of the body works.
 

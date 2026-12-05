@@ -26,7 +26,7 @@
 
 import { chromium, type ConsoleMessage, type Page } from "playwright-core";
 
-const AUTH_URL = process.env.AUTH_URL ?? "https://larpable-auth.wasmer.app";
+const AUTH_URL = process.env.AUTH_URL ?? "https://larpable-auth-larpable.wasmer.app";
 
 /** Chromium, from the shared browser cache this repo's other probes use. */
 const CHROME = "/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome";
@@ -55,7 +55,7 @@ function isNoise(message: string): boolean {
     // A probe run from an origin the account service does not serve will see this, and it is the
     // allowlist doing its job. The CORS checks above report it explicitly as a skip; counting the
     // browser's own echo of it as an unexpected error would contradict them.
-    (message.includes("larpable-auth.wasmer.app") && message.includes("blocked by CORS policy"))
+    (message.includes("larpable-auth-larpable.wasmer.app") && message.includes("blocked by CORS policy"))
   );
 }
 

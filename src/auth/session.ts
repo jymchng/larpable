@@ -2,7 +2,7 @@
  * The account session, as the browser knows it.
  *
  * The service this talks to is `services/auth/` (deployed at
- * `https://larpable-auth.wasmer.app`). Reading its `server.js` is the whole reason this file
+ * `https://larpable-auth-larpable.wasmer.app`). Reading its `server.js` is the whole reason this file
  * exists in this shape, so the rules it enforces are recorded here rather than discovered again
  * by whoever changes the client:
  *
@@ -67,7 +67,7 @@ import { browserStorage, type KeyValueStorage } from "@/composer/mentions";
  * `VITE_AUTH_URL` overrides it — set in `netlify.toml` for production, or in `.env.local` (NOT
  * `.env`, which this app never reads) to point at a service running on your machine.
  */
-export const DEFAULT_AUTH_URL = "https://larpable-auth.wasmer.app";
+export const DEFAULT_AUTH_URL = "https://larpable-auth-larpable.wasmer.app";
 
 /** How long any single call to the account service may take before it is abandoned. */
 export const AUTH_TIMEOUT_MS = 8_000;

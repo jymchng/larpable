@@ -3,7 +3,7 @@
 # Docs: https://docs.wasmer.io/edge/configuration
 #
 #   cd services/auth
-#   wasmer deploy --owner bnbchad90 --app-name larpable-auth --non-interactive --build-remote
+#   wasmer deploy --owner larpable --app-name larpable-auth --non-interactive --build-remote
 #
 # `--build-remote` is required: there is no `wasmer.toml`, and the remote builder is what maps
 # `node` → `wasmer/edgejs-quickjs` and runs `node server.js` with express and the native `pg`.
@@ -15,7 +15,7 @@
 # `annotations:` back into this file rather than committing the stripped form.
 kind: wasmer.io/App.v0
 name: larpable-auth
-owner: bnbchad90
+owner: larpable
 package: .
 
 # Managed PostgreSQL. Wasmer provisions one database per app and injects DB_HOST, DB_PORT,
@@ -51,11 +51,17 @@ volumes:
 env:
   NODE_ENV: production
   AUTH_STORAGE_DIR: /data/objects
-  # The origin Google redirects back to, and the base of the callback URL. Must match what is
-  # registered on the Google OAuth client exactly. Check with `wasmer app info bnbchad90/larpable-auth`
-  # after the first deploy rather than guessing: this app is `larpable-auth.wasmer.app`, and the
-  # `<app>-<owner>` form it was first set to does not exist.
-  AUTH_PUBLIC_URL: https://larpable-auth.wasmer.app
+  # The origin Google redirects back to, and the base of the callback URL. Must match a redirect
+  # URI registered on the Google OAuth client exactly, or Google answers the authorize URL with
+  # `redirect_uri_mismatch` and the person never reaches a consent screen.
+  #
+  # Measured, not guessed: `wasmer app info larpable/larpable-auth` reports the host below. The
+  # naming rule this deployment established is `<app-name>-<owner>.wasmer.app` for a namespace
+  # owner (`larpable-auth-larpable`), and bare `<app-name>.wasmer.app` for a personal owner. The
+  # service moved from `bnbchad90/larpable-auth` to `larpable/larpable-auth`, which changed the
+  # host and therefore the callback URL — the Google client needed the new URI added, and that
+  # is an operator step this file cannot perform.
+  AUTH_PUBLIC_URL: https://larpable-auth-larpable.wasmer.app
   # The ONLY origins a login may return to, and the only origins that may read a login response.
   # One list for both, so they cannot drift. A wildcard would hand a session token to any page
   # that asked; the service refuses to start if this is empty.
@@ -91,7 +97,7 @@ env:
 # `/health` is 200; `/auth/providers` reports Google unavailable and the sign-in screen says so,
 # instead of sending people to Google's error page. See `docs/authentication.md`.
 
-app_id: da_nP7IptBUw6ea
+app_id: da_KAmI3tXUdLe9
 annotations:
   anybuild.run/config:
     bun_version: '1'

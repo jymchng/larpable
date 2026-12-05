@@ -24,8 +24,8 @@
 
 set -euo pipefail
 
-APP="${LARPABLE_AUTH_APP:-bnbchad90/larpable-auth}"
-AUTH_URL="${LARPABLE_AUTH_URL:-https://larpable-auth.wasmer.app}"
+APP="${LARPABLE_AUTH_APP:-larpable/larpable-auth}"
+AUTH_URL="${LARPABLE_AUTH_URL:-https://larpable-auth-larpable.wasmer.app}"
 REDIRECT_URI="${AUTH_URL}/auth/google/callback"
 
 CLIENT_ID="${1:-${GOOGLE_CLIENT_ID:-}}"

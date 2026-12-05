@@ -41,7 +41,7 @@
   # is `https://larpable.netlify.app`, and the service refuses to start if that list is empty.
   # Change one and you must change the other — the pair is what stops a login returning a
   # session token to an origin that is not ours.
-  VITE_AUTH_URL = "https://larpable-auth.wasmer.app"
+  VITE_AUTH_URL = "https://larpable-auth-larpable.wasmer.app"
 
 # The OpenRouter proxy, in production.
 #

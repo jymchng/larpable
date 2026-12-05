@@ -162,7 +162,7 @@ security boundary.
 
 An account is optional: projects, settings and keys stay in the browser. Sign-in exists so a
 workspace can be tied to a person, and it is served by a small account service on Wasmer Edge
-(<https://larpable-auth.wasmer.app>, source in `services/auth/`) rather than by this front end.
+(<https://larpable-auth-larpable.wasmer.app>, source in `services/auth/`) rather than by this front end.
 The sidebar's Login row starts the flow; Google sign-in is **not configured on the live
 deployment yet**, so the row explains that instead of opening a Google error page. The service,
 the flow, the three Wasmer resources it runs on, how to turn Google on and the known gaps are
