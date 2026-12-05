@@ -91,6 +91,9 @@ probe; three command-sequence assertions gained the leading `--version`.
   recorded in `git-stash-incident.md`). Restored from the shared checkout before the amend.
 - `tests/worktree-dependency-sharing.test.ts` passes on clean `origin/main` and failed in my tree — which is
   how I knew the 9 failures were mine and not pre-existing.
+- **Full suite on the committed tip `eda8f2d`** (the exact tree, clean, after the hook passed):
+  279 files passed / 7 skipped, **4766 tests passed / 8 skipped**, exit 0, 595 s. This is the number that
+  counts; the four earlier runs in this file that ended below 4700 were on older tips.
 
 **Not proven:** a live browser/guest run. Raising the OpenRouter budget is still the blocker recorded earlier
 (`limit_remaining: 0`), so the permission prompt has not been seen in a real browser; everything above is
