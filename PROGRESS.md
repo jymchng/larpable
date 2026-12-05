@@ -2157,3 +2157,29 @@ four finished phases sat next to three unfinished ones and the table said "done"
 - A workspace that is not a git repository fails every delegated task at worktree allocation. Deliberate
   (§8: a subagent never works in the shared tree) and reported rather than silent, but it means "delegation
   on" is not "delegation works everywhere".
+
+## 2026-12-05 — three branches landed on main, verified
+
+Each was verified in its own worktree before landing, not taken on its author's word.
+
+| Landing | Commit | Evidence |
+| --- | --- | --- |
+| §13.4 worktree fate recorded on **every** terminal path (crash, cancellation, host bug) | `6132795` | 3 tests die when the crash-path record is removed; 57 tests green |
+| §12 instruction delivery (`openInstructions`/`drain`, one pull per turn) | `a4ff389` | rebased by hand onto main; a mutation that drains but returns `[]` kills 2 tests |
+| §14.2/§14.3 detail view + compression, §14.5 instruct (+ stale §12 claims removed) | `cdb166e` | 3 mutations die (tests field, `lastProblem` reasons, re-added notice); full suite in flight |
+
+The §12/§14 rebase was not mechanical. `feat/prd09-instruction-delivery` and `fix/subagent-crash-worktree-preserved`
+both edit the same region of `subagent-host.ts`, and `feat/prd09-details-instruct` conflicted with the
+`lastProblem` fix in `subagent-view.ts`. Both conflicts were resolved by keeping both sides, then
+**mutation-checked in the merged tree** — a resolution can silently drop one side, and only a mutation proves
+it did not.
+
+Merging the instruction seam also **falsified a sentence on the details branch**: the app told the user
+"Accepted into the task's channel. Nothing delivers it to a running loop yet (§12)." That was honest when
+written and a lie once delivery existed. Removed, with the panel's notice seam kept and its test rewritten to
+justify the seam on its own terms rather than on the gap being gone. The test that asserted the notice now
+asserts its *absence*, so re-adding it fails.
+
+**Full suite on merged main (`a4ff389`): 268 files passed / 7 skipped, 4560 tests passed / 8 skipped, exit 0.**
+The CodeMirror `getClientRects is not a function` trace in the output is pre-existing (jsdom has no layout) and
+its test passes.
