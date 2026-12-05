@@ -79,6 +79,17 @@ obvious either, so the chain is recorded here:
 So `plan.actions` is a description of what the host does, used by the UI to explain a cancel, not a to-do list
 the host iterates. Judging §13.1 by whether anything loops over `actions` would give the wrong answer.
 
+### §14.3's example line "Executed 24 tests" cannot be produced, so it is not faked
+
+§14.3's example compression shows four lines, the last being "Executed 24 tests" — a count of *individual*
+tests. Nothing in this system knows that number: the runner reports tool calls and assistant messages, and its
+default test report counts **commands** (`passed`/`failed` stay 0 unless a caller parses a reporter's output).
+
+`compressActivity` therefore prints "Read N files", "Modified N files", "Ran N commands" and, when a test
+report exists, "Executed N test commands" — with the count word matching what it counts. §14.3's compression
+requirement is met (grouped lines, individual events still inspectable); its *example wording* is not, because
+producing it would mean inventing a test count, which is the §17.2 honesty failure in one line.
+
 ### §14.5's "approve integration" has no user control, on purpose
 
 §14.5 lists "Approve integration" among the controls a *user* must have. The panel offers seven of the eight
