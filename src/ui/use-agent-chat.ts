@@ -225,7 +225,13 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             netlify: current.netlify ?? null,
             preview: current.preview ?? null,
             browser: current.browser ?? null,
-            subagents: current.subagents ?? null,
+            // `?? null` here would be a bug, and was one: `null` is the §15 "delegation off" switch
+            // (`session.ts` tests `options.subagents === null` explicitly so the user's switch can win over a
+            // built host), so coercing an *absent* port to `null` turned delegation off for every caller that
+            // did not supply a port — which is all of them. The app therefore never offered `spawn_subagent`
+            // at all, and nothing showed it: an absent tool looks the same as a tool the model declined to use.
+            // Measured in a real browser: 28 tools with `spawn_subagent` once this stopped coercing.
+            ...(current.subagents === undefined ? {} : { subagents: current.subagents }),
             delegation: current.delegation ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],

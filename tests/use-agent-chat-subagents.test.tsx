@@ -62,9 +62,12 @@ type FakeSession = {
 };
 
 const built: FakeSession[] = [];
+/** Every options object `createAgentSession` was called with, so a test can assert the key's presence. */
+const sessionOptions: { subagents?: unknown }[] = [];
 
 vi.mock("../src/agent/session", () => ({
-  createAgentSession: vi.fn((options: { delegation?: unknown }) => {
+  createAgentSession: vi.fn((options: { delegation?: unknown; subagents?: unknown }) => {
+    sessionOptions.push(options);
     // Only a session that was *given* delegation gets a host — the same rule as the real one.
     const host = options.delegation === undefined || options.delegation === null ? null : fakeHost();
     const session: FakeSession = {
@@ -94,23 +97,39 @@ afterEach(() => {
   root = null;
   control = null;
   built.length = 0;
+  sessionOptions.length = 0;
 });
 
-function Probe({ environment, delegation }: { environment: FakeEnvironment; delegation?: unknown }) {
+function Probe({
+  environment,
+  delegation,
+  port,
+}: {
+  environment: FakeEnvironment;
+  delegation?: unknown;
+  port?: unknown;
+}) {
   control = useAgentChat({
     environment,
     settings: { ...defaultSettings(), apiKey: "test-key" },
     ...(delegation === undefined ? {} : { delegation: delegation as never }),
+    ...(port === undefined ? {} : { subagents: port as never }),
   });
   return null;
 }
 
-async function mount(environment: FakeEnvironment, delegation?: unknown): Promise<void> {
+async function mount(environment: FakeEnvironment, delegation?: unknown, port?: unknown): Promise<void> {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root!.render(<Probe environment={environment} {...(delegation === undefined ? {} : { delegation })} />);
+    root!.render(
+      <Probe
+        environment={environment}
+        {...(delegation === undefined ? {} : { delegation })}
+        {...(port === undefined ? {} : { port })}
+      />,
+    );
     await Promise.resolve();
   });
 }
@@ -190,5 +209,34 @@ describe("useAgentChat subagent surface", () => {
     root = null;
 
     expect(host.listenerCount()).toBe(0);
+  });
+});
+
+describe("the app's own options reach the session (found in a real browser, not in jsdom)", () => {
+  it("does not turn delegation off by coercing an absent port to null", async () => {
+    // The bug this pins: `subagents: current.subagents ?? null` passed an explicit `null` when the app had
+    // no port to give, and `session.ts` reads `options.subagents === null` as §15's "delegation off" — a
+    // switch the user owns. So delegation was off for *every* app caller, `spawn_subagent` was never in the
+    // tool set, and nothing anywhere looked wrong: an absent tool is indistinguishable from a tool the model
+    // chose not to use. A real browser run is what found it (28 tools once fixed).
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    await mount(environment); // no port, no delegation — exactly the app's shape
+    await send();
+
+    const options = sessionOptions[0]!;
+    // The distinction that matters: the key must be ABSENT, not present-and-null.
+    expect("subagents" in options).toBe(false);
+  });
+
+  it("still passes an explicit port through when one is supplied", async () => {
+    // The other direction, so the fix cannot be "stop passing `subagents` altogether".
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    const port = { host: {} as never };
+    await mount(environment, undefined, port);
+    await send();
+
+    expect(sessionOptions[0]!.subagents).toBe(port);
   });
 });
