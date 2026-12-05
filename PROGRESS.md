@@ -2584,3 +2584,38 @@ git). It proves the *orchestration* is joined; it does not prove a guest can hos
 with a working model key, and `docs/prd09-implementation-plan.md` records the exhausted OpenRouter key as the
 blocker. "Wired" here means the app really builds the host and really offers the tools; it does not mean the
 full loop has been observed in a browser.
+
+## 2026-12-05 — CORRECTION: §21's coverage target **is** met; my earlier table was wrong
+
+Retracting the previous section. I published 91.27% statements / **85.73% branches** and concluded §21 was
+"met on statements and not on branches", naming `worktree.ts` at 74.86%. Measured over the **whole suite**
+with `--coverage.include` scoped to the PRD 09 modules, the real figures are:
+
+| | Statements | Branches | Functions | Lines |
+| --- | --- | --- | --- | --- |
+| **All PRD 09 modules** | **97.64%** | **91.10%** | **98.02%** | **97.64%** |
+
+Every metric clears §21's ">90%". Per module, weakest first:
+
+| Module | Stmts | Branch |
+| --- | --- | --- |
+| `ui/subagent-diff.ts` | 93.56% | 84.61% |
+| `agent/tools/ask-foreground.ts` | 91.80% | 88.23% |
+| `agent/tools/integration.ts` | 95.27% | 89.83% |
+| `agent/subagent-runner.ts` | 95.21% | 89.54% |
+| `agent/subagent-host.ts` | 96.51% | 88.58% |
+| `agent/worktree.ts` | **98.12%** | 90.28% |
+| `orchestration.ts`, `subagent-result.ts`, `subagent-view.ts` | 100% | 90–96% |
+
+**Why the first table was wrong, precisely.** I ran a hand-picked list of 13 test files instead of the suite.
+`src/agent/worktree.ts` is reached by **ten** test files — `subagent-host`, `subagent-runner`,
+`agent-session`, `prd09-end-to-end`, `review-integration-offered`, `subagent-host-subscribe`, and four more
+— and my list ran three. So the module I singled out as "the lowest, and the one that matters most" was
+under-measured by 23 points. The same inflation applied to `agent/integration.ts` (78.69% → 98.57%) and
+`subagent-runner.ts` (86.25% → 95.21%).
+
+The failure was not randomness: hours earlier I had confirmed that a *bad* `--coverage.include` glob produced
+~74%, and then published a *differently* wrong 74.86% without noticing the coincidence. A partial measurement
+is more dangerous than an empty one because the number looks plausible. Rule adopted: **a coverage figure is
+meaningless without the test selection that produced it, and the honest selection is the whole suite filtered
+by file.** `docs/prd09-handoff.md` is corrected to the same numbers.
