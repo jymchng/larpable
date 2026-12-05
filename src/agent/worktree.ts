@@ -57,6 +57,10 @@ export interface GitPort {
    * `cwd` is a guest path. The implementation is expected to run `git -C <cwd> …` or equivalent, and to
    * return a non-zero `code` rather than throwing when git fails — git's own refusals (a path already
    * checked out, a dirty tree) are information, not exceptions.
+   *
+   * The **one** exception a real adapter should throw is "the program could not be executed at all" (in the
+   * guest: `EnvironmentError` with `code: "spawn"`, e.g. `kwtty: exec git: No such file or directory`). A
+   * process that ran and exited is a `GitResult`, even when it exits 128. See `probeGit`.
    */
   run(args: readonly string[], options: { cwd: string; signal?: AbortSignal }): Promise<GitResult>;
 }
@@ -93,7 +97,56 @@ export type AllocateFailure =
   | { kind: "invalid-branch"; reason: string }
   | { kind: "invalid-path"; reason: string }
   | { kind: "git-failed"; reason: string; result: GitResult }
-  | { kind: "not-a-repository"; reason: string };
+  | { kind: "not-a-repository"; reason: string }
+  /** There is no git program to run in this environment. Not the caller's fault and not retryable. */
+  | { kind: "git-unavailable"; reason: string };
+
+/**
+ * The refusals that mean "§8 cannot be honoured *in this workspace*", as opposed to "this allocation was
+ * wrong".
+ *
+ * This predicate, not a string match, is what a caller should branch on when it decides whether degrading to
+ * an unisolated run is honest. It is deliberately a closed list of two kinds and nothing else:
+ * `git-failed` (git ran and refused, e.g. the path already exists) and the two invalid-argument kinds are
+ * *defects in the request*, and degrading on those would turn a bug into a silent loss of isolation.
+ */
+export function isMissingRepository(refusal: AllocateFailure): boolean {
+  return refusal.kind === "git-unavailable" || refusal.kind === "not-a-repository";
+}
+
+/**
+ * Is there a usable git program in this environment?
+ *
+ * `git --version` is the probe because it is the smallest question git can answer and it needs *nothing*:
+ * no repository, no index, no configuration, no arguments that could be malformed. So a failure has exactly
+ * one cause — the binary could not be run — and cannot be confused with a repository problem.
+ *
+ * Two shapes of failure, both meaning "no git":
+ *
+ * 1. A **structured** signal from the port: the adapter throws (the guest's `EnvironmentError` with
+ *    `code: "spawn"` is that shape). No prose is parsed on this path.
+ * 2. A **non-zero exit** — e.g. a guest whose shell answers "command not found" with 127, since
+ *    `executeArgv` does not go through a shell and so cannot report ENOENT itself.
+ *
+ * Anything else (exit 0) is "git is present". Deliberately not cached: the guest can install git mid-session
+ * (its interactive shell does), and a stale "no git" would refuse allocation for the rest of the session.
+ */
+export async function probeGit(git: GitPort, options: { cwd: string; signal?: AbortSignal }): Promise<boolean> {
+  try {
+    const result = await git.run(["--version"], {
+      cwd: options.cwd,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    return result.code === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Why a probe said no, in words the guest would use, for the refusal's `reason`. */
+export function describeMissingGit(input: { workspaceRoot: string; probe: string }): string {
+  return `This workspace (${input.workspaceRoot}) has no usable \`git\`, so it cannot host a repository and PRD 09 §8's worktree isolation cannot be provided here. ${input.probe}`;
+}
 
 export type AllocateOutcome =
   | { ok: true; worktree: WorktreePlan }
@@ -698,9 +751,27 @@ export async function allocateWorktree(
   const planned = planWorktree(input);
   if (!planned.ok) return planned;
 
+  const signalOption = input.signal === undefined ? {} : { signal: input.signal };
+
+  // Step 1: can git run at all? Probed, never inferred from the failure below, because a non-zero exit from
+  // `rev-parse` cannot distinguish "no binary" from "no repository" (both exit 128 in a real guest).
+  const available = await probeGit(git, { cwd: input.workspaceRoot, ...signalOption });
+  if (!available) {
+    return {
+      ok: false,
+      refusal: {
+        kind: "git-unavailable",
+        reason: describeMissingGit({
+          workspaceRoot: input.workspaceRoot,
+          probe: "`git --version` did not succeed, so the program could not be run.",
+        }),
+      },
+    };
+  }
+
   const root = await git.run(["rev-parse", "--show-toplevel"], {
     cwd: input.workspaceRoot,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...signalOption,
   });
   if (root.code !== 0) {
     return {
@@ -714,7 +785,7 @@ export async function allocateWorktree(
 
   const created = await git.run(planned.worktree.command, {
     cwd: input.workspaceRoot,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
+    ...signalOption,
   });
   if (created.code !== 0) {
     return {

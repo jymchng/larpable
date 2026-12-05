@@ -15,6 +15,7 @@
 
 import { clampText, defineTool, success, type AgentTool, type ToolContext } from "./types";
 import { BROWSER_TOOLS } from "./browser";
+import { deviceLocationTool } from "./device-location";
 import { BUILD_TOOLS } from "./build";
 import { FILESYSTEM_TOOLS } from "./fs";
 import { NETLIFY_TOOLS } from "./netlify";
@@ -108,6 +109,10 @@ export function toolsFor(context: ToolContext): readonly AgentTool[] {
   // Gated on the port rather than always offered: a session with no frame to read must not be
   // told it can look at a page.
   if (context.browser != null) tools.push(...BROWSER_TOOLS);
+  // Same rule as the browser tools: offered only when there is something to ask. A run with no
+  // location port has no user to show a permission prompt to, so the model must not be told it can
+  // ask — a `device_location` that always answers "refused" is worse than an absent tool.
+  if (context.deviceLocation != null) tools.push(deviceLocationTool);
   // §4: delegation is only offered when a host exists. A session with delegation disabled in
   // Settings (§15) has no port, so the model is never told it can spawn a subagent.
   if (context.subagents != null) tools.push(...subagentTools(context.subagents));

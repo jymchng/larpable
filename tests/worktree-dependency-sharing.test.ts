@@ -106,6 +106,9 @@ function fakeGit(input: { topLevel?: string; ignoredEntries?: readonly string[];
     commands,
     async run(args) {
       commands.push(args);
+      // `allocateWorktree` probes for a usable git before allocating (`probeGit`), so a fixture that
+      // refused this would fail every allocation for a reason that has nothing to do with §8.5.
+      if (args[0] === "--version") return ok("git version 2.47.3\n");
       if (args[0] === "rev-parse") return input.topLevel === undefined ? ok(`${ROOT}\n`) : ok(`${input.topLevel}\n`);
       if (args[0] === "worktree") return ok();
       if (args[0] === "status") {
@@ -150,7 +153,7 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
     expect(port.links).toEqual([`${WT}/node_modules`]);
     expect(port.attempts[0]?.target).toBe(`${ROOT}/node_modules`);
     // Order: the worktree must exist before anything is linked into it.
-    expect(git.commands.map((command) => command[0])).toEqual(["rev-parse", "worktree", "status"]);
+    expect(git.commands.map((command) => command[0])).toEqual(["--version", "rev-parse", "worktree", "status"]);
   });
 
   it("refuses an output directory and a sibling working tree while still linking the package store", async () => {
@@ -195,7 +198,7 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
     expect(sharing.linked).toEqual([]);
     expect(sharing.reason).toContain("no provisioning port");
     // Discovery is not even attempted: a portless call must not spend a git command on an answer it cannot use.
-    expect(git.commands.map((command) => command[0])).toEqual(["rev-parse", "worktree"]);
+    expect(git.commands.map((command) => command[0])).toEqual(["--version", "rev-parse", "worktree"]);
   });
 
   it("still returns the worktree when discovery itself fails, with the failure as the reason", async () => {
@@ -234,6 +237,7 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
       commands: [],
       async run(args) {
         this.commands.push(args);
+        if (args[0] === "--version") return ok("git version 2.47.3\n");
         if (args[0] === "rev-parse") return ok("/workspace\n");
         if (args[0] === "worktree") return ok();
         if (args[0] === "status") return ok(ignored(["node_modules/"]));
@@ -249,7 +253,7 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
     expect(result.ok).toBe(true);
     expect(port.attempts[0]?.target).toBe("/workspace/node_modules");
     // Discovery runs at the repository root too, so nested ignore rules are read from the right place.
-    expect(git.commands[2]?.[0]).toBe("status");
+    expect(git.commands[3]?.[0]).toBe("status");
   });
 
   it("falls back to the workspace root when git prints no top level, rather than linking against nothing", async () => {
@@ -264,7 +268,8 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
     expect(port.attempts[0]?.target).toBe(`${ROOT}/node_modules`);
   });
 
-  it("honours a caller-supplied directory list, which replaces discovery entirely", async () => {    const port = fakePort();
+  it("honours a caller-supplied directory list, which replaces discovery entirely", async () => {
+    const port = fakePort();
     const git = fakeGit({ ignoredEntries: ["node_modules/"] });
 
     const result = await allocate(port, git, ["node_modules", "vendor/bundle"]);
@@ -274,7 +279,7 @@ describe("allocateWorktree wires §8.5 provisioning (§8.5, §8.1)", () => {
     expect(result.worktree.dependencies.linked).toEqual(["node_modules", "vendor/bundle"]);
     // No `status` command at all: the caller's list is authoritative, and a second opinion would only
     // report directories the caller deliberately excluded as "skipped".
-    expect(git.commands.map((command) => command[0])).toEqual(["rev-parse", "worktree"]);
+    expect(git.commands.map((command) => command[0])).toEqual(["--version", "rev-parse", "worktree"]);
   });
 });
 

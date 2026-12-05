@@ -21,6 +21,7 @@ import { IconButton } from "@/ui/components/icon-button";
 import { WorkspaceExplorer } from "@/ui/explorer/workspace-explorer";
 import { InspectorPanel } from "@/ui/inspector-panel";
 import { createBrowserPort } from "@/ui/browser-port";
+import { createDeviceLocationPort } from "@/ui/device-location-port";
 import { createCaptureBridge } from "@/preview/capture-bridge";
 import type { ConsoleEntry } from "@/preview/capture";
 import { SubagentsPanel } from "@/ui/subagents-panel";
@@ -287,6 +288,19 @@ export function App() {
     consoleMaps.forget();
   }, [buildKey, consoleMaps]);
 
+  /**
+   * The Geolocation port (user goal: the agent can ask for the device's location).
+   *
+   * `globalThis.navigator` rather than a frame: the position belongs to the *device*, not to the page
+   * in the preview, so this reads the top-level navigator and the permission prompt names this app.
+   * Built over `typeof navigator === "undefined" ? null : navigator` so a non-browser render (SSR, a
+   * test) gets a port that answers `unsupported` instead of throwing at import time.
+   */
+  const deviceLocationPort = useMemo(
+    () => createDeviceLocationPort(typeof navigator === "undefined" ? null : navigator),
+    [],
+  );
+
   const browserPort = useMemo(
     () =>
       createBrowserPort(
@@ -385,6 +399,9 @@ export function App() {
     netlify: netlify.port,
     preview: preview.port,
     browser: browserPort,
+    // `device_location` is offered only when there is a real navigator to prompt. Built once: the
+    // port holds no state, so re-creating it per render would only churn the tool list.
+    deviceLocation: deviceLocationPort,
     delegation: subagentDelegation,
     ...(selectedTools === null ? {} : { selectedTools }),
     connectors: connectorService,

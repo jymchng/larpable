@@ -24,7 +24,7 @@
  */
 
 import type { ExecutionEnvironment } from "@/env/execution";
-import type { BrowserPort, BuildPort, NetlifyPort, PreviewPort, SubagentPort, ToolContext, ToolOutputChunk } from "./tools/types";
+import type { BrowserPort, BuildPort, DeviceLocationPort, NetlifyPort, PreviewPort, SubagentPort, ToolContext, ToolOutputChunk } from "./tools/types";
 import type { AgentTool } from "./tools/types";
 import { toolsFor } from "./tools";
 import { subagentTools } from "./tools/subagents";
@@ -122,6 +122,16 @@ export interface AgentSessionOptions {
   preview?: PreviewPort | null;
   /** The page the agent may inspect (PRD 07 §9). Absent means the tool is not offered. */
   browser?: BrowserPort | null;
+  /**
+   * The device's location, over the browser's Geolocation API. Absent means `device_location` is not
+   * offered at all.
+   *
+   * Optional rather than defaulted inside the session on purpose: whether a location request can
+   * even be made is a property of the *caller's* environment (a page, a secure context, a user who
+   * can be prompted), and a session that quietly assumed it could would offer the model a tool that
+   * always answers "refused".
+   */
+  deviceLocation?: DeviceLocationPort | null;
   /**
    * Delegation to subagents (PRD 09 §4, §7). Explicit `null` turns delegation **off**: `spawn_subagent` is
    * not offered, whatever else is configured. That is the user's §15 switch, and it must be able to win over
@@ -363,6 +373,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
     netlify: netlifyPort,
     preview: options.preview ?? null,
     browser: options.browser ?? null,
+    deviceLocation: options.deviceLocation ?? null,
     subagents: subagentPort,
     processes,
     ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
@@ -395,6 +406,7 @@ export function createAgentSession(options: AgentSessionOptions): AgentSession {
       netlify: context.netlify !== null,
       preview: context.preview !== null,
       browser: context.browser != null,
+      deviceLocation: context.deviceLocation != null,
     },
     ...(options.project === undefined ? {} : { project: options.project }),
     ...(options.instructions === undefined ? {} : { instructions: options.instructions }),

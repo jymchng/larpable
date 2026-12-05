@@ -299,6 +299,60 @@ describe("the acceptance criterion, clause by clause", () => {
     expect(review.content).toMatch(/Held|failed/);
   });
 
+  it("degrades honestly in a guest with no git, and the parent's tool output says NOT ISOLATED", async () => {
+    // The measured shipped-guest condition (docs/evidence/prd09-agents-panel.md §8 defect 2): no git binary,
+    // so `git --version` cannot run and `/workspace` is not a repository. Before this deviation every task
+    // settled FAILED and the parent got nothing; now the task runs unisolated and the parent is told so in
+    // the text of the tool it actually called — not only in a field that tool does not print.
+    const noGit: GitPort = {
+      run: async (args) => {
+        throw new Error(`Could not run \`git ${args.join(" ")}\`: kwtty: exec git: No such file or directory`);
+      },
+    };
+    const runs: { id: string; worktree: string | null }[] = [];
+    const runner: SubagentRunner = {
+      run: async ({ task, worktree }) => {
+        runs.push({ id: task.id, worktree: worktree?.path ?? null });
+        return outcome(["hello.txt"]);
+      },
+    };
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 2,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: noGit },
+    });
+    const port: SubagentPort = { host, waitMs: 5000 };
+
+    const spawn = await spawnSubagentTool(port).run(
+      { tasks: [{ id: "hello", title: "Write hello.txt", instructions: "Create hello.txt containing hello." }] },
+      context(port),
+    );
+
+    expect(spawn.ok).toBe(true);
+    // It really ran, in the shared tree.
+    expect(runs).toEqual([{ id: "hello", worktree: null }]);
+    // And the parent cannot miss it: the exact phrase, in the tool's own output text.
+    expect(spawn.content).toContain("NOT ISOLATED");
+    expect(spawn.content).toContain("shared tree");
+    expect(spawn.content).toContain("§8");
+    // The result is not a bare failure — the subagent's own evidence was classified as usual.
+    expect(host.tree()[0]?.status).toBe("completed");
+
+    // The downstream consequence, measured with the production probe: with no repository it cannot read HEAD,
+    // so it refuses to review at all rather than reporting a clean bill of health. (An earlier version of
+    // this test scripted a probe that *did* return HEAD, and found a separate pre-existing defect: a result
+    // with no branch is then planned as a merge of an empty ref. That is not this change's to fix — see the
+    // report — so this test measures the real no-git path, where the review refuses honestly.)
+    const review = await reviewIntegrationTool({
+      ...port,
+      facts: async () => null,
+    }).run({ approved: ["hello"] }, context(port));
+    expect(review.ok).toBe(false);
+    expect(review.content).toContain("Could not read the repository");
+    // And nothing anywhere tells the parent to merge a branch that does not exist.
+    expect(review.content).not.toContain("merge agent/");
+  });
+
   it("keeps the tree visible after the wait, so a slow task is never silently lost (§16)", async () => {
     const git = fakeRepository();
     let release: (() => void) | null = null;

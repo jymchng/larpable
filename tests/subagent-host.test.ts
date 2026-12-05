@@ -12,7 +12,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createSubagentHost, slugFor, type InstructionInbox, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
+import {
+  createSubagentHost,
+  describeDegradedIsolation,
+  slugFor,
+  type InstructionInbox,
+  type RunnerOutcome,
+  type SubagentRunner,
+} from "../src/agent/subagent-host";
 import type { GitPort } from "../src/agent/worktree";
 import { decideRetry } from "@/agent/cancellation";
 
@@ -652,12 +659,27 @@ describe("worktree isolation (§8)", () => {
     await host.settled();
   });
 
+  /**
+   * A git port for a repository-shaped environment where **allocation itself fails**: git is present and the
+   * workspace is a repository, but `worktree add` refuses (the directory already exists).
+   *
+   * Deliberately NOT "git is missing": a missing repository is the case that now degrades on purpose (see the
+   * degradation suite below), so a test that used it here would be asserting the opposite of the design.
+   */
+  function gitRefusingTheAdd(): GitPort {
+    return {
+      run: async (args) => {
+        if (args[0] === "--version") return { code: 0, stdout: "git version 2.47.3\n", stderr: "" };
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        return { code: 128, stdout: "", stderr: "fatal: '/workspace/.worktrees/t1-x' already exists" };
+      },
+    };
+  }
+
   it("fails the task, not the orchestration, when a worktree cannot be created", async () => {
     const runner = controlledRunner();
     const started: (string | null)[] = [];
-    const git: GitPort = {
-      run: async () => ({ code: 128, stdout: "", stderr: "fatal: not a git repository" }),
-    };
+    const git = gitRefusingTheAdd();
     const host = createSubagentHost({
       runner,
       maxConcurrent: 2,
@@ -677,13 +699,17 @@ describe("worktree isolation (§8)", () => {
       },
     });
     host.submit(null, [{ id: "t1", prompt: "x" }]);
-    await host.settled();
+    // Not `await host.settled()`: under the mutation this test exists to catch (always degrade) the run
+    // starts, the controlled runner never resolves, and `settled()` would hang to the 20 s timeout instead of
+    // failing. A flush observes both facts below and reports the failure immediately.
     await flush();
 
     // No run may be announced without a worktree when worktree mode is on: that announcement is the
     // statement "this subagent is working in its own tree", and §8.1 forbids the alternative.
     expect(started).toEqual([]);
+    expect(runner.runs).toHaveLength(0);
     expect(host.tree()[0]?.status).toBe("failed");
+    expect(host.tree()[0]?.lastProblem).toContain("already exists");
   });
 
   it("preserves the worktree and says why, rather than deleting unmerged work", async () => {
@@ -952,6 +978,217 @@ describe("worktree preservation on every terminal path (§8.3, §13.1, §13.4)",
     expect(events).not.toContain("worktree-preserved");
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toBe("boom");
+  });
+});
+
+describe("deliberate degradation when there is no git (§8 deviation, measured in the shipped guest)", () => {
+  /**
+   * The finding, built the way the host builds it, so the assertion is not a hardcoded duplicate — and so a
+   * change to the wording fails here rather than silently loosening the check.
+   */
+  const degraded = (taskId: string): string =>
+    describeDegradedIsolation({ taskId, workspaceRoot: "/workspace", refusal: "x" });
+
+  /**
+   * A git port for an environment with **no git program at all** — the shipped guest.
+   *
+   * Every call rejects, exactly as `executeArgv("git", …)` does there (`kwtty: exec git: No such file or
+   * directory`). Deliberately a throw and not an exit code: that is what the real adapter produces, and it is
+   * one of the two signals `probeGit` is written to read.
+   */
+  function noGit(): GitPort {
+    return {
+      run: async (args) => {
+        throw new Error(`Could not run \`git ${args.join(" ")}\`: kwtty: exec git: No such file or directory`);
+      },
+    };
+  }
+
+  it("runs the task in the shared tree and says so in the result, instead of failing it", async () => {
+    const runner = controlledRunner();
+    const events: string[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 2,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: noGit() },
+      onEvent: (event) => events.push(event.type),
+    });
+    host.submit(null, [{ id: "t1", prompt: "Write hello.txt" }]);
+    await flush();
+
+    // (a) The task RAN. Before this deviation, the guest's missing git meant no run happened at all.
+    expect(runner.runs).toHaveLength(1);
+    // Not isolated, and the runner is told so by the only channel it has: a null worktree.
+    expect(runner.runs[0]?.worktree).toBeNull();
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+
+    const task = host.tree()[0];
+    // (a) Not a bare failure: the work the subagent reported is classified on its evidence, as usual.
+    expect(task?.status).toBe("completed");
+    // (c) Exactly one copy of the finding, and it says the work was not isolated.
+    const findings = task?.result?.findings ?? [];
+    expect(findings.filter((finding) => finding.startsWith("NOT ISOLATED"))).toHaveLength(1);
+    const note = findings.find((finding) => finding.startsWith("NOT ISOLATED")) ?? "";
+    expect(note).toContain("no worktree was allocated");
+    expect(note).toContain("shared tree");
+    expect(note).toContain("not separable");
+    expect(note).toContain("§8");
+    // The downstream consequence the parent must not have to infer.
+    expect(note).toContain("review_integration");
+    expect(note).toContain("no branch");
+    // And the hint that this run's evidence may be empty because git could not report it.
+    expect(note).toContain("unreliable");
+    // And that the review will refuse rather than clear the work.
+    expect(note).toContain("refuse to review");
+    // The integration hint is prefixed, because that is the field `spawn_subagent` actually prints — and the
+    // prefix has to stand alone, since that output does not show `findings`.
+    expect(task?.result?.suggestedIntegration).toContain("NOT ISOLATED");
+    expect(task?.result?.suggestedIntegration).toContain("shared tree");
+    // The degradation was announced as an event, so a UI cannot render it as an isolated run.
+    expect(events.filter((type) => type === "worktree-degraded")).toHaveLength(1);
+  });
+
+  it("announces the degradation with the finding text, not only a flag", async () => {
+    const runner = controlledRunner();
+    const announced: string[] = [];
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git: noGit() },
+      onEvent: (event) => {
+        if (event.type === "worktree-degraded") announced.push(event.finding);
+      },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+
+    expect(announced).toHaveLength(1);
+    expect(announced[0]).toContain("NOT ISOLATED");
+  });
+
+  it("never degrades for a genuine allocation failure, which still fails the task (§8.1, §13.3)", async () => {
+    const runner = controlledRunner();
+    const events: string[] = [];
+    // git is present, the workspace IS a repository, and `worktree add` refuses. Kept local to this suite so
+    // the case reads where it is asserted.
+    const git: GitPort = {
+      run: async (args) => {
+        if (args[0] === "--version") return { code: 0, stdout: "git version 2.47.3\n", stderr: "" };
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        return { code: 128, stdout: "", stderr: "fatal: '/workspace/.worktrees/t1-x' already exists" };
+      },
+    };
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+      onEvent: (event) => events.push(event.type),
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    // Not `await host.settled()`: under the mutation (always degrade) the run starts and the controlled
+    // runner never resolves, so `settled()` would hang to the 20 s timeout. `flush` observes the same facts
+    // and reports the failure immediately.
+    await flush();
+
+    // (b) The runner never started: a bad allocation is not an absent environment.
+    expect(runner.runs).toHaveLength(0);
+    expect(host.tree()[0]?.status).toBe("failed");
+    expect(host.tree()[0]?.lastProblem).toContain("already exists");
+    expect(host.tree()[0]?.result).toBeNull();
+    expect(events).not.toContain("worktree-degraded");
+  });
+
+  it("never degrades when the caller turned worktrees off deliberately (§8 is then not in scope)", async () => {
+    // `worktrees: null` is a caller saying "no isolation, and nothing to say about it". The deviation
+    // finding must not be invented for that case: it would blame the environment for a decision.
+    const runner = controlledRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 1 });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+
+    const findings = host.tree()[0]?.result?.findings ?? [];
+    expect(findings.some((finding) => finding.includes("NOT ISOLATED"))).toBe(false);
+    expect(runner.runs[0]?.worktree).toBeNull();
+  });
+
+  it("re-probes per task, so a guest that gains git is isolated from the next task on", async () => {
+    // The guest's own shell installs git on first use, so "no git" must not be cached for the session.
+    let available = false;
+    const git: GitPort = {
+      run: async (args) => {
+        if (args[0] === "--version") {
+          return available
+            ? { code: 0, stdout: "git version 2.47.3\n", stderr: "" }
+            : { code: 127, stdout: "", stderr: "git: not found" };
+        }
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    };
+    const runner = controlledRunner();
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+
+    host.submit(null, [{ id: "first", prompt: "one" }]);
+    await flush();
+    expect(runner.runs[0]?.worktree).toBeNull();
+    available = true;
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+
+    host.submit(null, [{ id: "second", prompt: "two" }]);
+    await flush();
+
+    expect(runner.runs.map((run) => run.id)).toEqual(["first", "second"]);
+    expect(runner.runs[1]?.worktree?.branch).toBe("agent/second-two");
+    runner.runs[1]!.resolve(completedOutcome());
+    await host.settled();
+
+    // The finding belongs to the degraded task only, not to the tree.
+    const first = host.tree().find((task) => task.id === "first");
+    const second = host.tree().find((task) => task.id === "second");
+    expect(first?.result?.findings.some((finding) => finding.startsWith("NOT ISOLATED"))).toBe(true);
+    expect(second?.result?.findings.some((finding) => finding.startsWith("NOT ISOLATED"))).toBe(false);
+  });
+
+  it("does not carry the finding when the repository works, so the test above cannot pass on a constant", async () => {
+    const runner = controlledRunner();
+    const git: GitPort = {
+      run: async (args) => {
+        if (args[0] === "rev-parse") return { code: 0, stdout: "/workspace\n", stderr: "" };
+        return { code: 0, stdout: "git version 2.47.3\n", stderr: "" };
+      },
+    };
+    const host = createSubagentHost({
+      runner,
+      maxConcurrent: 1,
+      worktrees: { workspaceRoot: "/workspace", baseRef: "HEAD", git },
+    });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+    expect(runner.runs[0]?.worktree).not.toBeNull();
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+
+    const findings = host.tree()[0]?.result?.findings ?? [];
+    expect(findings.some((finding) => finding.includes("NOT ISOLATED"))).toBe(false);
+    expect(host.tree()[0]?.result?.suggestedIntegration).not.toContain("NOT ISOLATED");
+  });
+
+  it("the finding text names the task, the workspace, the reason and the loss of separability", () => {
+    const note = degraded("t1");
+    expect(note).toContain('"t1"');
+    expect(note).toContain("/workspace");
+    expect(note).toMatch(/NOT ISOLATED/);
   });
 });
 

@@ -15,10 +15,12 @@ import { describe, expect, it } from "vitest";
 import {
   WORKTREES_DIR,
   allocateWorktree,
+  isMissingRepository,
   isPlausibleBranchName,
   parseWorktreeList,
   planCleanup,
   planWorktree,
+  probeGit,
   validateWorktreePath,
   worktreeBranch,
   type GitPort,
@@ -182,16 +184,20 @@ describe("planWorktree", () => {
 });
 
 describe("allocateWorktree (§8.1)", () => {
-  it("verifies the repository first, then creates the worktree", async () => {
+  it("verifies git is present, then the repository, then creates the worktree", async () => {
     const git = recordingGit((args) => (args[0] === "rev-parse" ? ok("/workspace\n") : ok()));
     const result = await allocateWorktree(
       { workspaceRoot: "/workspace", taskId: "abc123", slug: "auth", baseRef: "HEAD" },
       git,
     );
     expect(result.ok).toBe(true);
-    // Order is the assertion: `rev-parse --show-toplevel` before `worktree add`, because running the
-    // second in a non-repository produces an error that names the wrong thing.
+    // Order is the assertion, and every step earns its place:
+    // - `--version` first, because "no git binary" and "no repository" are different facts and both exit 128
+    //   from `rev-parse` in a real guest (see the module header);
+    // - `rev-parse --show-toplevel` before `worktree add`, because running the second in a non-repository
+    //   produces an error that names the wrong thing.
     expect(git.commands).toEqual([
+      ["--version"],
       ["rev-parse", "--show-toplevel"],
       ["worktree", "add", "-b", "agent/abc123-auth", "/workspace/.worktrees/abc123-auth", "HEAD"],
     ]);
@@ -202,13 +208,19 @@ describe("allocateWorktree (§8.1)", () => {
     const result = await allocateWorktree({ workspaceRoot: "/workspace", taskId: "t", slug: "s", baseRef: "HEAD" }, git);
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.refusal.kind).toBe("not-a-repository");
-    // The control: only the check ran. A failing add would be a different bug.
-    expect(git.commands).toHaveLength(1);
+    // The control: the probe and the check ran, and only those. A failing add would be a different bug.
+    expect(git.commands).toEqual([["--version"], ["rev-parse", "--show-toplevel"]]);
+    // `not-a-repository` and `git-unavailable` are the two kinds a caller may degrade on, and nothing else is.
+    expect(result.ok === false && isMissingRepository(result.refusal)).toBe(true);
   });
 
   it("surfaces git's own refusal rather than reporting success", async () => {
     const git = recordingGit((args) =>
-      args[0] === "rev-parse" ? ok("/workspace") : fail("fatal: '/workspace/.worktrees/t-s' already exists", 128),
+      args[0] === "--version"
+        ? ok("git version 2.47.3\n")
+        : args[0] === "rev-parse"
+          ? ok("/workspace")
+          : fail("fatal: '/workspace/.worktrees/t-s' already exists", 128),
     );
     const result = await allocateWorktree({ workspaceRoot: "/workspace", taskId: "t", slug: "s", baseRef: "HEAD" }, git);
     expect(result.ok).toBe(false);
@@ -222,6 +234,75 @@ describe("allocateWorktree (§8.1)", () => {
     const result = await allocateWorktree({ workspaceRoot: "/workspace", taskId: "  ", slug: "", baseRef: "HEAD" }, git);
     expect(result.ok).toBe(false);
     expect(git.commands).toEqual([]);
+  });
+});
+
+describe("probeGit: 'there is no git' is measured, not inferred (§8, the shipped-guest defect)", () => {
+  it("says yes when `git --version` exits 0, even if nothing else would work", async () => {
+    const git = recordingGit(() => ok("git version 2.47.3\n"));
+    expect(await probeGit(git, { cwd: "/workspace" })).toBe(true);
+    expect(git.commands).toEqual([["--version"]]);
+  });
+
+  it("says no when git cannot be executed at all — the port throws", async () => {
+    // The real guest's shape: `executeArgv("git", …)` rejects with `kwtty: exec git: No such file or directory`.
+    // No message is parsed; the throw itself is the answer.
+    const git: GitPort = {
+      run: async () => {
+        throw new Error("Could not run `git --version`: kwtty: exec git: No such file or directory");
+      },
+    };
+    expect(await probeGit(git, { cwd: "/workspace" })).toBe(false);
+  });
+
+  it("says no when a shell answers for a missing program with a non-zero exit", async () => {
+    // `executeArgv` does not go through a shell, but a port over `execute()` would report 127 for `git`.
+    const git = recordingGit(() => ({ code: 127, stdout: "", stderr: "git: not found" }));
+    expect(await probeGit(git, { cwd: "/workspace" })).toBe(false);
+  });
+
+  it("reports `git-unavailable` from allocateWorktree, distinguishably from `not-a-repository`", async () => {
+    const git: GitPort & { commands: (readonly string[])[] } = {
+      commands: [],
+      run: async (args) => {
+        git.commands.push(args);
+        if (args[0] === "--version") throw new Error("kwtty: exec git: No such file or directory");
+        // The control: were the probe skipped, `rev-parse` here would answer like a repository, and the
+        // test would see a success it should not.
+        return { code: 0, stdout: "/workspace\n", stderr: "" };
+      },
+    };
+    const result = await allocateWorktree({ workspaceRoot: "/workspace", taskId: "t", slug: "s", baseRef: "HEAD" }, git);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.refusal.kind).toBe("git-unavailable");
+    expect(isMissingRepository(result.refusal)).toBe(true);
+    // Only the probe ran: nothing downstream can have been mistaken for a repository.
+    expect(git.commands).toEqual([["--version"]]);
+  });
+
+  it("does NOT call a refused allocation 'missing' — that kind stays a hard failure", async () => {
+    const git = recordingGit((args) =>
+      args[0] === "--version"
+        ? ok("git version 2.47.3\n")
+        : args[0] === "rev-parse"
+          ? ok("/workspace")
+          : fail("fatal: '/workspace/.worktrees/t-s' already exists", 128),
+    );
+    const result = await allocateWorktree({ workspaceRoot: "/workspace", taskId: "t", slug: "s", baseRef: "HEAD" }, git);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.refusal.kind).toBe("git-failed");
+    // The load-bearing assertion: an allocation error is NOT degradable. A caller that degraded on this
+    // would run a subagent in the shared tree because a directory happened to exist.
+    expect(isMissingRepository(result.refusal)).toBe(false);
+  });
+
+  it("does NOT call an invalid branch or path 'missing' either", () => {
+    expect(isMissingRepository({ kind: "invalid-branch", reason: "x" })).toBe(false);
+    expect(isMissingRepository({ kind: "invalid-path", reason: "x" })).toBe(false);
+    expect(isMissingRepository({ kind: "not-a-repository", reason: "x" })).toBe(true);
+    expect(isMissingRepository({ kind: "git-unavailable", reason: "x" })).toBe(true);
   });
 });
 

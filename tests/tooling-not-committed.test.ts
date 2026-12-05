@@ -44,6 +44,8 @@ function trackedSymlinks(): { path: string; target: string }[] {
   for (const entry of entries) {
     // "<mode> SP <type> SP <object> TAB <path>"
     const [meta, path] = entry.split("\t");
+    // `noUncheckedIndexedAccess`: a line with no tab gives no `meta`, and `meta.split` would throw.
+    if (meta === undefined) continue;
     const fields = meta.split(/\s+/);
     if (fields[0] !== "120000" || !path) continue;
     links.push({ path, target: git(["cat-file", "-p", fields[2] as string]).trim() });

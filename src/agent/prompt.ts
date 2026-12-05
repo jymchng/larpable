@@ -43,6 +43,13 @@ export interface PromptCapabilities {
    * says nothing about looking" stays the default rather than a claim.
    */
   browser?: boolean;
+  /**
+   * The device's location can be requested: `device_location` exists.
+   *
+   * Optional for the same reason as `browser`, and announced only when present — a session that
+   * cannot ask must not have the prompt suggest it can.
+   */
+  deviceLocation?: boolean;
 }
 
 /** What is already known about the project, so the model does not have to rediscover it. */
@@ -305,6 +312,13 @@ function capabilityNotes(capabilities: PromptCapabilities): string {
   if (capabilities.browser === true) {
     notes.push(
       "`browser_snapshot` reads the page in the preview — its URL, title, viewport and an outline of headings, landmarks and controls. It only reads: it cannot click, type or navigate, so do not describe interactions you could not have performed.",
+    );
+  }
+  // Announced because it is the one tool whose cost falls on the *user*: it raises a permission
+  // dialog, and the model needs to know both that it exists and that a refusal is an answer.
+  if (capabilities.deviceLocation === true) {
+    notes.push(
+      "`device_location` asks the user's browser for the device's current position. It shows a **permission prompt**, so call it only when the task genuinely needs where the user is — not speculatively. If the user refuses, that is their decision: do not ask again in the same turn, and do not pretend you have the location. Coordinates come back rounded to about a kilometre unless you pass `precision: \"exact\"`.",
     );
   }
   if (notes.length === 0) {

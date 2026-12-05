@@ -85,6 +85,18 @@ export function describeSettlement(
   for (const task of relevant) {
     const result = task.result;
     if (result === null) {
+      // A *settled* task with no result is a contradiction the old code papered over: it printed
+      // "no result yet" for a task that had already failed, which told the model to go and wait for
+      // something that would never arrive. `lastProblem` holds the reason the registry recorded, so
+      // report that instead — and say plainly that there is nothing to wait for.
+      // `failed` and `cancelled` are both settled, so one test covers them.
+      if (task.status !== "queued" && task.status !== "running") {
+        const why = task.lastProblem ?? "The registry recorded no reason.";
+        lines.push(
+          `- ${task.id}: ${task.status} without a result. ${why} There is nothing to wait for — do not call list_subagents expecting this one to finish.`,
+        );
+        continue;
+      }
       lines.push(`- ${task.id}: ${task.status} (no result yet)`);
       continue;
     }

@@ -201,6 +201,62 @@ export interface SubagentPort {
   integration?: import("@/agent/tools/integration").IntegrationFactsProbe;
 }
 
+/**
+ * The device's own position, as this app is willing to report it (user goal: the agent can ask for
+ * the device's location, which the browser surfaces as a permission prompt).
+ *
+ * The shape is a discriminated result rather than a nullable coordinate pair because the *reason*
+ * there is no position is the only actionable thing: "the user said no" and "the machine has no
+ * location service" call for opposite next steps from the model, and `null` would erase that.
+ */
+export type DeviceFix =
+  | {
+      ok: true;
+      latitude: number;
+      longitude: number;
+      /** Metres, rounded. `null` when the device did not report it — not 0, which would mean "exact". */
+      accuracyMetres: number | null;
+      /** `coarse` means the coordinates have been snapped; see the tool's module comment. */
+      precision: "coarse" | "exact";
+      /** When the device took the reading, or null if it did not say. */
+      timestamp: number | null;
+    }
+  | {
+      ok: false;
+      /**
+       * `denied` is the user's decision (final for the turn); `timeout` is the one worth one retry;
+       * `unavailable`/`unsupported`/`not-permitted-here` cannot be fixed by trying again;
+       * `refused` means this run has no capability at all, so the user was never asked.
+       */
+      reason:
+        | "denied"
+        | "unavailable"
+        | "timeout"
+        | "unsupported"
+        | "refused"
+        | "not-permitted-here"
+        | "caller-aborted";
+    };
+
+/**
+ * Where the device is, over the browser's Geolocation API.
+ *
+ * A port so the tool can be tested without a browser, exactly like `BrowserPort`: the tool owns the
+ * judgement (what to say, how much to round) and the adapter owns `navigator.geolocation`.
+ */
+export interface DeviceLocationPort {
+  /**
+   * Ask for one position. The implementation is responsible for surfacing the browser's own
+   * permission prompt — this call *is* the request, there is no separate grant step, because the
+   * Geolocation API has none.
+   */
+  currentPosition(options: {
+    precision: "coarse" | "exact";
+    timeoutMs: number;
+    signal?: AbortSignal | undefined;
+  }): Promise<DeviceFix>;
+}
+
 export interface ToolContext {
   environment: ExecutionEnvironment;
   /** Guest-absolute project root, e.g. `/workspace`. */
@@ -229,6 +285,12 @@ export interface ToolContext {
    * context do not import each other.
    */
   subagents?: SubagentPort | null;
+  /**
+   * The device's location, via the browser's Geolocation API. Absent means `device_location` is not
+   * offered at all — a background turn or a test has no user to prompt, and a permission dialog
+   * that cannot appear must not be advertised.
+   */
+  deviceLocation?: DeviceLocationPort | null;
   /** Cancels long-running tools. Every tool must honour it. */
   signal?: AbortSignal;
   /** Id of the call this invocation belongs to, so streamed output can be attributed. */

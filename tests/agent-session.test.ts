@@ -21,6 +21,7 @@ import { createAgentSession } from "../src/agent/session";
 import { subagentDelegationFor } from "../src/ui/delegation";
 import { DEFAULT_SUBAGENT_PREFERENCES } from "../src/ui/preferences";
 import { toolsFor } from "../src/agent/tools";
+import type { DeviceFix, DeviceLocationPort } from "../src/agent/tools/types";
 import { ProcessRegistry } from "../src/agent/tools/processes";
 import { FakeEnvironment } from "../src/env/fake-environment";
 import type { GitPort } from "../src/agent/worktree";
@@ -407,5 +408,74 @@ describe("the app's own derivation, fed into a real session", () => {
     expect(names(session)).not.toContain("spawn_subagent");
     expect(names(session)).not.toContain("list_subagents");
     expect(session.subagents).toBeNull();
+  });
+});
+
+describe("device_location reaches a real session (user goal: the agent can ask for the device's location)", () => {
+  /**
+   * The point of these two is that `device_location` is not merely *defined*: the path the app takes
+   * (`createAgentSession` → `toolsFor` → the prompt) has to carry it, and the port's absence has to
+   * remove it. A tool that exists but is never offered to the model is the failure mode this file
+   * exists to rule out.
+   */
+  const fix: DeviceFix = {
+    ok: true,
+    latitude: 51.5,
+    longitude: -0.12,
+    accuracyMetres: 100,
+    precision: "coarse",
+    timestamp: 1_700_000_000_000,
+  };
+  const locationPort: DeviceLocationPort = { currentPosition: async () => fix };
+
+  it("offers the tool and announces it in the prompt once location is wired", async () => {
+    const environment = await readyEnvironment();
+    const session = createAgentSession({
+      provider: twoConversations({ foreground: [{ text: "Hi." }], subagent: [] }),
+      environment,
+      deviceLocation: locationPort,
+    });
+
+    expect(names(session)).toContain("device_location");
+    // The prompt must warn about the permission dialog: it is the one tool whose cost lands on the
+    // user. Asserting the *warning*, not just the name — a mutation that dropped the whole
+    // announcement survived an earlier version of this test that only looked for "`device_location`",
+    // because the name also appears in the tools list the prompt is built from.
+    expect(session.systemPrompt).toMatch(/\*\*permission prompt\*\*/);
+    expect(session.systemPrompt).toMatch(/do not ask again/i);
+  });
+
+  it("does not offer it when the caller has no way to prompt", async () => {
+    const environment = await readyEnvironment();
+    const session = createAgentSession({
+      provider: twoConversations({ foreground: [{ text: "Hi." }], subagent: [] }),
+      environment,
+      deviceLocation: null,
+    });
+
+    expect(names(session)).not.toContain("device_location");
+    // And the prompt says nothing about asking, so the model is never told it can.
+    expect(session.systemPrompt).not.toContain("`device_location`");
+  });
+
+  it("runs the tool through the session's own context, so the prompt and the tool agree", async () => {
+    const environment = await readyEnvironment();
+    const calls: string[] = [];
+    const session = createAgentSession({
+      provider: twoConversations({ foreground: [{ text: "Hi." }], subagent: [] }),
+      environment,
+      deviceLocation: {
+        currentPosition: async ({ precision }) => {
+          calls.push(precision);
+          return fix;
+        },
+      },
+    });
+
+    const tool = session.tools.find((candidate) => candidate.definition.name === "device_location");
+    expect(tool).toBeDefined();
+    const result = await tool!.run({ precision: "coarse" }, session.context ?? ({} as never));
+    expect(calls).toEqual(["coarse"]);
+    expect(result.ok).toBe(true);
   });
 });

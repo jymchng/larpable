@@ -48,6 +48,37 @@
  *    evidence of anything.
  * 7. **The worktree is allocated before the run and preserved after it** (§8.1, §8.3, §13.1). Allocation
  *    failure fails the *task*, not the orchestration: the other agents must keep working.
+ *
+ * ## The one deliberate deviation: no git means no isolation, and it is said out loud
+ *
+ * Rule 7 above is a refusal, and a refusal is right for a *bad* allocation. It is wrong for an *absent
+ * environment*: the shipped Unkernel Debian image has no `git` binary and nothing `git init`s `/workspace`
+ * (measured in `docs/evidence/prd09-agents-panel.md` §8 defect 2). Under rule 7 as written, every delegated
+ * task in that guest settled FAILED and delegation — the whole feature — did not work at all.
+ *
+ * The user's decision (2026-12-05) was **degrade honestly instead**: when, and only when, the refusal means
+ * "there is no git or no repository *here*" (`isMissingRepository`), the task runs anyway with `worktree:
+ * null` — the same thing a caller gets by passing `worktrees: null` deliberately — and the result carries a
+ * finding that says, in the parent's own reading matter, that the work was **not** isolated, that its changes
+ * are inseparable from the parent's, that §8 could not be honoured, and that `review_integration` cannot list
+ * it as an integration candidate because there is no branch.
+ *
+ * Three things are deliberately *not* done:
+ *
+ * - It never happens for a different reason. `invalid-branch`, `invalid-path` and `git-failed` (git ran and
+ *   refused, e.g. the path already exists) still fail the task exactly as before. Degrading on those would
+ *   turn a bug — a branch the caller asked for twice, or a real git defect — into a silent loss of isolation,
+ *   which is worse than the failure.
+ * - It is never silent. The finding is unconditional when degrading, it is emitted as a `HostEvent`, and a
+ *   test asserts it appears exactly once.
+ * - It is not a retry loop. The condition is measured once per allocation and re-measured for the next task,
+ *   because a guest can install git mid-session.
+ *
+ * The cost is stated rather than hidden: with no repository there are no commits and no `git status`, so the
+ * runner cannot report changed files from git, and `classifyResult` sees an empty result. A degraded task
+ * therefore tends to be classified `failed` even when the subagent did write files. The finding says so; the
+ * parent must inspect the shared tree itself. That is the honest ceiling of this degradation, not a claim
+ * that it is as good as an isolated run.
  */
 
 import { OrchestrationGate, describeDependencyProblems, type OrchestrationTask } from "@/agent/orchestration";
@@ -55,7 +86,7 @@ import { createTaskRegistry, type RegistryTask, type TaskRegistry, type TaskSpec
 import { classifyResult, describeResult, type SubagentResult, type SubagentTestReport } from "@/agent/subagent-result";
 import { decideRetry, type RetryDecision } from "@/agent/cancellation";
 import { instructionCommand, startCommand, type WorkerCommand } from "@/agent/worker-protocol";
-import { allocateWorktree, planCleanup, type GitPort, type ProvisionPort, type WorktreePlan } from "@/agent/worktree";
+import { allocateWorktree, isMissingRepository, planCleanup, type GitPort, type ProvisionPort, type WorktreePlan } from "@/agent/worktree";
 
 /**
  * The receiving end of §12's foreground → running-subagent channel.
@@ -202,6 +233,8 @@ export type HostEvent =
   | { type: "question"; taskId: string; question: string }
   | { type: "settled"; taskId: string; result: SubagentResult; description: string }
   | { type: "refused"; taskId: string; reason: string }
+  /** §8 could not be honoured here and the task is running unisolated in the parent's tree. Never silent. */
+  | { type: "worktree-degraded"; taskId: string; reason: string; finding: string }
   | { type: "worktree-preserved"; taskId: string; path: string; reason: string }
   | { type: "queue"; running: number; queued: number; max: number };
 
@@ -512,6 +545,13 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
       // §8.1: allocate the worktree before the run, so the subagent never starts in the parent's tree.
       let worktree: WorktreePlan | null = null;
+      /**
+       * The §8 deviation, when it happens: one finding, added to whatever the runner reports.
+       *
+       * A local here rather than a field on the host, because it belongs to *this* task: a guest that gains
+       * git between two tasks must not carry the first task's degradation into the second.
+       */
+      let degraded: string | null = null;
       if (worktrees !== null) {
         const allocated = await allocateWorktree(
           {
@@ -527,13 +567,25 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
           },
           worktrees.git,
         );
-        if (!allocated.ok) {
+        if (!allocated.ok && isMissingRepository(allocated.refusal)) {
+          // THE DELIBERATE DEVIATION. See the module header: no git (or no repository) is an absent
+          // environment, not a bad allocation, and the user chose "degrade honestly" over "fail every task".
+          // A *different* refusal (invalid branch or path, git failed mid-allocation) falls through to the
+          // hard failure below, so a real defect is never laundered into a silent loss of isolation.
+          degraded = describeDegradedIsolation({
+            taskId: task.id,
+            workspaceRoot: worktrees.workspaceRoot,
+            refusal: allocated.refusal.reason,
+          });
+          emit({ type: "worktree-degraded", taskId: task.id, reason: allocated.refusal.reason, finding: degraded });
+        } else if (!allocated.ok) {
           // A worktree failure fails this task and nothing else (§13.3). Starting the subagent in the
           // shared tree instead would be worse than not starting it.
           settle(task.id, false, allocated.refusal.reason);
           return;
+        } else {
+          worktree = allocated.worktree;
         }
-        worktree = allocated.worktree;
       }
       taskSpec.worktree = worktree;
       if (worktree !== null) {
@@ -611,9 +663,24 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
         changedFiles: outcome.changedFiles,
         commits: outcome.commits,
         tests: outcome.tests,
-        findings: outcome.findings,
+        // The degradation finding is added here, unconditionally, so it cannot be lost by a runner that
+        // returns its own findings — and `findings` is the field the result carries to the parent.
+        findings: degraded === null ? outcome.findings : withDegradationFinding(outcome.findings, degraded),
         blockers: outcome.blockers,
-        suggestedIntegration: outcome.suggestedIntegration,
+        /**
+         * The runner's own hint, with the warning in front of it when the task was degraded.
+         *
+         * `findings` is the canonical field and it is where the full sentence lives. But `describeSettlement`
+         * (`tools/subagents.ts`) prints `integration:` and *not* `findings`, so a parent that reads only
+         * `spawn_subagent`'s output would otherwise see a task that produced nothing and never learn why. This
+         * prefix is therefore self-contained — it repeats the load-bearing facts rather than pointing at a
+         * field that output does not show. (The right long-term fix is for that tool to print `findings` too;
+         * that file belongs to another change, so this one does not rely on it.)
+         */
+        suggestedIntegration:
+          degraded === null
+            ? outcome.suggestedIntegration
+            : `NOT ISOLATED: this task ran in the shared tree with no worktree and no branch, because this workspace has no git repository or no \`git\` (PRD 09 §8 could not be honoured — this is a recorded deviation). Its changes are not separable from yours, and \`review_integration\` cannot list it as a candidate. See \`findings\` for the full statement. ${outcome.suggestedIntegration}`,
       });
       apply(task.id, { type: "COMPLETED", taskId: task.id, result });
       settle(task.id, result.status !== "failed", describeResult(result), false, result);
@@ -1093,6 +1160,49 @@ async function resolveCommit(git: GitPort, ref: string, cwd: string): Promise<st
     // A port that throws is a failed read, not a crash inside the host's lifecycle.
     return null;
   }
+}
+
+/**
+ * The finding a degraded task carries, word for word.
+ *
+ * Written for the parent agent, not for a log: it says what happened, what it means for the work that now
+ * exists, what §8 required, and what the parent can no longer do (integrate it as a branch). A parent that
+ * reads only this one string must come away knowing the work is in the shared tree.
+ *
+ * Exported so the wording can be asserted directly, and so a caller that shows findings somewhere else can
+ * reuse the same sentence instead of paraphrasing it into something weaker.
+ */
+export function describeDegradedIsolation(input: {
+  taskId: string;
+  workspaceRoot: string;
+  refusal: string;
+}): string {
+  return (
+    `NOT ISOLATED — no worktree was allocated for task "${input.taskId}" because this workspace has no git ` +
+    `repository or no \`git\` program (${input.workspaceRoot}; ${input.refusal}). The subagent therefore worked ` +
+    `in the shared tree, and its changes are not separable from yours or from any other task's. PRD 09 §8's ` +
+    `isolation could not be honoured here; this is a recorded deviation, taken because the alternative was ` +
+    `failing every delegated task. Three consequences you must act on: (1) there is no branch for this task, so ` +
+    `\`review_integration\` cannot list it as an integration candidate — it keys on a branch and finds none — and you ` +
+    `must inspect and keep the changes in the shared tree yourself, knowing that you did not review an ` +
+    `isolated diff; (2) with no repository, changed files and commits cannot be read from git, so this ` +
+    `result's evidence may be empty even when the subagent wrote files — treat its status as unreliable and ` +
+    `look at the tree before concluding it did nothing; (3) \`review_integration\` reads HEAD from the same ` +
+    `absent repository, so it will refuse to review at all rather than clear anything — that refusal is ` +
+    `correct, and it is not a statement that the work is compatible with the current tree.`
+  );
+}
+
+/**
+ * Add the degradation finding exactly once.
+ *
+ * The deduplication is deliberate but narrow: it removes a *duplicate of this exact sentence* only, because
+ * a runner that has already been told about the degradation must not produce two copies, and a test asserts
+ * there is exactly one. Another finding that merely resembles it is left alone — deduplicating by prefix
+ * would silently drop a runner's own note.
+ */
+export function withDegradationFinding(findings: readonly string[], finding: string): readonly string[] {
+  return findings.includes(finding) ? [...findings] : [...findings, finding];
 }
 
 /** Run one notification, swallowing a subscriber's exception. See the call site for why. */
