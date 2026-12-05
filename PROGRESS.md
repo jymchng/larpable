@@ -2666,3 +2666,33 @@ Per-commit, so no single "green" is asked to cover commits it never saw:
 
 The two extra test files since `60491cf` are `tests/tooling-not-committed.test.ts` (the symlink guard) and the
 two join tests added to `tests/agent-session.test.ts`; 4713 − 4709 = 4 new tests.
+
+## 2026-12-05 — two UI requests, both landed and suite-verified
+
+**1. "remove: Queue · 1 waiting"** (`ff4c2d5`). Only the heading went: the queued messages, their statuses
+and reorder/remove/edit/clear are untouched, and the section keeps `aria-label="Queued messages"` so a screen
+reader still gets the region name. The test that pinned `toContain("2 waiting")` now asserts the absence
+(no `waiting`, no `Queue ·`), so the heading cannot return without a deliberate edit; restoring it fails with
+`expected 'Queue · 2 waitingRunning…' not to contain 'waiting'`.
+
+**2. "Make all the user messages copyable and restorable … and all the agent messages copyable"** (`6f5f50e`).
+
+- **Copy on both roles.** Copies `entry.text` — the *source* string — not the row's rendered text. This is
+  load-bearing for an assistant reply: it renders markdown, so `textContent` is prose and copying that would
+  drop the backticks and fences. A mutation strips backticks from the copied string and the test dies, so the
+  distinction is observed rather than assumed.
+- **A failed copy is visible.** `navigator.clipboard` is absent in an insecure context and `writeText`
+  rejects when the document is unfocused; the glyph becomes a crossing alert and the label reads "Copy failed".
+  Swallowing the catch kills that test.
+- **Send again, user rows only,** through the same `chat.send` the composer uses. Verified rather than
+  assumed: `send` → `controller.send` → `api.submit`, which runs when idle and **queues** behind a running
+  turn (§5.10) — so restore cannot open a second concurrent turn by a side door. No restore on an assistant
+  row: replaying a reply means replaying the user's prompt, which their row already offers.
+- **No copy while streaming** — a half-written reply is not what anyone means to copy.
+- Actions are `opacity-0` until hover/focus-within and always visible on a coarse pointer; `opacity`, not
+  `hidden`, so they stay keyboard-focusable.
+
+`tests/chat-row-actions.test.tsx` — 8 tests, five mutations verified to kill the right one.
+
+Full suite on `6f5f50e`: **276 files / 7 skipped, 4721 tests / 8 skipped, exit 0** (283 files total; the new
+file is `tests/chat-row-actions.test.tsx`).
