@@ -251,8 +251,8 @@ describe("createLoopSubagentRunner: cancellation (§13)", () => {
 describe("collectGitFacts: evidence from git, never from the model's prose (§10)", () => {
   it("parses status, diff and log into changed files and commits", async () => {
     const git = fakeGit({
-      "status --porcelain": { stdout: " M src/a.ts\n?? src/b.ts\nR  src/old.ts -> src/new.ts\n" },
-      "diff --name-only HEAD agent/task1-add-a-heading": { stdout: "src/committed.ts\nsrc/a.ts\n" },
+      "status --porcelain -z": { stdout: " M src/a.ts\u0000?? src/b.ts\u0000R  src/new.ts\u0000src/old.ts\u0000" },
+      "diff --name-only -z HEAD agent/task1-add-a-heading": { stdout: "src/committed.ts\u0000src/a.ts\u0000" },
       "log --format=%H HEAD..agent/task1-add-a-heading": { stdout: "0123456789abcdef0123456789abcdef01234567\n" },
     });
 
@@ -268,17 +268,18 @@ describe("collectGitFacts: evidence from git, never from the model's prose (§10
     expect(facts.commits).toEqual(["0123456789abcdef0123456789abcdef01234567"]);
     expect(facts.findings).toEqual([]);
     // `status` runs in the worktree; the diff and the log name the branch explicitly from the parent repo.
+    // `-z` on the two path-listing queries, because NUL-separated output is never quoted or escaped.
     expect(git.commands).toEqual([
-      { args: ["status", "--porcelain"], cwd: expect.stringContaining("/.worktrees/") as unknown as string },
-      { args: ["diff", "--name-only", "HEAD", "agent/task1-add-a-heading"], cwd: WORKSPACE },
+      { args: ["status", "--porcelain", "-z"], cwd: expect.stringContaining("/.worktrees/") as unknown as string },
+      { args: ["diff", "--name-only", "-z", "HEAD", "agent/task1-add-a-heading"], cwd: WORKSPACE },
       { args: ["log", "--format=%H", "HEAD..agent/task1-add-a-heading"], cwd: WORKSPACE },
     ]);
   });
 
   it("returns empty arrays and a finding when git fails, and does not throw", async () => {
     const git = fakeGit({
-      "status --porcelain": { code: 128, stderr: "fatal: not a git repository" },
-      "diff --name-only HEAD agent/task1-add-a-heading": { code: 128, stderr: "fatal: bad revision 'HEAD'" },
+      "status --porcelain -z": { code: 128, stderr: "fatal: not a git repository" },
+      "diff --name-only -z HEAD agent/task1-add-a-heading": { code: 128, stderr: "fatal: bad revision 'HEAD'" },
       "log --format=%H HEAD..agent/task1-add-a-heading": { code: 128, stderr: "fatal: bad revision" },
     });
 
@@ -294,8 +295,8 @@ describe("collectGitFacts: evidence from git, never from the model's prose (§10
     const git: GitPort = {
       async run(args) {
         const key = args.join(" ");
-        if (key === "status --porcelain") throw new Error("the guest went away");
-        if (key.startsWith("diff")) return { code: 0, stdout: "src/kept.ts\n", stderr: "" };
+        if (key === "status --porcelain -z") throw new Error("the guest went away");
+        if (key.startsWith("diff")) return { code: 0, stdout: "src/kept.ts\u0000", stderr: "" };
         return { code: 0, stdout: "abcdef1\n", stderr: "" };
       },
     };
@@ -313,7 +314,9 @@ describe("collectGitFacts: evidence from git, never from the model's prose (§10
       "src/with space.ts",
       "new.ts",
     ]);
-    expect(parseNameList("a.ts\n\n b.ts \na.ts\n")).toEqual(["a.ts", "b.ts"]);
+    // No trimming: `git diff --name-only` prints a leading or trailing space *unquoted*, so `" b.ts "`
+    // here is a real name with a space in it. Measured against git 2.53 — see the real-repository tests.
+    expect(parseNameList("a.ts\n\n b.ts \na.ts\n")).toEqual(["a.ts", " b.ts "]);
     expect(parseCommitList("0123456789abcdef0123456789abcdef01234567\nnot a hash\nabcdef1\n")).toEqual([
       "0123456789abcdef0123456789abcdef01234567",
       "abcdef1",
