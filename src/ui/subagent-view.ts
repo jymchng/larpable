@@ -28,6 +28,7 @@
 import type { SubagentActivityEntry, SubagentActivityRecord } from "@/agent/subagent-host";
 import type { SubagentTestReport } from "@/agent/subagent-result";
 import type { RegistryTask, RegistryStatus } from "@/agent/task-registry";
+import type { DiffFile } from "@/ui/subagent-diff";
 import { planCancellation, type TaskNode, type TaskStatus } from "@/agent/cancellation";
 
 /** One row in the tree. */
@@ -83,9 +84,23 @@ export interface SubagentRow {
   tests: SubagentTestReport | null;
   /** One line per reason this is not a clean success. */
   reasons: readonly string[];
+  /** §14.5: the diff of this task's work, or why it could not be read. Null when nothing was fetched. */
+  diff: SubagentDiffView | null;
   /** Nesting depth: 0 for a root task, 1 for its child. */
   depth: number;
 }
+
+/**
+ * A task's diff, as the detail view shows it (§14.5).
+ *
+ * Two states and no third: a diff that was read (`ok`), or a stated reason it was not. There is deliberately
+ * no representation of "read successfully and was empty" *as* a failure, and no representation of a failure as
+ * empty — that distinction is the difference between "this task changed nothing" and "I could not look", and
+ * conflating them is how a review approves work nobody read.
+ */
+export type SubagentDiffView =
+  | { ok: true; files: readonly DiffFile[]; truncated: boolean }
+  | { ok: false; reason: string };
 
 /**
  * One line of the §14.3 compression: a kind of thing a subagent did, and how many times.
@@ -305,6 +320,15 @@ export function deriveSubagentView(
      * `readonly string[]` here would force this module either to hide the truncation or to invent it.
      */
     activity?: ReadonlyMap<string, SubagentActivityRecord> | null;
+    /**
+     * §14.5 "inspect diffs". A parsed diff per task, or a stated reason it could not be read.
+     *
+     * Supplied rather than fetched here: this module is pure and synchronous (it is called during render), and
+     * reading a diff needs the guest and the network of a git call. The caller owns the fetch and its honesty —
+     * the shape below deliberately has no "empty diff" case, so a caller cannot present a failed read as
+     * "this task changed nothing", which would be a false clean bill of health.
+     */
+    diffs?: ReadonlyMap<string, SubagentDiffView> | null;
   } = {},
 ): SubagentView {
   const flat = flatten(tree);
@@ -350,6 +374,7 @@ export function deriveSubagentView(
       // looking at a failed task needs, so it is read from whichever source actually has it — the classified
       // result's reasons when there is a result, the registry's last problem otherwise.
       reasons: result === null ? (task.lastProblem === null ? [] : [task.lastProblem]) : result.reasons,
+      diff: options.diffs?.get(task.id) ?? null,
       depth,
     };
   });

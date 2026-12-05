@@ -141,6 +141,23 @@ export interface AgentChatControl {
   subagentCounts: { running: number; queued: number; max: number };
   /** Every event each subagent reported (§14.2, §14.3), from the host — nothing else sees them. */
   subagentActivity: ReadonlyMap<string, SubagentActivityRecord>;
+  /**
+   * §14.5 "inspect diffs": a parsed diff per task, or a stated reason it could not be read.
+   *
+   * Fetched on demand by `requestSubagentDiff`, not on every render: reading a diff is a guest command with a
+   * byte bound, and a pane that ran one per task per event would make the inspector the heaviest thing in the
+   * app. A task with no entry here has *not been fetched*, which is why the panel renders nothing rather than
+   * "no changes".
+   */
+  subagentDiffs: ReadonlyMap<string, SubagentDiffView>;
+  /**
+   * Ask for one task's diff (§14.5). Resolves when the map above has been updated.
+   *
+   * The result is reported rather than thrown: a git failure is a value here for the same reason it is in the
+   * runner (§10) — the panel needs to *show* the reason, and an exception would become a console message the
+   * reviewer never sees.
+   */
+  requestSubagentDiff: (taskId: string) => void;
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {

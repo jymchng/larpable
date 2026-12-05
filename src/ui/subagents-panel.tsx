@@ -35,7 +35,7 @@ import { Ban, ChevronDown, ChevronRight, GitBranch, Info, Loader2, Send, Triangl
 
 import { cn } from "@/lib/utils";
 import { StatusDot, type StatusTone } from "@/ui/components/status-dot";
-import { deriveSubagentView, type SubagentRow, type SubagentView } from "@/ui/subagent-view";
+import { deriveSubagentView, type SubagentDiffView, type SubagentRow, type SubagentView } from "@/ui/subagent-view";
 import type { RegistryTask, RegistryStatus } from "@/agent/task-registry";
 import type { SubagentActivityRecord } from "@/agent/subagent-host";
 
@@ -85,6 +85,14 @@ export interface SubagentsPanelProps {
   worktrees?: ReadonlyMap<string, { branch: string; path: string }> | null;
   /** Activity per task, from the host — the only thing that sees the events (§14.2, §14.3). */
   activity?: ReadonlyMap<string, SubagentActivityRecord> | null;
+  /**
+   * §14.5 "inspect diffs": a parsed diff per task, or a stated reason it could not be read.
+   *
+   * Fetched by the caller rather than here, because reading a diff is a guest command with a byte bound and an
+   * error case, and this component must stay a pure function of its props. Absent means "not fetched", which
+   * renders nothing — deliberately not "no changes", which would be an invented claim.
+   */
+  diffs?: ReadonlyMap<string, SubagentDiffView> | null;
   /** Active and queued counts against the limit (§7). */
   capacity?: { running: number; queued: number; max: number } | null;
   /** Cancel one task and its children. Absent means the panel offers no cancel. */
@@ -108,6 +116,7 @@ export function SubagentsPanel({
   worktrees = null,
   capacity = null,
   activity = null,
+  diffs = null,
   onCancel,
   onInstruct,
   unavailableReason = null,
@@ -150,7 +159,7 @@ export function SubagentsPanel({
     );
   }
 
-  const view = deriveSubagentView(tree, { capacity, worktrees, activity });
+  const view = deriveSubagentView(tree, { capacity, worktrees, activity, diffs });
 
   if (view.rows.length === 0) {
     return (
@@ -487,6 +496,8 @@ function SubagentDetails({
         </div>
       ) : null}
 
+      <SubagentDiff view={row.diff} />
+
       {row.tests !== null ? (
         <div>
           <p className="text-muted-foreground font-mono text-[10px] tracking-[0.14em] uppercase">Tests</p>
@@ -554,6 +565,116 @@ function SubagentDetails({
             </p>
           ) : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * §14.5 "inspect diffs": git's hunks, rendered as git wrote them.
+ *
+ * Three states, each said out loud, because this is a review aid and a review aid that hides what it could not
+ * read is worse than none:
+ *
+ *   - **no diff fetched** — nothing is shown at all. Rendering "no changes" here would be an invented claim:
+ *     the caller may simply not have asked yet.
+ *   - **could not read it** — the reason, in the caller's own words. Never an empty diff.
+ *   - **read it** — each file, its change kind, and its hunks with line numbers. A truncated read says so at
+ *     the bottom, and a binary file says it is binary instead of showing bytes.
+ *
+ * Collapsed per file so a 40-file change opens without burying the rest of the detail view; the summary line
+ * carries the numbers, so a reviewer can decide what to open.
+ */
+function SubagentDiff({ view }: { view: SubagentDiffView | null }): React.JSX.Element | null {
+  if (view === null) return null;
+  if (!view.ok) {
+    return (
+      <div>
+        <p className="text-muted-foreground font-mono text-[10px] tracking-[0.14em] uppercase">Diff</p>
+        {/* The word "could not" matters: an empty diff and an unread one are different facts, and the second
+            is the one a reviewer must not mistake for the first. */}
+        <p data-testid="subagent-diff-unavailable" className="text-warning text-[10px]">
+          Could not read the diff, so nothing here says whether the changes are reviewable: {view.reason}
+        </p>
+      </div>
+    );
+  }
+  if (view.files.length === 0) {
+    return (
+      <div>
+        <p className="text-muted-foreground font-mono text-[10px] tracking-[0.14em] uppercase">Diff</p>
+        {/* A read that found nothing: a real fact, and different from the state above. */}
+        <p data-testid="subagent-diff-empty" className="text-muted-foreground text-[10px]">
+          The diff was read and is empty: this task left no committed or uncommitted change.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <p className="text-muted-foreground font-mono text-[10px] tracking-[0.14em] uppercase">
+        Diff ({view.files.length} {view.files.length === 1 ? "file" : "files"})
+      </p>
+      <ul className="space-y-1">
+        {view.files.map((file) => (
+          <li key={`${file.oldPath ?? ""}->${file.path}`} data-testid="subagent-diff-file">
+            <p className="font-mono text-[10px]">
+              <span className="text-muted-foreground">{file.change}</span> {file.path}
+              {file.oldPath !== null && file.oldPath !== file.path ? (
+                <span className="text-muted-foreground"> (was {file.oldPath})</span>
+              ) : null}
+              <span className="text-muted-foreground">
+                {" "}
+                +{file.added} −{file.removed}
+              </span>
+            </p>
+            {file.binary ? (
+              // The bytes are deliberately not rendered: they are not text, and pretending otherwise produces
+              // mojibake that looks like a corrupt diff rather than a binary file.
+              <p data-testid="subagent-diff-binary" className="text-muted-foreground text-[10px]">
+                Binary file: git does not diff its contents.
+              </p>
+            ) : (
+              file.hunks.map((hunk, index) => (
+                <div key={`${hunk.header}-${String(index)}`} className="mt-1">
+                  <p className="text-muted-foreground font-mono text-[10px]">{hunk.header}</p>
+                  <pre className="overflow-x-auto font-mono text-[10px] leading-tight">
+                    {hunk.lines.map((line, lineIndex) => (
+                      <div
+                        key={`${String(lineIndex)}-${line.kind}`}
+                        data-testid={`subagent-diff-line-${line.kind}`}
+                        className={cn(
+                          line.kind === "added" && "text-success",
+                          line.kind === "removed" && "text-destructive",
+                          line.kind === "context" && "text-muted-foreground",
+                        )}
+                      >
+                        <span className="inline-block w-10 shrink-0 text-right opacity-60">
+                          {line.oldLine ?? ""}
+                        </span>
+                        <span className="inline-block w-10 shrink-0 text-right opacity-60">
+                          {line.newLine ?? ""}
+                        </span>
+                        <span className="pl-2">
+                          {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}
+                          {line.text}
+                        </span>
+                      </div>
+                    ))}
+                  </pre>
+                </div>
+              ))
+            )}
+          </li>
+        ))}
+      </ul>
+      {view.truncated ? (
+        // Explicit, because a truncated diff that does not say so lets a reviewer approve a part they believe
+        // is the whole.
+        <p data-testid="subagent-diff-truncated" className="text-warning text-[10px]">
+          This diff was truncated: what is shown is the beginning, not all of it.
+        </p>
       ) : null}
     </div>
   );
