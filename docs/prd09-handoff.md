@@ -19,18 +19,37 @@ work was halted so the next person does not have to reconstruct it.
 | `9cb45ee` | `InstruseOutcome` → `InstructOutcome` (typo in an exported type). |
 | `6a22ef0`, `258f2aa`, `930038f`, `b91c53b`, `e3ebad4`, `783a37f` | Tests for the inspector tab and host subscribe; evidence documents recording what is *not* done. |
 
-## On unmerged branches (pushed, NOT on main)
+## Branches: what landed and what did not (updated 2026-12-05)
 
-These are real work, reviewed enough to report, and each states its own limits.
+Three of the branches below were **verified in their own worktree and landed on main**, so this section is
+history rather than a to-do list for them.
+
+### Landed on main
+
+| Now on main | From branch | What was checked before landing |
+| --- | --- | --- |
+| `6132795` §13.4: worktree fate recorded on every terminal path | `fix/subagent-crash-worktree-preserved` (`3123f9c`) | branch's 48 targeted tests green; removing the crash-path `record()` kills **3** tests |
+| `a4ff389` §12: instruction delivery (`drainInstructions`, `openInstructions`) | `feat/prd09-instruction-delivery` (`4af37cd`) | rebased **by hand** onto main; both typechecks clean; a mutation that drains but returns `[]` kills 2 tests |
+| `1728585` §14.2/§14.3 detail view + compression, §14.5 instruct | `feat/prd09-details-instruct` (`19a92ef`) | 3 mutations die in the merged tree (`tests` field, `lastProblem` reasons, re-added notice); full suite 4601 passed |
+| `ae98d3d` §11/§16: a shared-tree result is not an integration candidate | new work, this session | measured defect; 2 tests die when the exclusion is removed, 1 when it is widened |
+
+The §12/§14 rebase was **not mechanical**, and that is the part worth reading. Two branches edit the same
+region of `subagent-host.ts` in the same function; the third conflicted with the `lastProblem` fix in
+`subagent-view.ts`. Every conflict was resolved by keeping both sides and then **mutation-checked in the
+merged tree**, because a bad resolution drops one side silently and the tests of the dropped side are usually
+the ones that would have said so.
+
+The rebase also **falsified a sentence** on the §14 branch: the app told the user "Accepted into the task's
+channel. Nothing delivers it to a running loop yet (§12)." That was honest when written and a lie the moment
+the delivery seam landed. It was removed, and the test that asserted the notice now asserts its **absence**,
+so re-adding it fails.
+
+### Still on a branch, not on main
 
 | Branch | Head | What it does | Caveat |
 | --- | --- | --- | --- |
-| `feat/prd09-instruction-delivery` | `4af37cd` | §12: a real inbound channel — `runAgentLoop` gains `drainInstructions`, `SubagentRunner.run` gains `openInstructions()`, and `instruct` returns `ok: true` **only** when the text reached a live inbox a running loop drains. 20 mutations, all killed. | Full suite on the branch: 5 failures, of which 4 also fail at clean `main` under the same load and the 5th is the same localStorage race (`explorer-editor`), unrelated to the change. **Not verified green in a clean sequential run.** Subagent-initiated clarification requests are still not implemented. |
-| `feat/prd09-details-instruct` | `19a92ef` | §14.2/§14.3/§14.5: `host.activity()` (the registry used to *drop* progress after setting status), per-task detail view with description/progress/tool calls/tests/result, activity compression, and an instruct control. No merge button; a test asserts none appears. Full suite on the branch: 4573 passed, exit 0. | §14.5 "inspect diffs" is still missing — no hunk renderer exists. This branch's instruct control surfaces the §12 gap honestly ("Accepted into the task's channel. Nothing delivers it yet (§12).") and becomes fully useful only when merged **together with** `feat/prd09-instruction-delivery`. |
-| `fix/subagent-crash-worktree-preserved` | `3123f9c` | §13.4: a crashed run's worktree is now recorded through `planCleanup`. Previously the throw path `return`ed before the preserve block, so nothing was recorded. 8 mutations, all killed. | Touches `subagent-host.ts`, so it will conflict textually with the other two branches. Merge order matters. |
-| `evidence/prd09-guest-git` | `59af052` | **Real Unkernel guest proof of the git probe**, and it found three real defects. | See below — this is the most important unmerged branch. |
-| `prd09-deps-sharing` | `12774d1` | §8.5 groundwork for the dependency problem below: `DependencySharing` on `WorktreePlan`, `discoverSharedDependencies` over `git status --ignored=matching --porcelain -z`, path guards, `ProvisionPort`/`environmentProvisionPort`, `provisionDependencies`. | **PARTIAL AND UNVERIFIED.** Committed before any typecheck or test run, at the point work was halted. `allocateWorktree` accepts the input but never calls `provisionDependencies`, so `planWorktree` still returns `DEPENDENCIES_NOT_ATTEMPTED`; the runner is not wired to it; there are **zero tests** and no mutation table. Expect it not to compile as a feature. Treat as a sketch, not a change. |
-| `test/subagent-host-subscribe`, `test/inspector-agents-tab` | `9ede30b`, `deb0e9b` | Test-only branches; the host-subscribe tests are already cherry-picked onto main as part of `39c39d2`. | The inspector-tab tests were cherry-picked too. |
+| `evidence/prd09-guest-git` | `59af052` | **Real Unkernel guest proof of the git probe**, and it found three real defects. | See below — the parser defects are the one thing here that is wrong on `main` today. |
+| `prd09-deps-sharing` | `12774d1` | §8.5 groundwork: `DependencySharing` on `WorktreePlan`, `discoverSharedDependencies`, path guards, `ProvisionPort`/`environmentProvisionPort`, `provisionDependencies`. | **PARTIAL AND UNVERIFIED — being finished on a branch now.** Committed before any typecheck or test run. `allocateWorktree` never calls `provisionDependencies`, so `planWorktree` still returns `DEPENDENCIES_NOT_ATTEMPTED`; there are **zero tests**. Treat as a sketch, not a change. |
 
 ## What a real browser found (2026-12-05, after the above)
 
@@ -98,13 +117,15 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   `node_modules` is absent; every subagent's test commands fail, so no delegated task can produce test
   evidence, and §8.6's "report tests executed" is structurally unsatisfiable. §8.5 (shared dependency
   directories, and the locking that stops concurrent installs corrupting them) is not implemented.
+- **§14.5 "inspect diffs" is still unimplemented.** The detail view shows changed *paths*, the test report and
+  the result; there is no hunk renderer, so a reviewer must still run `git diff` in the shell. This is the one
+  item in §14.5 that the landed work does not cover.
 - **Six `cancellation.ts` exports have no caller in `src/`** (measured with a positive control):
   `recordWorkerFailure`, `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`,
   `summariseEvent`. §13.4's worker-failure reconciliation is therefore not in the call path. Nothing retries
   automatically, which satisfies §13.4's retry clause by inaction rather than by policy.
 - **Subagent-initiated clarification requests** (§12) are unimplemented; the vocabulary exists in
   `cancellation.ts` and nothing emits it.
-- **§14.5 "inspect diffs"** is unimplemented.
 - **§6 worker hosting is deliberately an injected runner, not a Web Worker.** Recorded as a deviation with
   reasoning in `docs/prd09-implementation-plan.md`.
 - **The original goal's premise was false.** `.claude/worktrees/` had nothing to revive: `prd-09` was 107
