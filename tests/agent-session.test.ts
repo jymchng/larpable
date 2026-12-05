@@ -18,6 +18,8 @@
 import { describe, expect, it } from "vitest";
 
 import { createAgentSession } from "../src/agent/session";
+import { subagentDelegationFor } from "../src/ui/delegation";
+import { DEFAULT_SUBAGENT_PREFERENCES } from "../src/ui/preferences";
 import { toolsFor } from "../src/agent/tools";
 import { ProcessRegistry } from "../src/agent/tools/processes";
 import { FakeEnvironment } from "../src/env/fake-environment";
@@ -359,5 +361,51 @@ describe("a session with delegation built in", () => {
     // its signal on purpose), so the status — not the gate's count — is the fact `reset()` can guarantee
     // synchronously, and the one a UI reads.
     expect(session.subagents!.tree().map((entry) => entry.status)).toEqual(["cancelled"]);
+  });
+});
+
+/**
+ * The join that no other file covers: `subagentDelegationFor` is what the *app* uses to turn the
+ * Settings → Agents switch into session options (`App.tsx:363`, passed at `App.tsx:388`), and
+ * `createAgentSession` is what consumes it. Each was tested alone — `subagent-preferences.test.ts`
+ * for the derivation, the tests above for the session given a hand-written `delegation` literal —
+ * which is exactly the shape that let PRD 09 sit as a library for months: every part green, the
+ * seam untested. These two tests close it by feeding the derivation's *output* straight in.
+ */
+describe("the app's own derivation, fed into a real session", () => {
+  it("offers the delegation tools when the switch is on, without a hand-written delegation literal", async () => {
+    const environment = await readyEnvironment();
+    const provider = twoConversations({ foreground: [{ text: "Nothing to do." }], subagent: [] });
+
+    // Exactly what `App.tsx` computes from `preferences.subagents`.
+    // Deliberately NOT `DEFAULT_MAX_CONCURRENT` (3). A first version asserted 3 and the mutation that
+    // dropped the caller's limit altogether still passed, because 3 is the gate's own default — the
+    // assertion could not tell "passed through" from "absent". 5 can only come from the caller.
+    const delegation = subagentDelegationFor({ ...DEFAULT_SUBAGENT_PREFERENCES, enabled: true, maxConcurrent: 5 });
+    expect(delegation).not.toBeNull();
+
+    const session = createAgentSession({ provider, environment, delegation: { ...delegation!, worktrees: { git: fakeGit() } } });
+
+    expect(names(session)).toContain("spawn_subagent");
+    expect(names(session)).toContain("list_subagents");
+    expect(session.subagents).not.toBeNull();
+    // §7: the limit the user chose is the one the gate got, not the default.
+    expect(session.subagents?.counts().max).toBe(5);
+    session.reset();
+  });
+
+  it("offers neither tool when the user turns the switch off, because the derivation returns null", async () => {
+    const environment = await readyEnvironment();
+    const provider = twoConversations({ foreground: [{ text: "Nothing to do." }], subagent: [] });
+
+    const delegation = subagentDelegationFor({ ...DEFAULT_SUBAGENT_PREFERENCES, enabled: false });
+    expect(delegation).toBeNull();
+
+    const session = createAgentSession({ provider, environment, delegation });
+
+    // §15: off means the model is never told the tools exist — not "offered and then refused".
+    expect(names(session)).not.toContain("spawn_subagent");
+    expect(names(session)).not.toContain("list_subagents");
+    expect(session.subagents).toBeNull();
   });
 });
