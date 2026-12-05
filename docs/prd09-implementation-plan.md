@@ -128,9 +128,12 @@ Not implemented, stated plainly rather than implied:
   `instruct` already enforces the same rules on its own vocabulary, minus the sender check, because `instruct`
   has no sender parameter: a subagent cannot reach `send_subagent_instruction` at all (`subagentTools` is gated
   on `context.subagents`, which `subagent-runner.ts` sets to `null`), so the peer-to-peer refusal has no input
-  to refuse. `reviewEvents`/`requiresForegroundDecision`/`summariseEvent` all take the `AgentEvent` union, and
-  **nothing in `src/` constructs an `AgentEvent`** — the run path reports `SubagentProgress` and the host's own
-  `question` event instead. The precedent for the opposite outcome exists: `planCancellation` and
+  to refuse. `reviewEvents`/`requiresForegroundDecision`/`summariseEvent` all take **`cancellation.ts`'s** `AgentEvent`
+  (the §12 event union of `progress`/`completion`/`failure`/`blocker`/`clarification-request`/
+  `instruction-request`), and **nothing in `src/` constructs one** — the run path reports `SubagentProgress`
+  and the host's own `question` event instead. Beware the name: `src/agent/loop.ts` exports a *different*
+  `AgentEvent` (turn/text/tool streaming, `type` not `kind`) which is used everywhere, so a grep for the
+  identifier finds plenty and proves nothing. The check has to be for its member kinds, and there are zero. The precedent for the opposite outcome exists: `planCancellation` and
   `planFailureIsolation` *are* wired, through an adapter (`snapshot().map(toTaskNode)` in `task-registry.ts`),
   which is exactly the refactor the remaining five need and it changes no behaviour.
 
