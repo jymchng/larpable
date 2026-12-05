@@ -64,7 +64,7 @@ import { usePortBrowser } from "@/ui/port-browser";
 import { localUrlFor, newlyReadyHttpPort, openPortInNewTab, PortNotice, PortsMenu } from "@/ui/ports-panel";
 import { useWorkspacePorts } from "@/ui/use-workspace-ports";
 import { SettingsPage } from "@/ui/settings-page";
-import { WorkspaceGate, signInUnavailableFor } from "@/ui/sign-in";
+import { googleAvailability, WorkspaceGate, signInUnavailableFor } from "@/ui/sign-in";
 import { useAuth } from "@/ui/use-auth";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
@@ -1514,7 +1514,15 @@ export function App() {
       // so signing in from the sidebar signs in here, and signing out from either is the same
       // revocation. `signInUnavailableFor` is the row's hint while the service reports no usable
       // provider — the same fact the sign-in screen prints in full.
-      onSignIn={auth.signIn}
+      // Pressing Login opens the sign-in screen; it only leaves for Google when a provider is
+      // actually usable. Redirecting regardless is what produced a bare
+      // `{"error":"google_not_configured"}` page: the service answers that with JSON, and the
+      // person is left staring at it with no way back. The screen explains the same fact in a
+      // sentence and offers a retry.
+      onSignIn={() => {
+        if (googleAvailability(auth.providers).kind === "available") auth.signIn();
+        else setSurface("workspace");
+      }}
       signInUnavailable={signInUnavailableFor(auth.providers)}
       account={auth.user === null ? null : { name: auth.user.name, email: auth.user.email, picture: auth.user.picture }}
       onSignOut={auth.signOut}

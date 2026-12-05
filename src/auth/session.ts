@@ -55,7 +55,18 @@ import { browserStorage, type KeyValueStorage } from "@/composer/mentions";
 
 /* ------------------------------------------------------------------ the service */
 
-/** Where the account service lives when nothing says otherwise. */
+/**
+ * Where the account service lives when nothing says otherwise.
+ *
+ * This is the deployed service, and the default is deliberate rather than a placeholder: a
+ * contributor running `bun run dev` with no `.env` gets a working sign-in against the real
+ * deployment, because that deployment's allowlist includes `http://127.0.0.1:5273`. Requiring an
+ * `.env` for the common case would mean every fresh checkout shows "sign-in is not configured"
+ * for a reason that is not true.
+ *
+ * `VITE_AUTH_URL` overrides it — set in `netlify.toml` for production, or in `.env.local` (NOT
+ * `.env`, which this app never reads) to point at a service running on your machine.
+ */
 export const DEFAULT_AUTH_URL = "https://larpable-auth.wasmer.app";
 
 /** How long any single call to the account service may take before it is abandoned. */
