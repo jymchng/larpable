@@ -2183,3 +2183,51 @@ asserts its *absence*, so re-adding it fails.
 **Full suite on merged main (`a4ff389`): 268 files passed / 7 skipped, 4560 tests passed / 8 skipped, exit 0.**
 The CodeMirror `getClientRects is not a function` trace in the output is pre-existing (jsdom has no layout) and
 its test passes.
+
+## 2026-12-05 (later) — agent gets full control of the inline browser
+
+User instruction, in three passes: *"always allow the agent to have full control of the inline browser, no need
+for explicit permissions"*, then *"no user interruption is necessary, the agent always has full control"*, then
+*"no need any protection"*. Implemented as removal, not as a disabled flag.
+
+| Removed | Was |
+| --- | --- |
+| `src/ui/tab-arbiter.ts` + `tests/tab-arbiter.test.ts` (17 tests) | granted/released ownership, interruption, validity tokens |
+| `PreviewOwnership`, `OwnershipStrip`, `tests/preview-ownership.test.tsx` | the strip and its hand-over/take-back button |
+| the arbiter parameter and both an `act()`/`navigate` branches in `src/ui/browser-port.ts` | the `not-granted` / `interrupted` refusals |
+| `App`'s `useSyncExternalStore` subscription to ownership | the pane's ownership prop |
+
+Kept on purpose: the abort-signal check, the "no page is open" reply, `result.url` (the removed branch was its
+only supplier), and `refusal` in `BrowserActionResult` with its four `refusalFailure` branches — unreachable
+today, but a future real refusal must reach the model as a reason rather than a bare "failed". Its test was
+retargeted to a scripting-blocked refusal rather than deleted.
+
+This **knowingly reverses PRD 07 §9.3** ("never let an agent unexpectedly take over a browser tab while the
+user is actively interacting"). Each site says so instead of leaving the old requirement looking satisfied.
+
+**Tests: 56 passed** (browser-actions + browser-tools). The §9.3 block now pins the opposite behaviour: a click
+with nothing granted, three actions in a row, no abandonment on user input, no refusal. Mutation-checked by
+restoring the arbiter consult from git — the "clicks on a tab nobody handed over" test fails.
+
+### Also: the error notice that escaped its border
+
+A real 403 from the provider is one unbroken ~200-character token (a key-limit URL with no spaces). As a bare
+text node in a flex row it could not wrap, so it crossed the notice's border and went under the next column.
+Fixed with a `min-w-0 break-words` span (`min-w-0` is required as well: a flex item's `min-width: auto` is its
+min-content size, so the child would still refuse to shrink). Test uses the measured message and asserts on the
+wrapper — removing it fails the test. Not fixed by truncation, and the test asserts that too.
+
+### Note to self: the OpenRouter key in the user's report is exhausted
+
+`HTTP 403 — Key limit exceeded (total limit) ... $0.01 of $0.01 used; does not reset`. That is a billing state at
+the provider, not a bug in this repository: every model call will keep failing until the key is replaced or
+raised. Not something a code change can fix; flagged to the user.
+
+### §14.5 diff inspection — parked, not abandoned
+
+`src/ui/subagent-diff.ts` (a real-git `parseUnifiedDiff`, 12 tests, all fixtures from `git` in a scratch repo)
+and the view/panel wiring are committed on `wip/prd09-diff-inspect` rather than on main: the parser, the
+`SubagentDiffView` row field and the panel's three-state rendering are done and mutation-checked, but
+`use-agent-chat.ts` still lacks the fetch hook, so that branch does not typecheck. It was parked when the
+browser work became the priority, so that main stayed green. **Next step there**: `requestSubagentDiff` running
+`diffCommand` through the guest, plus a reachability test.
