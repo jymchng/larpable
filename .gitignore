@@ -1,5 +1,9 @@
 # Dependencies
-node_modules/
+# No trailing slash, for the same reason as `.tooling` below: a *symlink* named `node_modules` is not
+# matched by `node_modules/`. Commit `0b68bce` committed such a symlink, pointing at
+# `/root/typescript_projects/larpable/node_modules`; on any other machine — Netlify's build included —
+# that path does not exist, so the checkout is unbuildable and the deploy fails before it starts.
+node_modules
 
 # Builds
 dist/
@@ -7,7 +11,11 @@ dist-ssr/
 *.local
 
 # Repo-managed tooling and caches (downloaded, never committed)
-.tooling/
+# No trailing slash on `.tooling`: a trailing slash only matches directories, so a *symlink* named
+# `.tooling` is not ignored by it. One was committed that way (`0b68bce`) and pointed at its own
+# absolute path, so a fresh checkout that checked it out fanned `.tooling/node/bin/node` into a
+# "too many levels of symbolic links" loop and every script that re-execs under `.tooling` broke.
+.tooling
 .cache/
 public/distros/
 coverage/
