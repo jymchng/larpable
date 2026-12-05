@@ -2388,3 +2388,12 @@ a reader to "fix".
 question and had it answered from the panel in a live session. The join is covered as far as a fake provider
 and the real loop runner can take it (`b814e47`, three mutations die), and no amount of local testing closes
 the last step — replacing the key is the only way to see it.
+
+**Then a fifth thing, found by tracing a requirement instead of reading a report.** §13.1 says cancelling a
+subagent must "terminate associated processes where appropriate", and the chain that does it is real — the
+subagent's `ToolContext` carries the run's signal, `execute_command` passes it to `ProcessRegistry.start`, and
+`start` forwards it to the guest. What was *missing* was any test of the forwarding: the only covered case was
+"already aborted before starting". Both directions are now covered and the mutation that empties the forwarder
+fails (`157a51e`). Worth noting how nearly this was missed: I had already written "cancellation terminates the
+subagent's processes" into the docs from reading the code, which is the same mistake as trusting a comment. The
+test is what makes it a fact.
