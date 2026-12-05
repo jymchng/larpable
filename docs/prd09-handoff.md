@@ -45,13 +45,15 @@ through a session constructed in a test — found three defects. It also produce
    absent tool is indistinguishable from one the model declined to use, and every unit test built its
    session directly instead of going through the hook. Fixed in `4ca24cb`, with a regression test in each
    direction and a mutation check; measured in Chromium as 28 tools including `spawn_subagent`.
-2. **NOT FIXED — the guest image has no `git`.** Nothing `git init`s `/workspace` either, so
+2. **IN PROGRESS — the guest image has no `git`.** Nothing `git init`s `/workspace` either, so
    `worktree.ts`'s `rev-parse --show-toplevel` fails and every delegated task settles FAILED. The guest's
    *interactive* shell auto-installs git (19.1 MB, ~135 s); the agent's non-interactive exec path does not.
    This is why delegation cannot work in the shipped product yet, whatever the code does.
-3. **NOT FIXED — a failed task shows `FAILED` with no reason.** `subagent-view.ts` reads `task.result`,
-   which is null for a failed task, and never surfaces `RegistryTask.lastProblem`. So the one case where a
-   user most needs the reason is the case that shows none.
+3. **FIXED in `acd118c`** — a failed task showed `FAILED` with no reason. `subagent-view.ts` read
+   `task.result`, null exactly for a failed task, and never surfaced `RegistryTask.lastProblem` — so the one
+   case where a user most needs the reason was the case that showed none. The classified result's reasons
+   still win when a result exists; `lastProblem` is used otherwise; a failure with no recorded problem shows
+   nothing rather than a fabricated reason.
 
 ## The three real defects found in a real guest (unfixed on `main`)
 
