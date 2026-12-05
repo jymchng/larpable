@@ -46,6 +46,7 @@ import type {
 import { runAgentLoop } from "@/agent/loop";
 import type { RunnerOutcome, SubagentProgress, SubagentRunner, SubagentTask } from "@/agent/subagent-host";
 import type { SubagentTestReport } from "@/agent/subagent-result";
+import { MAX_EVENT_TEXT } from "@/agent/worker-protocol";
 import type { GitPort, WorktreePlan } from "@/agent/worktree";
 import type { IntegrationCandidate } from "@/agent/integration";
 import type { IntegrationFactsProbe } from "@/agent/tools/integration";
@@ -161,7 +162,7 @@ export function createLoopSubagentRunner(options: LoopSubagentRunnerOptions): Su
   const newProcesses = options.processes ?? ((): ProcessRegistry => new ProcessRegistry());
 
   return {
-    async run({ task, worktree, signal, report }): Promise<RunnerOutcome> {
+    async run({ task, worktree, signal, report, openInstructions }): Promise<RunnerOutcome> {
       // `started` is deliberately not reported: the host emits it itself, from the event it applies to the
       // registry, so a runner reporting it too would show one start twice in the UI. The progress vocabulary
       // still allows it (a Worker host that had to say "I am up" before its first message would use it).
@@ -192,6 +193,17 @@ export function createLoopSubagentRunner(options: LoopSubagentRunnerOptions): Su
         return cancelledOutcome("before the model was called");
       }
 
+      /**
+       * Claim the instruction channel **before the first await** (§12).
+       *
+       * Called synchronously here so that from the moment the run exists there is somebody who will read an
+       * instruction. The alternative — opening it lazily on the first turn — would make `instruct` refuse a
+       * task that is genuinely running, which is the opposite failure to the one being fixed but still a
+       * lie. Everything drained is announced through `report`, so the parent's tree shows the instruction
+       * arriving rather than only the subagent's reaction to it.
+       */
+      const instructions = openInstructions?.();
+
       const tools = (options.tools ?? subagentToolsFor)(context);
       const messages = [
         { role: "system" as const, content: subagentPrompt(root, tools) },
@@ -208,6 +220,23 @@ export function createLoopSubagentRunner(options: LoopSubagentRunnerOptions): Su
           ...(options.maxIterations === undefined ? {} : { maxIterations: options.maxIterations }),
           ...(options.secrets === undefined ? {} : { secrets: options.secrets }),
           signal,
+          /**
+           * §12: one pull per turn. `InstructionInbox.drain` removes what it returns, so an instruction
+           * reaches exactly one provider turn — the bug this guards against is the obvious one, where a
+           * buffer returned unchanged is re-read every iteration and the subagent restarts the same
+           * instruction forever.
+           */
+          ...(instructions === undefined
+            ? {}
+            : {
+                drainInstructions: () => {
+                  const received = instructions.drain();
+                  for (const text of received) {
+                    report({ kind: "message", text: instructionNote(text) });
+                  }
+                  return received;
+                },
+              }),
           onEvent: (event) => {
             options.onEvent?.(event, task.id);
             forward(event, report);
@@ -318,6 +347,20 @@ export function summariseToolCall(call: ToolCallRequest): string {
     }
   }
   return "";
+}
+
+/**
+ * The progress note for an instruction the loop just received (§12).
+ *
+ * Bounded to the protocol's payload limit because the host turns this into a `PROGRESS` event, and
+ * `worker-protocol.ts` refuses one longer than `MAX_EVENT_TEXT` — which would surface as a "refused" event
+ * about a delivery that actually worked. The text the loop receives is the untruncated instruction.
+ */
+function instructionNote(text: string): string {
+  const prefix = "Instruction from the foreground agent: ";
+  const room = MAX_EVENT_TEXT - prefix.length;
+  const shown = text.length > room ? `${text.slice(0, room - 1)}…` : text;
+  return `${prefix}${shown}`;
 }
 
 /**

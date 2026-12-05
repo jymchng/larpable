@@ -57,6 +57,20 @@ import { instructionCommand, startCommand, type WorkerCommand } from "@/agent/wo
 import { allocateWorktree, planCleanup, type GitPort, type WorktreePlan } from "@/agent/worktree";
 
 /**
+ * The receiving end of §12's foreground → running-subagent channel.
+ *
+ * A **pull**, not a callback: the host buffers, the runner takes. `drain()` returns everything queued since
+ * the last call and *removes* it, which is the only property that matters here — an instruction delivered
+ * twice is worse than one delivered late, because a model that reads "also add tests" on every turn will
+ * keep redoing the tests. A push callback would put the "have I already acted on this?" bookkeeping in every
+ * runner; a drain makes the correct implementation the obvious one.
+ */
+export interface InstructionInbox {
+  /** Take every instruction queued since the last drain. What is returned is no longer queued. */
+  drain(): readonly string[];
+}
+
+/**
  * What a runner must do: execute one subagent task and return its result.
  *
  * `report` is the only way progress reaches the parent (§12: the orchestrator is the authoritative
@@ -78,6 +92,22 @@ export interface SubagentRunner {
     worktree: WorktreePlan | null;
     signal: AbortSignal;
     report: (event: SubagentProgress) => void;
+    /**
+     * Claim this run's instruction inbox (§12). Call it once, synchronously, before the first `await`.
+     *
+     * A handshake rather than a field, so that "can this run be instructed?" is a fact the host observes and
+     * not a claim it assumes. If the runner never calls it — an older runner, a test double, a Worker host
+     * that has not implemented `INSTRUCTION` — the host has no live channel for the task and `instruct`
+     * **refuses** instead of buffering text nobody will ever read. That is the whole defect this seam
+     * exists to remove: reporting success for an instruction that was silently dropped.
+     *
+     * Optional so that a runner written before §12 compiles unchanged: its `instruct` calls are refused,
+     * which is the truth, rather than being reported as delivered.
+     *
+     * The inbox belongs to the run. The host drops it when the task settles, after which `instruct` finds no
+     * channel at all and refuses.
+     */
+    openInstructions?: () => InstructionInbox;
   }): Promise<RunnerOutcome>;
 }
 
@@ -107,6 +137,8 @@ export interface RunnerOutcome {
 export type HostEvent =
   | { type: "started"; taskId: string; worktree: WorktreePlan | null }
   | { type: "progress"; taskId: string; text: string }
+  /** An instruction was queued into a running task's inbox (§12). Emitted when `instruct` succeeds. */
+  | { type: "instruction"; taskId: string; text: string }
   | { type: "settled"; taskId: string; result: SubagentResult; description: string }
   | { type: "refused"; taskId: string; reason: string }
   | { type: "worktree-preserved"; taskId: string; path: string; reason: string }
@@ -183,7 +215,21 @@ export type SubmitOutcome =
 
 export type CancelOutcome = { ok: true; cancelled: readonly string[] } | { ok: false; reason: string };
 
-export type InstructOutcome = { ok: true; command: WorkerCommand } | { ok: false; reason: string };
+/**
+ * The result of `instruct` (§12).
+ *
+ * `ok: true` means the text is now in the running subagent's inbox, which its loop drains between turns.
+ * It is **not** a claim that the model has read it: that cannot be known synchronously, and `command` is
+ * kept so a Worker host can see exactly what it would have posted over the boundary (the same
+ * `INSTRUCTION` message `worker-protocol.ts` validates).
+ *
+ * `ok: false` means nothing was queued, and `reason` says why — a task that is unknown, settled, or whose
+ * runner never opened a channel. Those are distinguished so a caller does not retry an instruction into a
+ * channel that will never exist.
+ */
+export type InstructOutcome =
+  | { ok: true; command: WorkerCommand }
+  | { ok: false; reason: string };
 
 /**
  * Create a host.
@@ -229,6 +275,14 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
   /** Listeners for `subscribe`. Kept beside the registry's own hook rather than replacing it. */
   const listeners = new Set<(tree: readonly RegistryTask[]) => void>();
 
+  /**
+   * Task id -> the inbox this run's runner is reading (§12). Present for as long as a run is in flight.
+   *
+   * Separate from `controllers` because the two answer different questions: a controller exists as soon as
+   * the task starts, while an inbox is only *live* once the runner has taken it. `instruct` needs both.
+   */
+  const inboxes = new Map<string, Inbox>();
+
   const registry: TaskRegistry = createTaskRegistry({
     onChange: (tree) => {
       // Each delivery is isolated. A subscriber is caller-supplied code — the panel's render trigger — and
@@ -269,6 +323,15 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       worktree: null,
     };
 
+    /**
+     * This run's instruction buffer (§12), created up front but *not* opened until the runner asks for it.
+     *
+     * `live` is the distinction `instruct` needs: the queue alone cannot tell "the runner will read this"
+     * from "nobody will ever look". Only `openInstructions()` — called by the runner itself — flips it, so
+     * an instruction can never be accepted on the strength of the host having created an object.
+     */
+    const inbox = createInbox();
+    inboxes.set(task.id, inbox);
     const run = (async (): Promise<void> => {
       apply(task.id, { type: "STARTED", taskId: task.id } satisfies WorkerEventForStart);
 
@@ -316,7 +379,15 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
       let outcome: RunnerOutcome;
       try {
-        outcome = await options.runner.run({ task: taskSpec, worktree, signal: controller.signal, report });
+        outcome = await options.runner.run({
+          task: taskSpec,
+          worktree,
+          signal: controller.signal,
+          report,
+          // Offered before the first await in the runner, so the window between "this task is running" and
+          // "this task can be instructed" is a single synchronous call rather than a race.
+          openInstructions: () => inbox.open(),
+        });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         settle(task.id, false, reason);
@@ -363,6 +434,9 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       })
       .finally(() => {
         controllers.delete(task.id);
+        // §12: the channel dies with the run. A late `instruct` then finds no inbox at all, which is the
+        // honest answer — the instruction really was not delivered.
+        inboxes.delete(task.id);
         inFlight.delete(run);
         // §7: a freed slot is filled immediately, in insertion order. `startReady` may add new runs, so the
         // settle check comes after it: a tree that all started and all finished in one tick is settled.
@@ -468,12 +542,40 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
     instruct(taskId, instruction) {
       const task = registry.get(taskId);
       if (task === null) return { ok: false, reason: `No task "${taskId}".` };
-      if (!controllers.has(taskId)) {
+      if (!controllers.has(taskId) || task.status !== "running") {
         // §12: only a running subagent can be instructed; a settled one would have to be restarted, which
-        // §5.1 forbids for a terminal state.
+        // §5.1 forbids for a terminal state. The status is in the reason so a caller can tell "too late"
+        // from "never existed".
         return { ok: false, reason: `Task "${taskId}" is not running (status: ${task.status}).` };
       }
-      return { ok: true, command: instructionCommand(taskId, instruction) };
+      const text = instruction.trim();
+      if (text.length === 0) {
+        // Delivering whitespace would make the API say "instructed" about a turn with nothing in it, and the
+        // loop drops it anyway. Refusing here is the only place the caller can find out.
+        return {
+          ok: false,
+          reason: `The instruction to "${taskId}" is empty, so nothing was queued; an empty instruction would read to the subagent as silence.`,
+        };
+      }
+      const inbox = inboxes.get(taskId);
+      if (inbox === undefined || !inbox.live) {
+        /**
+         * The run is alive but nobody is reading instructions for it.
+         *
+         * That is a runner that never called `openInstructions` — an older runner, a test double, a Worker
+         * host with no `INSTRUCTION` handler. Buffering the text would make this method return `ok` while
+         * the instruction went nowhere, which is exactly the defect this channel was written to remove, so
+         * it is a refusal and it says which of the two it is.
+         */
+        return {
+          ok: false,
+          reason: `Task "${taskId}" is running, but its runner has not opened an instruction channel, so the instruction was not delivered.`,
+        };
+      }
+      inbox.queue(text);
+      emit({ type: "instruction", taskId, text });
+      const command = instructionCommand(taskId, text);
+      return { ok: true, command };
     },
 
     tree() {
@@ -533,6 +635,65 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
 
 /** `STARTED` as `worker-protocol.ts` types it. Named so the `satisfies` above is checkable. */
 type WorkerEventForStart = { type: "STARTED"; taskId: string };
+
+/**
+ * One run's instruction buffer (§12).
+ *
+ * Two states, and the difference is the whole point: a queue can hold text, but `live` says whether anyone
+ * is going to read it. `open()` is called by the runner, so the host never guesses that a run can be
+ * instructed just because it started one.
+ *
+ * There is deliberately **no** `close()`. The inbox's lifetime is the run's: the host deletes it from
+ * `inboxes` in the run's `finally`, and by then the runner has returned, so no code path exists in which a
+ * drain happens after the host stopped caring. A `close()` was written first and its test could not be made
+ * to fail by any mutation of it — an unprovable guard, removed rather than left looking defended.
+ */
+/**
+ * One run's instruction buffer (§12).
+ *
+ * Not an `InstructionInbox` itself: the runner gets the narrow `view`, which can only drain. The host keeps
+ * the wider object, which can also queue and can report whether anyone has taken it.
+ */
+interface Inbox {
+  /** True once the runner has taken the inbox. Only then will `drain()` ever be called. */
+  readonly live: boolean;
+  /** Hand this inbox to the runner. Idempotent: the same object is returned on every call. */
+  open(): InstructionInbox;
+  /** Queue one non-empty instruction. The caller has already trimmed and rejected blanks. */
+  queue(text: string): void;
+}
+
+/**
+ * Create an inbox.
+ *
+ * `drain` hands back a copy and empties the queue in the same synchronous step, so there is no window in
+ * which the same instruction is in both the returned array and the buffer — which is what makes
+ * "delivered to exactly one turn" true.
+ */
+function createInbox(): Inbox {
+  let queue: string[] = [];
+  let live = false;
+  /** The only thing the runner sees: no way to peek, clear or reopen the buffer. */
+  const view: InstructionInbox = {
+    drain() {
+      const taken = queue;
+      queue = [];
+      return taken;
+    },
+  };
+  return {
+    get live() {
+      return live;
+    },
+    open() {
+      live = true;
+      return view;
+    },
+    queue(text) {
+      queue.push(text);
+    },
+  };
+}
 
 /**
  * A slug for the branch name, derived from the task's prompt.

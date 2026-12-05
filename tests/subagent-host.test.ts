@@ -12,7 +12,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createSubagentHost, slugFor, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
+import { createSubagentHost, slugFor, type InstructionInbox, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
 import type { GitPort } from "../src/agent/worktree";
 
 /** A result that classifies as `completed`: real work, passing tests. */
@@ -40,6 +40,13 @@ interface PendingRun {
   resolve: (outcome: RunnerOutcome) => void;
   reject: (error: Error) => void;
   signal: AbortSignal;
+  /**
+   * What this run's inbox holds now, or null when the run never opened a channel (§12).
+   *
+   * Kept as the live inbox rather than a copy so a test can drive the reality the host actually created:
+   * draining twice must yield the text once.
+   */
+  instructions: InstructionInbox | null;
 }
 
 /**
@@ -47,15 +54,24 @@ interface PendingRun {
  *
  * This is what makes concurrency observable: a run that completed immediately would never overlap another,
  * so "at most 3 running" could not be tested at all.
+ *
+ * `channel` controls whether the run claims its instruction inbox (§12), which is what decides whether
+ * `instruct` can succeed at all. The default is `true` because that is what a real runner does; the `false`
+ * case is the one that must be refused, and it is its own test rather than a mode anything else relies on.
  */
-function controlledRunner(): SubagentRunner & { runs: PendingRun[]; active: () => number } {
+function controlledRunner(
+  options: { channel?: boolean } = {},
+): SubagentRunner & { runs: PendingRun[]; active: () => number } {
+  const open = options.channel ?? true;
   const runs: PendingRun[] = [];
   let active = 0;
   return {
     runs,
     active: () => active,
-    run({ task, worktree, signal }) {
+    run({ task, worktree, signal, openInstructions }) {
       active += 1;
+      // Opened before the promise is created, so it is live by the time the test can call `instruct`.
+      const instructions = open && openInstructions !== undefined ? openInstructions() : null;
       return new Promise<RunnerOutcome>((resolve, reject) => {
         runs.push({
           id: task.id,
@@ -69,6 +85,7 @@ function controlledRunner(): SubagentRunner & { runs: PendingRun[]; active: () =
             reject(error);
           },
           signal,
+          instructions,
         });
       });
     },
@@ -340,6 +357,102 @@ describe("cancellation (§13.1, §13.2)", () => {
     // A settled task is terminal (§5.1), so it cannot be instructed back into life.
     const afterSettle = host.instruct("t1", "do more");
     expect(afterSettle.ok).toBe(false);
+    expect(afterSettle.ok === false && afterSettle.reason).toBe('Task "t1" is not running (status: completed).');
+  });
+
+  it("refuses a cancelled task whose run has not yet unwound (§12)", async () => {
+    // `cancel` aborts the signal, but the runner unwinds asynchronously and the host only removes the
+    // controller when it does. In that window the task has a controller and an open inbox, and nothing is
+    // reading: queueing there would be accepted and never delivered — the same lie, one state further on.
+    const runner = controlledRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 2 });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    expect(host.cancel("t1").ok).toBe(true);
+    // Positive control: the run really is still in flight, so the refusal below is about the status and not
+    // about a run that had already finished and had its controller deleted.
+    expect(runner.active()).toBe(1);
+
+    const outcome = host.instruct("t1", "also add tests");
+    expect(outcome.ok).toBe(false);
+    expect(outcome.ok === false && outcome.reason).toBe('Task "t1" is not running (status: cancelled).');
+    // Nothing was queued into the dead run's inbox.
+    expect(runner.runs[0]!.instructions!.drain()).toEqual([]);
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+  });
+
+  it("refuses an unknown task without inventing a recipient (§12)", () => {
+    const host = createSubagentHost({ runner: controlledRunner(), maxConcurrent: 1 });
+    const outcome = host.instruct("ghost", "hello");
+    expect(outcome.ok).toBe(false);
+    expect(outcome.ok === false && outcome.reason).toBe('No task "ghost".');
+  });
+
+  it("refuses a running task whose runner never opened a channel, rather than claiming delivery (§12)", async () => {
+    // This is the defect the channel exists for: the old `instruct` returned `ok: true` for a run that
+    // would never read the text. A runner that ignores `openInstructions` is exactly such a run.
+    const runner = controlledRunner({ channel: false });
+    const host = createSubagentHost({ runner, maxConcurrent: 1 });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    // Positive control: the task really is running, so the refusal below is about the channel and not
+    // about a task that never started.
+    expect(host.tree()[0]?.status).toBe("running");
+
+    const outcome = host.instruct("t1", "also add tests");
+    expect(outcome.ok).toBe(false);
+    expect(outcome.ok === false && outcome.reason).toBe(
+      'Task "t1" is running, but its runner has not opened an instruction channel, so the instruction was not delivered.',
+    );
+    expect(runner.runs[0]?.instructions).toBeNull();
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+  });
+
+  it("queues an instruction for a live channel, and the runner drains it exactly once (§12)", async () => {
+    const runner = controlledRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 1 });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    const delivered = host.instruct("t1", "  also add tests  ");
+    expect(delivered.ok).toBe(true);
+    // Trimmed on the way in: the loop would drop a blank, and the wire format is what a Worker host posts.
+    expect(delivered.ok && delivered.command).toEqual({
+      type: "INSTRUCTION",
+      taskId: "t1",
+      instruction: "also add tests",
+    });
+
+    const inbox = runner.runs[0]!.instructions;
+    expect(inbox).not.toBeNull();
+    // Drained once, with the text; a second drain is empty. A host that queued the same text repeatedly,
+    // or an inbox that returned without clearing, would make the second assertion fail.
+    expect(inbox!.drain()).toEqual(["also add tests"]);
+    expect(inbox!.drain()).toEqual([]);
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
+  });
+
+  it("refuses an empty instruction rather than queueing a blank turn (§12)", async () => {
+    const runner = controlledRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 1 });
+    host.submit(null, [{ id: "t1", prompt: "x" }]);
+    await flush();
+
+    const outcome = host.instruct("t1", "   \n\t ");
+    expect(outcome.ok).toBe(false);
+    // Nothing reached the queue: the refusal is not merely cosmetic.
+    expect(runner.runs[0]!.instructions!.drain()).toEqual([]);
+
+    runner.runs[0]!.resolve(completedOutcome());
+    await host.settled();
   });
 });
 

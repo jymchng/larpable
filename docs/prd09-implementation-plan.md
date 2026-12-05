@@ -81,11 +81,33 @@ This is the largest remaining deviation and it is stated in the module header to
 | 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | **done**, 35 tests |
 | 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path | observability for all of the above | **done** — mounted as the "Agents" inspector tab; §14.2 detail view and §14.5 instruct are in progress |
 | 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | **done and reachable** — the session builds the facts probe, so the tool is offered |
+| 8 | Instruction delivery (§12): `SubagentHost.instruct` → a live inbox → `runAgentLoop`'s next provider turn | "the foreground agent must be able to send instructions to a running subagent" | **the delivery path is done** (host refuses when there is no live channel; one drain per turn). **The UI control is not**: §14.5's instruct field in the detail view is still unimplemented, and nothing in `src/` calls `host.instruct` yet. Subagent-initiated clarification requests are **not implemented** — see below. |
 
 Rows 4–7 were "in progress"/"pending" in this table for several commits after they landed; corrected
-2026-12-05. The state column now says what is on `main`, and the only PRD 09 work outstanding is §14.2's
-detail view and §14.5's instruct control (both in progress) plus the browser/guest verification that no
-amount of unit testing substitutes for.
+2026-12-05. Row 8 was added 2026-12-05: the previous state of this row's work was worse than "not
+supported" — `instruct` returned `ok: true` while delivering nothing, because the command it built was
+never handed to any runner. What remains of PRD 09 is §14.2's detail view and §14.5's instruct control,
+which now have a working channel to sit on, plus the browser/guest verification that no amount of unit
+testing substitutes for.
+
+### §12: what the delivery path does and does not cover
+
+Implemented: foreground → **running** subagent. The host buffers, the runner drains once per loop turn, so
+an instruction is visible to the model in the next provider request and to exactly one request.
+
+Not implemented, stated plainly rather than implied:
+
+- **Subagent-initiated clarification requests.** `cancellation.ts` has the vocabulary for them
+  (`instruction-request` in its `AgentEvent` union, surfaced by `requiresForegroundDecision` and
+  `summariseEvent`) but no runner ever emits one, so a subagent that needs a decision has exactly one
+  option today: put the question in its final summary and end. §12 forbids the peer-to-peer alternative, so
+  there is nothing to build there — the missing piece is a way for a run to say "blocked, waiting for the
+  foreground" *while still running*, which needs a channel back into the loop's turn, not just out of it.
+- **No UI caller.** Nothing in `src/ui/` calls `host.instruct`; the channel is reachable from a test and
+  from `SubagentHost`, not from a button.
+- **No Worker-host path.** A real Worker pool would post the `INSTRUCTION` command `instruct` already
+  returns; `worker-protocol.ts` validates it. That translation is unbuilt because no Worker host exists
+  (§6's deviation).
 
 Phases are ordered so that **concurrency and worktree isolation are validated before the UI**, as §22
 requires.

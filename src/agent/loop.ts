@@ -99,6 +99,27 @@ export interface AgentLoopOptions {
   messages?: readonly ConversationMessage[];
   /** Hard cap on provider turns. Default 24. */
   maxIterations?: number;
+  /**
+   * Take any instructions that arrived since the last turn (PRD 09 §12), as plain text.
+   *
+   * Called **once per iteration**, before that iteration's provider request, and the returned texts
+   * become user messages in the conversation — so an instruction can only ever be visible in the *next*
+   * turn, never retroactively, and never in the request that is already in flight.
+   *
+   * It is a *pull*, not a callback the loop fires: the loop decides when instructions can be read
+   * (between turns, when the transcript is in a consistent state), and the caller keeps ownership of
+   * what "taken" means. Draining removes, so a caller that drains correctly cannot deliver the same
+   * instruction twice; one that returned a growing list would deliver it every turn, which is why the
+   * only in-repo caller (`subagent-runner.ts`) returns what an emptying drain gave it.
+   *
+   * Omitted entirely — the default — the loop never calls it and behaves exactly as before. An empty
+   * result is the same thing: no message is appended, so nothing shifts by an index.
+   *
+   * An instruction cannot add an iteration: it only prepends text to a turn the loop was going to make
+   * anyway, and the iteration cap is unchanged (a caller was already free to hand the loop as many
+   * messages as it liked through `messages`).
+   */
+  drainInstructions?: () => readonly string[];
   /** Budget for one provider turn. Default 120 s. */
   turnTimeoutMs?: number;
   /** Budget for one tool call. Default 300 s (a cold install is minutes). */
@@ -324,12 +345,47 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentRunR
     return groups;
   }
 
+  /**
+   * Take anything the caller has queued since the last turn and put it in the conversation (§12).
+   *
+   * Called at the top of every iteration and only there, which is what makes "the model sees it next
+   * turn" true: the request for iteration N was already sent before this runs for N+1, so an instruction
+   * can never change a turn that has already happened.
+   *
+   * A blank or non-string entry appends nothing. That is a guard against a caller whose buffer holds a
+   * malformed value, not against a model: a user message with no content is not "silence", it is a turn
+   * with nothing in it, and a provider may refuse the whole request for it.
+   *
+   * When the conversation currently ends with a user text message — the caller's own first prompt, or an
+   * instruction drained before the first turn — the text is appended to *that* message rather than pushed
+   * as a second user turn. Providers that require alternating roles (Anthropic's Messages API does) would
+   * otherwise reject the request, and the failure would look like a model problem. Nothing is reordered:
+   * the instruction still arrives before the next request and after everything already in the transcript.
+   */
+  const takeInstructions = (): void => {
+    if (options.drainInstructions === undefined) return;
+    const received = options.drainInstructions();
+    for (const instruction of received) {
+      if (typeof instruction !== "string") continue;
+      const text = scrub(instruction.trim());
+      if (text.length === 0) continue;
+      const last = messages[messages.length - 1];
+      if (last !== undefined && last.role === "user") {
+        messages[messages.length - 1] = { role: "user", content: `${last.content}\n\n${text}` };
+        continue;
+      }
+      messages.push({ role: "user", content: text });
+    }
+  };
+
   while (iterations < maxIterations) {
     if (aborted()) {
       return finish("cancelled", "The run was cancelled before the next turn.");
     }
 
     iterations += 1;
+    // Before the turn, never after: an instruction belongs to the turn it arrives for.
+    takeInstructions();
     emit({ type: "turn-start", iteration: iterations });
 
     const turn = await requestTurn();
