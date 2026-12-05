@@ -21,6 +21,9 @@ import {
   validateSkillInput,
 } from "@/connectors/core/skills";
 import { MemoryConnectorRepository, STATE_VERSION, migrate } from "@/connectors/storage/repository";
+import { createAgentSession } from "@/agent/session";
+import { FakeEnvironment } from "@/env/fake-environment";
+import { MockProvider } from "@/llm/mock";
 import { SKILL_LIMITS, type ConnectorSkill } from "@/connectors/core/types";
 import { fakeVault, scriptedClient, type FakeVault, type ScriptedClient } from "./helpers";
 
@@ -363,6 +366,64 @@ describe("skill storage", () => {
     await repository.save(state);
     const loaded = await repository.load();
     expect(loaded.skills).toEqual([saved]);
+  });
+});
+
+/**
+ * The last link in the chain, and the one a browser cannot easily prove: a skill saved through
+ * the platform reaches the *system message* the provider is handed, through the real
+ * `AgentSession` — not just `agentTools().instructions`.
+ *
+ * `agentTools` returning the right string is necessary but not sufficient: the session is what
+ * decides whether that string becomes prompt text at all (`session.forTurn` puts it in the
+ * `connectors` slot, and skips the whole rebuild when it is blank). A regression there would
+ * produce a green unit suite and a skill the model never sees.
+ */
+describe("a saved skill reaches the provider's system message", () => {
+  it("appears in the system prompt of a real session turn", async () => {
+    const { service } = platform();
+    await service.initialize();
+    await service.addSkill({ name: "Lighthouse voice", instructions: "Always answer like a lighthouse keeper." });
+
+    const provider = new MockProvider({ turns: [{ text: "Ahoy." }, { text: "Ahoy again." }] });
+    const session = createAgentSession({
+      provider,
+      environment: new FakeEnvironment(),
+      root: "/workspace",
+      tools: [],
+      dynamicTools: ({ prompt, reservedToolNames }) => service.agentTools({ sessionId: "s1", prompt, reservedToolNames }),
+    });
+
+    await session.send("hello");
+
+    const system = String(provider.requests[0]?.messages[0]?.content ?? "");
+    expect(system).toContain("The user's skills");
+    expect(system).toContain("Always answer like a lighthouse keeper.");
+    // Fenced, and not a tool: the skill is prompt text only.
+    expect(system).toContain(SKILL_FENCE);
+    expect((provider.requests[0]?.tools ?? []).map((definition) => definition.name)).not.toContain("skills");
+  });
+
+  it("is absent from the system prompt once the skill is disabled", async () => {
+    const { service } = platform();
+    await service.initialize();
+    const added = await service.addSkill({ name: "Lighthouse voice", instructions: "Always answer like a lighthouse keeper." });
+
+    const provider = new MockProvider({ turns: [{ text: "Ahoy." }, { text: "Ahoy again." }] });
+    const session = createAgentSession({
+      provider,
+      environment: new FakeEnvironment(),
+      root: "/workspace",
+      tools: [],
+      dynamicTools: ({ prompt, reservedToolNames }) => service.agentTools({ sessionId: "s1", prompt, reservedToolNames }),
+    });
+
+    await session.send("hello");
+    expect(String(provider.requests[0]?.messages[0]?.content ?? "")).toContain("lighthouse keeper");
+
+    await service.setSkillEnabled(added.id, false);
+    await session.send("again");
+    expect(String(provider.requests[1]?.messages[0]?.content ?? "")).not.toContain("lighthouse keeper");
   });
 });
 
