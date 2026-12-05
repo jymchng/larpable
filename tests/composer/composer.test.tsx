@@ -194,7 +194,11 @@ describe("the queue", () => {
     mount(<Harness running queue={queue} onMoveQueued={onMove} onRemoveQueued={onRemove} onEditQueued={onEdit} onClearQueue={onClear} />);
     const items = all("composer-queue-item");
     expect(items.map((item) => item.dataset.status)).toEqual(["running", "queued", "queued"]);
-    expect(byTestId("composer-queue").textContent).toContain("2 waiting");
+    // The "Queue · N waiting" heading was removed on request: the rows show their own state, so the
+    // count was a second, redundant rendering of it. Asserted as an absence so it cannot come back
+    // without someone editing this line deliberately.
+    expect(byTestId("composer-queue").textContent).not.toContain("waiting");
+    expect(byTestId("composer-queue").textContent).not.toContain("Queue ·");
     expect(items[0]!.querySelector('[data-testid="composer-queue-remove"]')).toBeNull();
     expect(items[2]!.textContent).toContain("1 attached");
     expect(items[1]!.textContent).toContain("plan");

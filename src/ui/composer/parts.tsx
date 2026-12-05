@@ -240,11 +240,12 @@ export function QueueList({
   };
   return (
     <section data-testid="composer-queue" aria-label="Queued messages" className="mb-1 rounded-lg border px-1.5 py-1">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-role-meta">
-          Queue · {String(pending.length)} waiting
-        </p>
-        {onClear !== undefined && pending.length > 0 ? (
+      {/* No "Queue · N waiting" heading: the list is its own explanation, and the count repeated what
+          the rows already show. The section keeps `aria-label="Queued messages"`, so the region is still
+          announced to a screen reader without a visible line above it. The clear button is the only
+          thing left in the row, so it is right-aligned rather than left where `justify-between` put it. */}
+      {onClear !== undefined && pending.length > 0 ? (
+        <div className="flex items-center justify-end gap-2">
           <IconButton
             testId="composer-queue-clear"
             label="Clear queue"
@@ -256,9 +257,9 @@ export function QueueList({
           >
             <Trash2 aria-hidden="true" />
           </IconButton>
-        ) : null}
-      </div>
-      <ol className="mt-1 space-y-1">
+        </div>
+      ) : null}
+      <ol className="mt-0.5 space-y-1">
         {queue.map((item, index) => {
           const editable = item.status === "queued";
           const isEditing = editing?.id === item.id;
