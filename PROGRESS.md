@@ -2327,9 +2327,19 @@ the bullet still backticked six names. The doc note had to become its own bullet
 | docs: six → five uncalled helpers, `decideRetry` wired | `5483bce`, `cb1aeae` | `prd09-docs-status` derives the list; it caught my stale count |
 | the ask round trip through the real loop runner | `b814e47` | turn 2's tool-result message carries the answer; 3 mutations die |
 
-**Full suite on `d7a4d43`: 274 files passed / 7 skipped, 4702 tests passed / 8 skipped, exit 0** in a pinned
-detached worktree. A suite on the `cb1aeae` tip was started after that and its numbers are reported separately
-when it finishes, because a suite result belongs to the tree it ran on.
+**Full suites, each in a pinned detached worktree at the commit named** — a suite result belongs to the tree
+it ran on, so these are listed rather than collapsed into one "suite is green" claim:
+
+| Commit | Files | Tests | Exit |
+| --- | --- | --- | --- |
+| `d7a4d43` (§12 clarification) | 274 passed / 7 skipped | 4702 passed / 8 skipped | 0 |
+| `cb1aeae` (§13.4 retry decided by policy) | 274 passed / 7 skipped | 4702 passed / 8 skipped | 0 |
+| `04b3ac6` (+ the ask round trip through the real runner) | 274 passed / 7 skipped | 4703 passed / 8 skipped | 0 |
+| `d2e5504` (+ §13.1 process termination, §9 blocked-dependant fix) | 274 passed / 7 skipped | 4709 passed / 8 skipped | 0 |
+
+The test count rises by exactly the tests each commit added and by nothing else, which is the useful part of
+listing them: a suite that stays at one number while the code changes is a suite that is not running what you
+think it is.
 
 **The join is now tested, not assumed** (`b814e47`). The gate was covered with the real runner, and the waiting
 machinery against the real host, but nothing proved a model's `ask_foreground` call actually parked the run and
