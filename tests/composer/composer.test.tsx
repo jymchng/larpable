@@ -186,12 +186,11 @@ describe("the queue", () => {
     },
   ];
 
-  it("renders statuses and wires reorder, remove, edit and clear", () => {
+  it("renders statuses and wires reorder, remove and edit", () => {
     const onMove = vi.fn();
     const onRemove = vi.fn();
     const onEdit = vi.fn();
-    const onClear = vi.fn();
-    mount(<Harness running queue={queue} onMoveQueued={onMove} onRemoveQueued={onRemove} onEditQueued={onEdit} onClearQueue={onClear} />);
+    mount(<Harness running queue={queue} onMoveQueued={onMove} onRemoveQueued={onRemove} onEditQueued={onEdit} />);
     const items = all("composer-queue-item");
     expect(items.map((item) => item.dataset.status)).toEqual(["running", "queued", "queued"]);
     // The "Queue · N waiting" heading was removed on request: the rows show their own state, so the
@@ -213,14 +212,27 @@ describe("the queue", () => {
     typeInto(byTestId<HTMLTextAreaElement>("composer-queue-edit"), "second, edited");
     click(byTestId("composer-queue-save"));
     expect(onEdit).toHaveBeenCalledWith("b", { text: "second, edited", attachments: [], mode: "plan" });
-    const clear = byTestId("composer-queue-clear");
-    expect(clear.textContent).toBe("");
-    expect(clear.getAttribute("aria-label")).toBe("Clear queue");
-    expect(clear.title).toContain("Clear queue");
-    expect(clear.querySelector("svg")).not.toBeNull();
     expect(byTestId("composer-queue").textContent).not.toContain("Sent one at a time");
-    click(clear);
-    expect(onClear).toHaveBeenCalledOnce();
+  });
+
+  it("shows one trash icon per row and none above the list", () => {
+    // User request: there were two trash icons under "Queued messages" — a "Clear queue" button
+    // alone above the rows, and the per-row remove next to Edit/Up/Down. The lone one read as a
+    // duplicate, so it is gone; what must remain is exactly one trash per removable row, in the row's
+    // own control group. Asserted as an absence *and* a count: either alone would pass with the
+    // duplicate present.
+    mount(<Harness running queue={queue} onRemoveQueued={vi.fn()} onEditQueued={vi.fn()} onMoveQueued={vi.fn()} />);
+    expect(q('[data-testid="composer-queue-clear"]')).toBeNull();
+    // Every trash in the queue region now sits inside a row that also has Edit/Up/Down.
+    const trashes = Array.from(document.querySelectorAll('[data-testid="composer-queue"] svg.lucide-trash-2'));
+    expect(trashes).toHaveLength(2);
+    for (const trash of trashes) {
+      const row = trash.closest('[data-testid="composer-queue-item"]');
+      expect(row).not.toBeNull();
+      expect(row!.querySelector('[data-testid="composer-queue-edit-button"]')).not.toBeNull();
+      expect(row!.querySelector('[data-testid="composer-queue-up"]')).not.toBeNull();
+      expect(row!.querySelector('[data-testid="composer-queue-down"]')).not.toBeNull();
+    }
   });
 
   it("cancels an edit with Escape or Cancel and saves with Ctrl+Enter", () => {

@@ -1,5 +1,37 @@
 # Progress
 
+## One trash icon under Queued messages (2026-12-05)
+
+Branch `feat/queue-single-trash` (worktree `.sxh-worktrees/queue-trash`).
+
+### What was asked
+
+"Under Queued messages there are 2 trash icons, remove the one that is NOT together with Edit, Up,
+Down icons."
+
+### What was there
+
+`QueueList` (`src/ui/composer/parts.tsx`) rendered a "Clear queue" `IconButton` in its own row above
+the list, and a per-row "Remove from queue" in the group with Edit/↑/↓ — for every queued row, so a
+two-row queue showed three trashes and a one-row queue showed the confusing pair the user described.
+
+### What changed
+
+- Removed the clear-queue button and its `onClear` prop; `Composer` loses `onClearQueue` and `App`
+  stops passing `chat.clearQueue`. `ChatController.clearQueue()` stays (public, unit-tested).
+- `/clear` and per-row removal still empty the queue; the comment in `parts.tsx` says so, so the next
+  reader does not think it became impossible.
+
+### Verification
+
+- `tests/composer/composer.test.tsx`: the old test's `composer-queue-clear` assertions are replaced by
+  "shows one trash icon per row and none above the list", which asserts the absence *and* counts the
+  remaining trashes and their containing rows.
+- Mutation: re-adding a lone `Clear queue` button above the list fails that test.
+- `bun run typecheck` and the composer suite pass (only the known `localStorage` failure in
+  `mentions.test.ts`, which fails on `main` in this environment too).
+- Production build, then the deploy verified on Netlify.
+
 ## `@` mentions of connectors, MCP servers and skills (2026-12-05)
 
 Branch `feat/connector-mentions`, worktree `.sxh-worktrees/connector-mentions`.

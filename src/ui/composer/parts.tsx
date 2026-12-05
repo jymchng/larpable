@@ -221,17 +221,14 @@ export function QueueList({
   onEdit,
   onRemove,
   onMove,
-  onClear,
 }: {
   queue: readonly QueuedMessage[];
   onEdit?: (id: string, text: string) => void;
   onRemove?: (id: string) => void;
   onMove?: (id: string, delta: -1 | 1) => void;
-  onClear?: () => void;
 }): ReactNode {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   if (queue.length === 0) return null;
-  const pending = queue.filter((item) => item.status === "queued");
   const save = () => {
     if (editing === null) return;
     const text = editing.text.trim();
@@ -242,23 +239,12 @@ export function QueueList({
     <section data-testid="composer-queue" aria-label="Queued messages" className="mb-1 rounded-lg border px-1.5 py-1">
       {/* No "Queue · N waiting" heading: the list is its own explanation, and the count repeated what
           the rows already show. The section keeps `aria-label="Queued messages"`, so the region is still
-          announced to a screen reader without a visible line above it. The clear button is the only
-          thing left in the row, so it is right-aligned rather than left where `justify-between` put it. */}
-      {onClear !== undefined && pending.length > 0 ? (
-        <div className="flex items-center justify-end gap-2">
-          <IconButton
-            testId="composer-queue-clear"
-            label="Clear queue"
-            hint="Clear queue (remove every waiting message)"
-            // Grey at rest, red on hover like the app's other trash controls; 36 px of ink (44 px hit
-            // area) on any coarse pointer, a tablet above `lg` included.
-            className="hover:bg-destructive/10 hover:text-destructive pointer-coarse:size-9"
-            onClick={onClear}
-          >
-            <Trash2 aria-hidden="true" />
-          </IconButton>
-        </div>
-      ) : null}
+          announced to a screen reader without a visible line above it.
+
+          No "Clear queue" button either (user request): it was a second trash icon, alone above the rows
+          and away from the per-row trash that Edit/Up/Down belong to, so it read as a stray duplicate
+          rather than as a shortcut. The queue is still emptyable: remove the rows one by one, or
+          `/clear`, which resets the conversation and takes the queue with it. */}
       <ol className="mt-0.5 space-y-1">
         {queue.map((item, index) => {
           const editable = item.status === "queued";

@@ -960,7 +960,6 @@ export function App() {
     onEditQueued: chat.editQueued,
     onRemoveQueued: chat.removeQueued,
     onMoveQueued: chat.moveQueued,
-    onClearQueue: chat.clearQueue,
     host: composerHost,
     service: workspaceService,
   };

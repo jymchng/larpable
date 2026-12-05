@@ -118,7 +118,6 @@ export interface ComposerHostProps {
   onEditQueued?: (id: string, submission: ComposerSubmission) => void;
   onRemoveQueued?: (id: string) => void;
   onMoveQueued?: (id: string, delta: -1 | 1) => void;
-  onClearQueue?: () => void;
   /** Why nothing can be sent (no machine, no provider). Non-null disables sending, never typing. */
   disabledReason?: string | null;
   /** Disable sending without a sentence (defaults to `disabledReason != null`). */
@@ -199,7 +198,6 @@ export function Composer({
   onEditQueued,
   onRemoveQueued,
   onMoveQueued,
-  onClearQueue,
   disabledReason = null,
   disabled: disabledProp,
   host = NO_HOST,
@@ -904,7 +902,6 @@ export function Composer({
                 })}
             {...(onRemoveQueued === undefined ? {} : { onRemove: onRemoveQueued })}
             {...(onMoveQueued === undefined ? {} : { onMove: onMoveQueued })}
-            {...(onClearQueue === undefined ? {} : { onClear: onClearQueue })}
           />
         ) : null}
         {draftNotice !== null ? (

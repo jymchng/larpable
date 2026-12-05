@@ -4,6 +4,24 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — one trash icon under Queued messages
+
+### Changed
+- **The lone "Clear queue" trash button above the queued rows is gone** (user request). There were
+  two trash icons in the queue panel: that one, on its own row, and the per-row remove sitting next
+  to Edit/↑/↓. The lone one read as a duplicate rather than as a shortcut, so the queue now has
+  exactly one trash per removable row, inside the row's own control group.
+- `QueueList` loses its `onClear` prop, the Composer loses `onClearQueue`, and `App` stops passing
+  `chat.clearQueue`. Emptying the queue still works: remove the rows, or `/clear`, which resets the
+  conversation and takes the queue with it. `ChatController.clearQueue()` itself stays — it is
+  public, unit-tested (`tests/chat-queue.test.ts`) and a plausible host action; only its composer
+  button is gone.
+
+### Why a test, not just a deletion
+A deletion cannot fail, so the test asserts both halves: `composer-queue-clear` is absent **and**
+every trash icon in the region is inside a row that also has Edit/↑/↓, counted (2 rows → 2 trashes).
+Mutation-checked by putting a loose `Clear queue` button back above the list: the test fails.
+
 ## [Unreleased] — `@` mentions of connectors, MCP servers and skills
 
 ### Added
