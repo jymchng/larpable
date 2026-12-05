@@ -2465,3 +2465,48 @@ The honest conclusion: **§21's coverage clause is met on statements and not on 
 written the tests to close the gap. Closing `worktree.ts` and `integration.ts` branch coverage is a concrete,
 worthwhile next step that I am naming rather than claiming done. Do not report PRD 09 as fully meeting §21
 without that sentence attached.
+
+## 2026-12-05 — the Netlify deploy failure: three committed symlinks with absolute targets
+
+Reported by the user mid-turn: `https://app.netlify.com/projects/larpable/deploys/6b139dbb718f7694e892bc03`
+failed. It is the same defect as the `.tooling` breakage I hit locally an hour earlier, and it was **not**
+PRD 09 logic — it was three symlinks committed by `0b68bce` ("feat(ui): mount the subagents panel as an
+inspector tab (PRD 09 §14)"):
+
+```
+node_modules   -> /root/typescript_projects/larpable/node_modules
+.tooling       -> /root/typescript_projects/larpable/.tooling
+public/distros -> /root/typescript_projects/larpable/public/distros
+```
+
+All three slipped past `.gitignore` for one reason: the rules were written with a trailing slash
+(`node_modules/`, `.tooling/`, `public/distros/`), and **a trailing slash matches directories only, never a
+symlink**.
+
+What each one did on a fresh clone (measured, not reasoned):
+
+| Path | Failure |
+| --- | --- |
+| `node_modules` | Dangling → `ls node_modules/` returns `ELOOP` (errno 40). **Netlify cannot install.** |
+| `public/distros` | Exists as a non-directory → `fetch-distros` dies with `EEXIST: mkdir .../public/distros`, because `mkdirSync(recursive: true)` raises EEXIST only for a symlink-or-file, so `prebuild` fails and `vite build` never runs. |
+| `.tooling` | Dangling → every script that re-execs under `.tooling/node/bin/node` fails (`bun run fetch:node` died on `tar: Cannot exec xz`). |
+
+Fixed in `ac8bd20` (the first two) and `946bdd6` (the third, which I found only by running the build on a
+clean clone rather than reasoning about it). The `.gitignore` rules lost their trailing slashes.
+
+**Verification, end to end, on a clean `git clone` of `origin/main` at `946bdd6`:** `bun install
+--frozen-lockfile` → 350 packages, then `bun run build` → `✓ built in 36.84s`. That is the Netlify path, and
+it is the evidence that the deploy is fixed rather than "should be".
+
+The guard (`tests/tooling-not-committed.test.ts`) is deliberately **shape-based, not name-based**: it walks
+`git ls-tree -r HEAD` for every mode-`120000` entry and asserts none has an absolute target. Fixing three
+names by hand would have left the next `git add -f` of a similar link just as invisible. A second assertion
+keeps the three ignore rules in the no-trailing-slash form. Both were mutation-checked — re-adding the
+tracked symlink, and restoring a trailing slash — and each dies with its own explanation.
+
+Cost of this detour, stated plainly: while diagnosing, `git checkout -f main` in the shared checkout replaced
+the real `node_modules` and `.tooling` with the committed self-referential symlinks, so both had to be
+re-provisioned (`bun install`, and extracting the already-downloaded, SHA-verified Node tarball by hand
+because `bun run fetch:node`'s own `tar` call hit the broken link). Nothing was lost, but the checkout was
+unusable for several minutes and the fix would have been cheaper to find with `git ls-tree -r | grep 120000`
+first.
