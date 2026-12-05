@@ -489,6 +489,68 @@ export interface AuditEvent {
   approval: ApprovalStatus;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Skills
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A reusable instruction set the user attaches to the agent, managed alongside connectors.
+ *
+ * A skill is **text, and only text**. It is the user's own standing instruction ("always write
+ * commit messages in the imperative", "cite Netlify docs for deploys"), and it reaches the model
+ * as a clearly-fenced section of the system prompt — see `buildSkillsSection` in
+ * `src/connectors/core/skills.ts`. Three properties are deliberate:
+ *
+ * - **It cannot execute anything.** A skill is not a tool: it grants no capability, calls no
+ *   connector, and cannot widen the tool set. Only `ConnectorDefinition` does that. Someone
+ *   reading this type should not be able to conclude otherwise.
+ * - **It is the user's text, not a third party's.** Skills are authored in the Connectors page by
+ *   the person whose agent this is. Unlike connector output, a skill is *meant* to be obeyed —
+ *   which is exactly why the prompt says where the text came from and marks its boundary, so a
+ *   skill cannot make itself look like it was written by the system.
+ * - **Nothing secret goes in it.** It is persisted and rendered; no field here may hold a token.
+ */
+export interface ConnectorSkill {
+  id: string;
+  /** Short label, e.g. "Conventional commits". */
+  name: string;
+  /** One line, shown in the list and in the prompt as the skill's purpose. */
+  description: string;
+  /** The instruction itself. Bounded; see SKILL_LIMITS. */
+  instructions: string;
+  /** Optional connector this skill belongs to, for grouping. Purely presentational. */
+  connectorId?: string;
+  /** A disabled skill is kept but never reaches the prompt. */
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** What the user supplies to create or edit a skill. */
+export interface SkillInput {
+  name: string;
+  description?: string;
+  instructions: string;
+  connectorId?: string;
+  enabled?: boolean;
+}
+
+/**
+ * The hard bounds on skill text.
+ *
+ * They are enforced when a skill is saved, and an over-budget skill is **refused with a reason**
+ * rather than truncated or silently dropped from the prompt later: a user who wrote an
+ * instruction and had it quietly not applied would be lied to by the system prompt's silence.
+ */
+export const SKILL_LIMITS = {
+  maxSkills: 20,
+  nameLength: 80,
+  descriptionLength: 280,
+  instructionsLength: 8000,
+  /** Total instructions characters across all enabled skills. */
+  totalInstructions: 24000,
+} as const;
+
 /** A request from the agent for the user to connect a service (PRD §16.2). */
 export interface ConnectRequest {
   id: string;

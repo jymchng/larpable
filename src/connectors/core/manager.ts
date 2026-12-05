@@ -44,8 +44,11 @@ import type {
   ConnectorConnection,
   ConnectorContext,
   ConnectorDefinition,
+  ConnectorSkill,
   ConnectorVault,
+  SkillInput,
 } from "./types";
+import { buildSkillsSection, selectSkillsForPrompt, validateSkillInput, type SkillProblem } from "./skills";
 import { createInteractionBroker, type InteractionBroker } from "../runtime/approvals";
 import { createConnectorRuntime, type AgentToolSet, type ConnectorRuntime } from "../runtime/runtime";
 import {
@@ -180,6 +183,8 @@ export function createConnectorService(options: ConnectorPlatformOptions = {}): 
       sessions: state.sessions,
       approvals: broker.pending(),
       connectRequests: broker.connectRequests(),
+      skills: state.skills,
+      disabledSkills: selectSkillsForPrompt(state.skills).heldBack,
       audit: state.audit,
       busy: Object.fromEntries(busy),
       storageWarning,
@@ -259,6 +264,78 @@ export function createConnectorService(options: ConnectorPlatformOptions = {}): 
     update((draft) => ({
       ...draft,
       connections: draft.connections.map((connection) => (connection.id === id ? stripUndefined({ ...connection, ...patch }) : connection)),
+    }));
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Skills
+  // -------------------------------------------------------------------------------------------
+  //
+  // Validation lives in `./skills.ts` (bounds, normalization, and the prompt section). Here we
+  // only persist what it approved. Note what is deliberately *absent*: no skill is ever turned
+  // into a tool, and no skill text touches the registry — a skill is prompt text, nothing else.
+
+  function requireSkill(id: string): ConnectorSkill {
+    const skill = state.skills.find((candidate) => candidate.id === id);
+    if (skill === undefined) throw new ConnectorError("CAPABILITY_NOT_FOUND", "That skill no longer exists.");
+    return skill;
+  }
+
+  /** Turn validation problems into one error the UI can show as-is. */
+  function refuse(problems: readonly SkillProblem[]): never {
+    throw new ConnectorError("INVALID_ARGUMENTS", problems.map((problem) => problem.message).join(" "), {
+      recovery: { kind: "fix-arguments" },
+    });
+  }
+
+  async function addSkill(input: SkillInput): Promise<ConnectorSkill> {
+    const checked = validateSkillInput(input, state.skills);
+    if (!checked.ok) refuse(checked.problems);
+    const at = now();
+    const skill: ConnectorSkill = { id: `skill_${randomId()}`, ...checked.value, createdAt: at, updatedAt: at };
+    update((draft) => ({ ...draft, skills: [skill, ...draft.skills] }));
+    return skill;
+  }
+
+  async function updateSkill(skillId: string, patch: Partial<SkillInput>): Promise<ConnectorSkill> {
+    const current = requireSkill(skillId);
+    // A patch is merged onto the saved skill, then re-validated in full: changing one field can
+    // put the whole thing over a budget, and the check must see the merged result.
+    const merged: SkillInput = {
+      name: patch.name ?? current.name,
+      description: patch.description ?? current.description,
+      instructions: patch.instructions ?? current.instructions,
+      enabled: patch.enabled ?? current.enabled,
+      ...(patch.connectorId ?? current.connectorId) === undefined
+        ? {}
+        : { connectorId: patch.connectorId ?? current.connectorId },
+    };
+    const checked = validateSkillInput(merged, state.skills, skillId);
+    if (!checked.ok) refuse(checked.problems);
+    const next: ConnectorSkill = { ...current, ...checked.value, updatedAt: now() };
+    update((draft) => ({ ...draft, skills: draft.skills.map((skill) => (skill.id === skillId ? next : skill)) }));
+    return next;
+  }
+
+  async function removeSkill(skillId: string): Promise<void> {
+    requireSkill(skillId);
+    update((draft) => ({ ...draft, skills: draft.skills.filter((skill) => skill.id !== skillId) }));
+  }
+
+  async function setSkillEnabled(skillId: string, enabled: boolean): Promise<void> {
+    const current = requireSkill(skillId);
+    if (current.enabled === enabled) return;
+    // Enabling is the same budget check as saving: an enable must not be able to push the prompt
+    // past its limit, and a refusal has to say so instead of quietly re-disabling.
+    if (enabled) {
+      const checked = validateSkillInput({ ...current, enabled: true }, state.skills, skillId);
+      if (!checked.ok) refuse(checked.problems);
+    }
+    update((draft) => ({
+      ...draft,
+      skills: draft.skills.map((skill) =>
+        skill.id === skillId ? { ...skill, enabled, updatedAt: now() } : skill,
+      ),
     }));
   }
 
@@ -806,11 +883,15 @@ export function createConnectorService(options: ConnectorPlatformOptions = {}): 
       return runtime.describeTool(toolName);
     },
 
+    // Skills -----------------------------------------------------------------------------------
+    addSkill,
+    updateSkill,
+    removeSkill,
+    setSkillEnabled,
+
     resolveApproval(approvalId, decision) {
       broker.resolve(approvalId, decision);
-    },
-
-    dismissConnectRequest(requestId) {
+    },    dismissConnectRequest(requestId) {
       broker.dismissConnection(requestId);
     },
 
@@ -819,7 +900,15 @@ export function createConnectorService(options: ConnectorPlatformOptions = {}): 
     },
 
     agentTools(context) {
-      return runtime.getAgentTools(context);
+      const set = runtime.getAgentTools(context);
+      // Skills ride in the same system-prompt slot as the connector section: the session has one
+      // `connectors` field, and both are per-turn model-facing context. Appending here (rather
+      // than inside the runtime) keeps the runtime ignorant of skills — and means skills reach
+      // the model even when the user has no connectors at all, which is the common case.
+      const skills = buildSkillsSection(state.skills);
+      if (skills === "") return set;
+      const instructions = set.instructions.trim() === "" ? skills : `${set.instructions.trim()}\n\n${skills}`;
+      return { ...set, instructions };
     },
 
     async dispose() {

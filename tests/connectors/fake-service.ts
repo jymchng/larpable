@@ -20,12 +20,14 @@ import type {
   ConnectorToolInfo,
   ConnectorView,
   PendingConnection,
+  SkillInput,
   UpdateConnectorInput,
 } from "../../src/connectors/core/service";
 import type {
   ApprovalDecision,
   CapabilityDefinition,
   ConnectorConnection,
+  ConnectorSkill,
 } from "../../src/connectors/core/types";
 
 export function capability(
@@ -84,6 +86,8 @@ export function emptySnapshot(): ConnectorsSnapshot {
     sessions: {},
     approvals: [],
     connectRequests: [],
+    skills: [],
+    disabledSkills: [],
     audit: [],
     busy: {},
     storageWarning: null,
@@ -233,6 +237,38 @@ export function createFakeService(initial: Partial<ConnectorsSnapshot> = {}): Fa
       fake.set({ sessions: { ...fake.snapshot.sessions, [sessionId]: { disabledConnections } } });
     }),
     describeTool: vi.fn((toolName: string) => fake.tools[toolName] ?? null),
+    // Skills -----------------------------------------------------------------------------------
+    addSkill: vi.fn(async (input: SkillInput) => {
+      const at = 1_000 + counter++;
+      const skill: ConnectorSkill = {
+        id: `skill-${String(counter)}`,
+        name: input.name,
+        description: input.description ?? "",
+        instructions: input.instructions,
+        enabled: input.enabled !== false,
+        ...(input.connectorId === undefined ? {} : { connectorId: input.connectorId }),
+        createdAt: at,
+        updatedAt: at,
+      };
+      fake.set({ skills: [skill, ...fake.snapshot.skills] });
+      return skill;
+    }),
+    updateSkill: vi.fn(async (skillId: string, patch: Partial<SkillInput>) => {
+      const current = fake.snapshot.skills.find((skill) => skill.id === skillId);
+      if (current === undefined) throw new ConnectorError("CAPABILITY_NOT_FOUND", "That skill no longer exists.");
+      const next: ConnectorSkill = { ...current, ...patch, updatedAt: current.updatedAt + 1 };
+      fake.set({ skills: fake.snapshot.skills.map((skill) => (skill.id === skillId ? next : skill)) });
+      return next;
+    }),
+    removeSkill: vi.fn(async (skillId: string) => {
+      fake.set({ skills: fake.snapshot.skills.filter((skill) => skill.id !== skillId) });
+    }),
+    setSkillEnabled: vi.fn(async (skillId: string, enabled: boolean) => {
+      fake.set({
+        skills: fake.snapshot.skills.map((skill) => (skill.id === skillId ? { ...skill, enabled } : skill)),
+      });
+    }),
+
     resolveApproval: vi.fn((approvalId: string, _decision: ApprovalDecision) => {
       fake.set({ approvals: fake.snapshot.approvals.filter((item) => item.id !== approvalId) });
     }),

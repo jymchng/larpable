@@ -29,6 +29,8 @@ import type {
   ConnectRequest,
   AccountIdentity,
   ConnectionAuthType,
+  ConnectorSkill,
+  SkillInput,
 } from "./types";
 
 /** A connector as the UI sees it: the definition minus its client factory. */
@@ -121,6 +123,16 @@ export interface ConnectorsSnapshot {
   approvals: readonly ApprovalRequest[];
   /** Requests from the agent for the user to connect something. */
   connectRequests: readonly ConnectRequest[];
+  /** The user's saved skills, newest first. Only enabled ones reach the prompt. */
+  skills: readonly ConnectorSkill[];
+  /**
+   * Enabled skills that are *not* in the prompt because the set is over budget, with the reason.
+   *
+   * Skills are stored as the user saved them and validated on write, so this is normally empty;
+   * it becomes non-empty if the bounds themselves are lowered later, and the UI must say so
+   * rather than let the user believe an instruction is active.
+   */
+  disabledSkills: readonly { skillId: string; name: string; reason: string }[];
   /** Most recent first, bounded. */
   audit: readonly AuditEvent[];
   /** Keyed by connector id or connection id. */
@@ -174,6 +186,21 @@ export interface ConnectorService {
    */
   describeTool(toolName: string): ConnectorToolInfo | null;
 
+  // Skills -------------------------------------------------------------------------------------
+  /**
+   * Save a skill. Rejects with a `ConnectorError` (`INVALID_ARGUMENTS`) carrying every problem when
+   * the text is out of bounds — see `validateSkillInput`. Nothing is truncated.
+   */
+  addSkill(input: SkillInput): Promise<ConnectorSkill>;
+  /** Same validation as {@link addSkill}; the id, `createdAt` and any omitted field are kept. */
+  updateSkill(skillId: string, patch: Partial<SkillInput>): Promise<ConnectorSkill>;
+  removeSkill(skillId: string): Promise<void>;
+  /**
+   * Turn a skill on or off without deleting it. An over-budget skill stays saved and enabled
+   * until the user acts: `getSnapshot().disabledSkills` lists what is being held back and why.
+   */
+  setSkillEnabled(skillId: string, enabled: boolean): Promise<void>;
+
   // Interactions -------------------------------------------------------------------------------
   /** UI only. See the file comment. */
   resolveApproval(approvalId: string, decision: ApprovalDecision): void;
@@ -182,4 +209,4 @@ export interface ConnectorService {
 }
 
 /** Re-exported for UI convenience. */
-export type { AuthenticationDefinition, ApprovalRequest, AuditEvent, ConnectRequest };
+export type { AuthenticationDefinition, ApprovalRequest, AuditEvent, ConnectRequest, ConnectorSkill, SkillInput };

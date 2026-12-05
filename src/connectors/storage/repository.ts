@@ -21,10 +21,19 @@ import type {
   CapabilityDefinition,
   ConnectorConnection,
   AuthenticationDefinition,
+  ConnectorSkill,
 } from "../core/types";
 import type { CapabilityPermissions, SessionSelection } from "../core/service";
-import { PERMISSION_CATEGORIES } from "../core/types";
+import { PERMISSION_CATEGORIES, SKILL_LIMITS } from "../core/types";
 
+/**
+ * Deliberately still 1 although `skills` was added after 1 shipped.
+ *
+ * `migrate` *validates* rather than upgrades: adding a field that a v1 state simply lacks is
+ * backward compatible, so bumping the version would do nothing except discard every existing
+ * connector and connection on the next load (migrate treats an unknown version as empty). Bump it
+ * only for a change that cannot be read as "the old state, missing a field".
+ */
 export const STATE_VERSION = 1;
 /** Bounded so a busy agent cannot grow storage without limit. */
 export const MAX_AUDIT_EVENTS = 500;
@@ -51,10 +60,15 @@ export interface ConnectorsState {
   audit: AuditEvent[];
   /** Legacy imports already done, so a deleted import is not re-imported. */
   migrated: string[];
+  /**
+   * The user's skills. Added after version 1 shipped, so `migrate` fills it with `[]` for a state
+   * saved before it existed — see the note on `STATE_VERSION`.
+   */
+  skills: ConnectorSkill[];
 }
 
 export function emptyState(): ConnectorsState {
-  return { version: STATE_VERSION, connectors: [], connections: [], permissions: {}, sessions: {}, audit: [], migrated: [] };
+  return { version: STATE_VERSION, connectors: [], connections: [], permissions: {}, sessions: {}, audit: [], migrated: [], skills: [] };
 }
 
 export interface ConnectorRepository {
@@ -196,6 +210,33 @@ function readAudit(value: unknown): AuditEvent | null {
 }
 
 /**
+ * A skill as stored, validated like the rest of the state.
+ *
+ * Bounds are enforced here too, and an over-long record is **dropped** rather than trimmed: the
+ * same rule as on write, applied to untrusted storage. A truncated skill would appear active in
+ * the UI while the prompt carried a different instruction.
+ */
+function readSkill(value: unknown): ConnectorSkill | null {
+  if (!isRecord(value)) return null;
+  if (!isString(value.id, 128) || !SAFE_KEY.test(value.id)) return null;
+  if (!isString(value.name, SKILL_LIMITS.nameLength) || value.name.trim() === "") return null;
+  if (!isString(value.instructions, SKILL_LIMITS.instructionsLength) || value.instructions.trim() === "") return null;
+  if (!isTime(value.createdAt) || !isTime(value.updatedAt)) return null;
+  return {
+    id: value.id,
+    name: value.name,
+    description: isString(value.description, SKILL_LIMITS.descriptionLength) ? value.description : "",
+    instructions: value.instructions,
+    ...(isString(value.connectorId, 64) && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value.connectorId)
+      ? { connectorId: value.connectorId }
+      : {}),
+    enabled: value.enabled !== false,
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+/**
  * Bring any stored value to the current version, dropping whatever does not validate.
  *
  * Version 0 is "nothing stored yet". Unknown future versions are treated as empty rather than
@@ -245,7 +286,22 @@ export function migrate(raw: unknown): ConnectorsState {
     : [];
   const migrated = Array.isArray(raw.migrated) ? raw.migrated.filter((item): item is string => isString(item, 100)) : [];
 
-  return { version: STATE_VERSION, connectors: [...unique.values()], connections, permissions, sessions, audit, migrated };
+  // Absent in a state saved before skills existed; `[]` is the correct reading of that, not a
+  // reason to discard the rest of the state.
+  const skills = Array.isArray(raw.skills)
+    ? raw.skills.map(readSkill).filter((skill): skill is ConnectorSkill => skill !== null).slice(0, SKILL_LIMITS.maxSkills)
+    : [];
+
+  return {
+    version: STATE_VERSION,
+    connectors: [...unique.values()],
+    connections,
+    permissions,
+    sessions,
+    audit,
+    migrated,
+    skills,
+  };
 }
 
 /** Deep copy through JSON: state contains only plain data. */
