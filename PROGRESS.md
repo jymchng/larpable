@@ -1,5 +1,74 @@
 # Progress
 
+## Users can add Skills to Connectors (2026-12-05)
+
+Branch `feat/connector-skills` (commits `610d05b` … `a6240dc`), fast-forwarded onto `main` as
+`a6240dc`.
+
+### What was asked, and what the codebase already had
+
+"Enable users to add Skills to the Connectors." No PRD covered it. What existed was
+`src/ui/plugins.tsx`: a "Prompt skills" list of `{name, instructions}` in localStorage whose own copy
+said *"This is not runtime executable skill support"* — and which was wired to nothing. `PluginsScreen`
+is not rendered anywhere, and nothing read `larpable.plugins.v1` except the MCP-endpoint migration. So
+a saved prompt skill had never reached a model. That was the gap: not a UI, but a path from saved text
+to the system prompt.
+
+### The design decision: a skill is text, and the prompt is the whole feature
+
+`ConnectorSkill` is deliberately not a tool. It cannot add a capability, call a connector or change a
+permission; it never becomes an `AgentTool`. What it does is reach the model as a
+`# The user's skills` system-prompt section, built by `buildSkillsSection`
+(`src/connectors/core/skills.ts`) and appended by `platform.agentTools` to the same `connectors` slot
+the connector section uses — so skills work with **zero connectors**, which is the common case.
+
+Three rules keep that section honest, and each is there because the alternative is a silent lie:
+
+1. **Refused, never truncated.** `validateSkillInput` bounds name, description, instructions, count and
+   total length; over budget is a rejection that states the real size. `migrate` drops a stored record
+   that fails validation rather than trimming it — a truncated skill would look active in the UI while
+   the prompt carried different text.
+2. **The fence cannot be closed from inside.** User text is wrapped in `﹏skill-text` and the marker is
+   substituted *inside* the text before wrapping, the preview-snapshot technique. A worker found the
+   heading (`name`/`description`) was interpolated undefanged; it could not produce a bare marker line
+   only because validation collapses whitespace, so the header is now defanged too rather than relying
+   on a rule in another module. Verified by mutation.
+3. **A skill cannot make the agent claim what it cannot show.** The section says so, so "always answer
+   confidently" cannot override the truthfulness rules the prompt puts last.
+
+A saved-but-inactive skill is surfaced (`disabledSkills`), never left silent.
+
+`STATE_VERSION` was **not** bumped: `migrate` validates rather than upgrades, so a bump would have
+discarded every existing connector and connection. Documented at the constant and in `docs/connectors.md`.
+
+### How it was verified
+
+- **Core suite** (`tests/connectors/skills.test.ts`, 31 tests): the pure rules, the untrusted-storage
+  reading, and the prompt path with zero connectors. **UI suite** (`ui-skills.test.tsx`, 12 tests):
+  add/edit/toggle/delete, refusal-not-truncation, the held-back warning, error surfacing.
+- **Full connector suite: 438 passed** (20 files) — the 407 that existed plus the 31 new.
+- **The two links a unit test cannot reach, closed explicitly.** `agentTools` returning the right
+  string is not the same as the model seeing it, so two tests drive a real `AgentSession` with a
+  `MockProvider` and assert on the **system message**: the skill is there, and is gone once disabled.
+  Both verified by mutation — stubbing the session's `connectors` slot makes both fail.
+- **Real browser** (`scripts/probe-skills-browser.mjs`, real Chromium): added a skill through the form,
+  read it out of the **real IndexedDB**, reloaded, confirmed the service restored it, and built the
+  prompt section from what was actually persisted. Measured: `rowsAfterAdd: 1`,
+  `rowsAfterReload: 1`, `promptSectionHasMarker: true`, `fenceCount: 2`.
+- `docs/connectors.md` gained a Skills section; `tsc` passed via the commit hook on every commit.
+
+### Not proven, and not claimed
+
+- **The end-to-end turn where the model receives the skill text over HTTP in the app.** The browser
+  probe deliberately stops before sending a chat message: the chat surface needs the guest booted
+  (workspace nav is disabled until `machineReady`), which is minutes and unrelated to skills. The
+  model-facing half is the `AgentSession` integration above and the `dynamicTools` wiring in
+  `use-agent-chat.ts:270`; the chain is proved in pieces, never in one live request.
+- **MCP prompts are not surfaced as skills.** `ConnectorClient.getPrompt` exists but nothing exposes it
+  in the UI, so a server's prompts cannot yet be adopted as a skill. That would be a separate feature
+  with its own trust question (third-party text that *is* meant to be obeyed — the opposite of
+  connector output).
+
 ## git is now acquired at boot, the way Bun is (2026-12-05)
 
 Branch `feat/git-provision-boot`, commit `a39c45e`.
