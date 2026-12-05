@@ -116,14 +116,19 @@ Not implemented, stated plainly rather than implied:
 - **No Worker-host path.** A real Worker pool would post the `INSTRUCTION` command `instruct` already
   returns; `worker-protocol.ts` validates it. That translation is unbuilt because no Worker host exists
   (§6's deviation).
-- **Six exported helpers in `cancellation.ts` have no caller anywhere in `src/`**: `recordWorkerFailure`,
-  `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`, `summariseEvent`. They are
-  well-documented, well-argued decisions — and nothing consumes them, because the host implements the same
-  policies directly on its own types.
+- **Five exported helpers in `cancellation.ts` have no caller anywhere in `src/`**: `recordWorkerFailure`,
+  `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`, `summariseEvent`. They are well-documented,
+  well-argued decisions — and nothing consumes them, because the host implements the same policies directly on
+  its own types.
+
+  **`decideRetry` used to be on this list and no longer is.** The host's crash path now calls it and passes the
+  decision through to the `worktree-preserved` reason, which used to assert "this run must not be retried
+  automatically" as prose with nothing computing it. That sentence is now produced by the module that owns the
+  rule, so §13.4's retry clause holds by policy instead of by inaction.
 
   **They are redundant, not a hidden bug.** Measured rather than assumed: for an ordinary crash the planner
-  (`decideRetry` via `recordWorkerFailure`) refuses to retry with code `non-idempotent` and reconciles the
-  task to `failed`, and the host's own crash path also settles it as failed and retries nothing. The two agree
+  (`decideRetry`, now called directly by the host) refuses to retry with code `non-idempotent`, and the
+  host's crash path settles the task as failed. The two agree on the case that matters. The two agree
   on the case that matters, and §13.4's "do not automatically rerun potentially non-idempotent operations" is
   satisfied by both — by the planner's refusal and by the host's inaction. What is missing is not a decision
   but a single implementation: `cancellation.ts` was written before the host existed and its types (`TaskNode`,

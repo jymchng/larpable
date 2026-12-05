@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSubagentHost, slugFor, type InstructionInbox, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
 import type { GitPort } from "../src/agent/worktree";
+import { decideRetry } from "@/agent/cancellation";
 
 /** A result that classifies as `completed`: real work, passing tests. */
 function completedOutcome(overrides: Partial<RunnerOutcome> = {}): RunnerOutcome {
@@ -724,6 +725,22 @@ describe("worktree preservation on every terminal path (§8.3, §13.1, §13.4)",
     expect(preserved[0]?.reason).toMatch(/crashed/);
     expect(preserved[0]?.reason).toContain("provider exploded");
     expect(preserved[0]?.reason).not.toMatch(/is not merged/);
+
+    /**
+     * §13.4's retry rule must be *computed* on this path, not recited.
+     *
+     * The wording used to say "this run must not be retried automatically" and nothing evaluated any rule, so
+     * deleting `cancellation.ts`'s retry policy would have left the sentence intact. These assertions fail if
+     * the host stops calling `decideRetry`: the reason would fall back to static prose and lose the module's
+     * own explanation, which names the non-idempotency refusal rather than gesturing at "automatic".
+     */
+    expect(preserved[0]?.reason).toMatch(/not retried/);
+    expect(preserved[0]?.reason).toMatch(/non-idempotent/);
+    // And the decision is the module's default for unproven work, not a hard-coded sentence.
+    expect(decideRetry({ taskId: "t1", attemptsMade: 1 })).toMatchObject({
+      retry: false,
+      code: "non-idempotent",
+    });
   });
 
   it("records a cancelled run's worktree as preserved, with a cancellation reason (§13.1)", async () => {

@@ -123,10 +123,12 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   tree, so a newly opened row shows nothing for a moment — the pane renders *nothing* in that window rather than
   "no changes". The limit: a task that ran **without a branch** (§8 cannot be honoured without a repository)
   cannot be diffed this way, and says so instead of running git against the wrong thing.
-- **Six `cancellation.ts` exports have no caller in `src/`** (measured with a positive control):
-  `recordWorkerFailure`, `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`,
-  `summariseEvent`. §13.4's worker-failure reconciliation is therefore not in the call path. Nothing retries
-  automatically, which satisfies §13.4's retry clause by inaction rather than by policy.
+- **Five `cancellation.ts` exports have no caller in `src/`** (measured with a positive control):
+  `recordWorkerFailure`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`, `summariseEvent`.
+  §13.4's worker-failure *reconciliation* is therefore not in the call path.
+- **`decideRetry` is wired**, so §13.4's retry clause holds by policy rather than by inaction: the host's
+  crash path computes the decision (`attemptsMade: 1`, idempotency unclaimed) and the preserved-worktree
+  reason quotes it, where the sentence used to assert "must not be retried" with nothing backing it.
 
   Measured, not assumed: for an ordinary crash the planner refuses a retry (code "non-idempotent") and
   reconciles the task to failed, and the host's own crash path settles it as failed and retries nothing. So

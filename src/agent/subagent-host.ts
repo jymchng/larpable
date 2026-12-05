@@ -53,6 +53,7 @@
 import { OrchestrationGate, describeDependencyProblems, type OrchestrationTask } from "@/agent/orchestration";
 import { createTaskRegistry, type RegistryTask, type TaskRegistry, type TaskSpec } from "@/agent/task-registry";
 import { classifyResult, describeResult, type SubagentResult, type SubagentTestReport } from "@/agent/subagent-result";
+import { decideRetry, type RetryDecision } from "@/agent/cancellation";
 import { instructionCommand, startCommand, type WorkerCommand } from "@/agent/worker-protocol";
 import { allocateWorktree, planCleanup, type GitPort, type ProvisionPort, type WorktreePlan } from "@/agent/worktree";
 
@@ -577,7 +578,21 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
         // surfaces as a rejection (`AbortError`, or a provider's "request aborted"), and recording that as
         // "the subagent crashed (The operation was aborted)" would send a reader hunting a bug that is not
         // there. The task's own settlement is untouched by this choice.
-        record(controller.signal.aborted ? { kind: "cancelled" } : { kind: "crashed", detail: reason });
+        /**
+         * §13.4's retry rule, computed by the module that owns it instead of restated here.
+         *
+         * The previous version of this line told the reader "this run must not be retried automatically" in
+         * prose, which was true but unbacked: nothing computed it, so a change to the rule in
+         * `cancellation.ts` would have left this sentence quietly lying. `attemptsMade: 1` because the crash
+         * *is* one attempt. `idempotent` is deliberately omitted: the module treats an absent claim as
+         * non-idempotent work, which is the conservative direction and the one §13.4 asks for.
+         */
+        const retry = decideRetry({ taskId: task.id, attemptsMade: 1 });
+        record(
+          controller.signal.aborted
+            ? { kind: "cancelled" }
+            : { kind: "crashed", detail: reason, retry },
+        );
         settle(task.id, false, reason);
         return;
       }
@@ -854,7 +869,12 @@ type WorkerEventForStart = { type: "STARTED"; taskId: string };
  */
 type WorktreeEnding =
   | { kind: "completed"; changedFiles: number }
-  | { kind: "crashed"; detail: string }
+  /**
+   * `retry` is carried rather than recomputed because this type is constructed where the crash happens and
+   * read where its wording is written, and those are different functions. Passing the decision means the
+   * sentence a reader sees is the one the rule produced, not a second opinion written by hand.
+   */
+  | { kind: "crashed"; detail: string; retry: RetryDecision }
   | { kind: "cancelled" }
   | { kind: "unknown" };
 
@@ -869,7 +889,7 @@ type WorktreeEnding =
 function preserveReasonFor(worktree: WorktreePlan, ending: Exclude<WorktreeEnding, { kind: "completed" }>): string {
   switch (ending.kind) {
     case "crashed":
-      return `The subagent crashed (${ending.detail}). Its worktree "${worktree.path}" on branch "${worktree.branch}" is preserved for inspection rather than deleted (§13.4: a crashed worker's worktree is kept, and this run must not be retried automatically).`;
+      return `The subagent crashed (${ending.detail}). Its worktree "${worktree.path}" on branch "${worktree.branch}" is preserved for inspection rather than deleted (§13.4: a crashed worker's worktree is kept). ${ending.retry.retry ? `It will be retried: ${ending.retry.reason}` : `It is not retried: ${ending.retry.reason}`}`;
     case "cancelled":
       return `The task was cancelled while it was running. Its worktree "${worktree.path}" on branch "${worktree.branch}" is preserved for inspection (§13.1: cancellation preserves the worktree), and nothing in it was integrated.`;
     case "unknown":
