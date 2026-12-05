@@ -121,6 +121,19 @@ Not implemented, stated plainly rather than implied:
   well-argued decisions — and nothing consumes them, because the host implements the same policies directly on
   its own types.
 
+  **Why each specifically cannot be wired without inventing a consumer** (checked one at a time, not as a
+  class): `recordWorkerFailure` reconciles *a fleet* of tasks one crashed worker had claimed, and §6 makes this
+  host an injected in-process runner that executes exactly one task per invocation — the argument
+  (`assignedTaskIds`) has no source. `sendInstruction` is the only caller-facing half of §12 and the host's
+  `instruct` already enforces the same rules on its own vocabulary, minus the sender check, because `instruct`
+  has no sender parameter: a subagent cannot reach `send_subagent_instruction` at all (`subagentTools` is gated
+  on `context.subagents`, which `subagent-runner.ts` sets to `null`), so the peer-to-peer refusal has no input
+  to refuse. `reviewEvents`/`requiresForegroundDecision`/`summariseEvent` all take the `AgentEvent` union, and
+  **nothing in `src/` constructs an `AgentEvent`** — the run path reports `SubagentProgress` and the host's own
+  `question` event instead. The precedent for the opposite outcome exists: `planCancellation` and
+  `planFailureIsolation` *are* wired, through an adapter (`snapshot().map(toTaskNode)` in `task-registry.ts`),
+  which is exactly the refactor the remaining five need and it changes no behaviour.
+
   **`decideRetry` used to be on this list and no longer is.** The host's crash path now calls it and passes the
   decision through to the `worktree-preserved` reason, which used to assert "this run must not be retried
   automatically" as prose with nothing computing it. That sentence is now produced by the module that owns the
