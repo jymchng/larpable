@@ -148,15 +148,22 @@ Deploy, from the service directory (the `app.yaml` above is the whole configurat
 
 ```bash
 cd services/auth
-wasmer app deploy
+wasmer app deploy                      # alias: wasmer deploy
 ```
 
-Or create-then-deploy the first time:
+The deploy used for the live app names the owner and app explicitly and builds on Wasmer's
+side rather than locally, which is what `scripts/enable-google-signin.sh` runs too:
+
+```bash
+cd services/auth
+wasmer deploy --owner bnbchad90 --app-name larpable-auth --non-interactive --build-remote
+```
+
+Creating the app the first time:
 
 ```bash
 cd services/auth
 wasmer app create --name larpable-auth --owner bnbchad90 --use-local-manifest
-wasmer app deploy
 ```
 
 `AUTH_PUBLIC_URL` must be the bare origin Google redirects back to, and the service refuses to
@@ -270,6 +277,19 @@ the app must show the row disabled with the reason rather than sending people to
    Both must be set together. Half a client is a typo, not a configuration: `readConfig()` in
    `src/config.js` refuses to start rather than calling it "not configured" and hiding the
    mistake behind a polite message.
+
+   A secret is **inert until the app is redeployed** — the process reads it at boot. And a
+   `GOOGLE_CLIENT_*` entry under `env:` in `app.yaml` *shadows* a secret of the same name, so
+   never "fix" a missing client by putting the literal there. `scripts/enable-google-signin.sh`
+   is the one command that does all of it correctly:
+
+   ```bash
+   ./scripts/enable-google-signin.sh <client-id> <client-secret>
+   ```
+
+   It refuses an `app.yaml` that shadows the secret, refuses what looks like a secret pasted
+   into the id argument, re-deploys, and then verifies the running service rather than trusting
+   the CLI's exit code. The steps below are what it does, for doing by hand.
 
 4. **Verify** — the first command must now say `"available":true`, and the second must be
    `ok:true` with `"google":"configured"`:
