@@ -29,6 +29,7 @@ These are real work, reviewed enough to report, and each states its own limits.
 | `feat/prd09-details-instruct` | `19a92ef` | §14.2/§14.3/§14.5: `host.activity()` (the registry used to *drop* progress after setting status), per-task detail view with description/progress/tool calls/tests/result, activity compression, and an instruct control. No merge button; a test asserts none appears. Full suite on the branch: 4573 passed, exit 0. | §14.5 "inspect diffs" is still missing — no hunk renderer exists. This branch's instruct control surfaces the §12 gap honestly ("Accepted into the task's channel. Nothing delivers it yet (§12).") and becomes fully useful only when merged **together with** `feat/prd09-instruction-delivery`. |
 | `fix/subagent-crash-worktree-preserved` | `3123f9c` | §13.4: a crashed run's worktree is now recorded through `planCleanup`. Previously the throw path `return`ed before the preserve block, so nothing was recorded. 8 mutations, all killed. | Touches `subagent-host.ts`, so it will conflict textually with the other two branches. Merge order matters. |
 | `evidence/prd09-guest-git` | `59af052` | **Real Unkernel guest proof of the git probe**, and it found three real defects. | See below — this is the most important unmerged branch. |
+| `prd09-deps-sharing` | `12774d1` | §8.5 groundwork for the dependency problem below: `DependencySharing` on `WorktreePlan`, `discoverSharedDependencies` over `git status --ignored=matching --porcelain -z`, path guards, `ProvisionPort`/`environmentProvisionPort`, `provisionDependencies`. | **PARTIAL AND UNVERIFIED.** Committed before any typecheck or test run, at the point work was halted. `allocateWorktree` accepts the input but never calls `provisionDependencies`, so `planWorktree` still returns `DEPENDENCIES_NOT_ATTEMPTED`; the runner is not wired to it; there are **zero tests** and no mutation table. Expect it not to compile as a feature. Treat as a sketch, not a change. |
 | `test/subagent-host-subscribe`, `test/inspector-agents-tab` | `9ede30b`, `deb0e9b` | Test-only branches; the host-subscribe tests are already cherry-picked onto main as part of `39c39d2`. | The inspector-tab tests were cherry-picked too. |
 
 ## The three real defects found in a real guest (unfixed on `main`)
@@ -54,7 +55,8 @@ before it could be.
   narrow piece is now proved (the git probe above, and it found bugs). The rest — a foreground agent
   delegating, three subagents in three worktrees, results integrated — is proved only in tests over fake git
   ports, `FakeEnvironment` and scripted runners.
-- **A fresh worktree cannot run this repo's tests.** `git worktree add` copies tracked files only, so
+- **A fresh worktree cannot run this repo's tests.** (Work on this was in progress: `prd09-deps-sharing`
+  above is its unfinished beginning.) `git worktree add` copies tracked files only, so
   `node_modules` is absent; every subagent's test commands fail, so no delegated task can produce test
   evidence, and §8.6's "report tests executed" is structurally unsatisfiable. §8.5 (shared dependency
   directories, and the locking that stops concurrent installs corrupting them) is not implemented.
