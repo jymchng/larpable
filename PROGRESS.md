@@ -2619,3 +2619,25 @@ The failure was not randomness: hours earlier I had confirmed that a *bad* `--co
 is more dangerous than an empty one because the number looks plausible. Rule adopted: **a coverage figure is
 meaningless without the test selection that produced it, and the honest selection is the whole suite filtered
 by file.** `docs/prd09-handoff.md` is corrected to the same numbers.
+
+## 2026-12-05 — the live browser run: the key is valid but its budget is spent (measured, not recalled)
+
+`docs/prd09-implementation-plan.md` has recorded "the OpenRouter key is exhausted" as the blocker for the
+end-to-end browser run since earlier today. Repeatedly asserted from memory, never re-measured — so measured
+now, against the actual key the dev server reads (`.env.local`, `LARPABLE_OPENROUTER_DEFAULT_API_KEY`):
+
+```
+GET https://openrouter.ai/api/v1/key  →  200
+{"label":"sk-or-v1-9a0...18d", "limit":0.01, "limit_remaining":0,
+ "budgets":[{"scope":"key_limit","limit_usd":0.01,"spend_usd":0.01170258,"remaining_usd":-0.0017}]}
+```
+
+So the key **authenticates** and is **over its $0.01 key limit** (`limit_remaining: 0`, spend $0.0117).
+That is the whole blocker: an OAuth/401-style "bad key" story would have been wrong, and so would "the code
+cannot do it". To run the browser proof, raise or replace that key limit — nothing in the repository needs to
+change.
+
+Note on how this was nearly mis-measured: `env | grep OPENROUTER` shows **nothing** and a curl "with the
+env var" returns **401**, because the key is not exported into the agent's shell — it lives in `.env.local`.
+Reading the 401 as "there is no key" would have been an absence conclusion from the wrong configuration,
+which is the same mistake as instance 6 in my honesty notes.
