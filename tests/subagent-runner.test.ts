@@ -26,7 +26,7 @@ import {
 } from "../src/agent/subagent-runner";
 import { MockProvider } from "../src/llm/mock";
 import { FakeEnvironment } from "../src/env/fake-environment";
-import type { GitPort, WorktreePlan } from "../src/agent/worktree";
+import { DEPENDENCIES_NOT_ATTEMPTED, type GitPort, type WorktreePlan } from "../src/agent/worktree";
 import type { SubagentProgress, SubagentTask } from "../src/agent/subagent-host";
 import { createSubagentHost, type SubagentHost } from "../src/agent/subagent-host";
 import { MAX_EVENT_TEXT } from "../src/agent/worker-protocol";
@@ -46,6 +46,9 @@ function worktree(path = `${WORKSPACE}/.worktrees/task1-add-a-heading`): Worktre
     branch: `agent/task1-add-a-heading`,
     baseRef: "HEAD",
     command: ["worktree", "add", "-b", "agent/task1-add-a-heading", path, "HEAD"],
+    // §8.5 sharing is a required field on the plan so "not provisioned" cannot be spelled as "absent".
+    // These tests are about the runner, not provisioning, so the honest value is "nothing was attempted".
+    dependencies: DEPENDENCIES_NOT_ATTEMPTED,
   };
 }
 
