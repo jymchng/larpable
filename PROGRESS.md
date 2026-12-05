@@ -2510,3 +2510,39 @@ re-provisioned (`bun install`, and extracting the already-downloaded, SHA-verifi
 because `bun run fetch:node`'s own `tar` call hit the broken link). Nothing was lost, but the checkout was
 unusable for several minutes and the fix would have been cheaper to find with `git ls-tree -r | grep 120000`
 first.
+
+## 2026-12-05 — "revive the agents in `.claude/worktrees/`": surveyed, and there is nothing to revive
+
+The goal's wording points at `.claude/worktrees/`, so I finally examined it rather than assuming it held
+PRD 09 work. Surveyed all 11 worktrees by `HEAD`, commits ahead of `origin/main`, and working-tree status:
+
+| Worktree | HEAD | Ahead of main | Uncommitted |
+| --- | --- | --- | --- |
+| `agent-a0e4c9dc70ad70f80` | `600f1f8` | **1** — `feat(gateway): … port-<n> preview route (PRD 07 phase 1A)` | `node_modules` symlink only |
+| `agent-a1f977d1d1dfa3da8` | `efc2695` | **1** — `feat(ports): workspace port discovery … (PRD 07 phase 1)` | `node_modules` symlink only |
+| `agent-a36ae4498d1662291` | `a89e133` | 0 | scratch: `.git-commit-msg.txt`, `.scratch-shots.ts`, `.shots-sidebar/` |
+| `prd-07` | `df9465b` | 0 | 8 modified, 3 untracked |
+| `prd-08` | `df9465b` | 0 | 2 untracked |
+| `prd-09` | `df9465b` | 0 | 2 untracked |
+| the other five | `df9465b` | 0 | clean |
+
+**No PRD 09 work is stranded there.** The only unique commits are PRD 07 (ports and the gateway), which are
+not this goal. Every PRD 09-era worktree sits on `df9465b`, which is 177 commits behind `origin/main` and
+whose content is already superseded.
+
+`prd-09` does carry an untracked `src/agents/` — **plural** — that main has no equivalent of:
+
+```
+src/agents/types.ts     213 lines   SubagentStatus = PENDING|QUEUED|INITIALIZING|RUNNING|WAITING|COMPLETED|FAILED|CANCELLED
+src/agents/settings.ts  115 lines   an "Agents" settings model with isolatedWorktrees:true forced
+```
+
+It is a **parallel, abandoned design**, not unfinished work to salvage: main implements the same model as
+`src/agent/orchestration.ts` + `SubagentPreferences` in `src/ui/preferences.ts`, under singular `agent/`,
+with the same status set, the same "worktrees always on" rule, and the same clamp-don't-reject validation —
+all of it wired into a call path and covered by the suite. Reviving it would mean a second orchestration
+model for the same PRD. Recorded here so the next reader does not re-litigate it: **checked, superseded,
+deliberately not revived.**
+
+One thing did come out of the survey, and it is not PRD 09: `.claude/` is untracked in the shared checkout
+while `prd-07` holds 8 modified files. That is a separate goal's business and I have left it untouched.
