@@ -1,5 +1,85 @@
 # Progress
 
+## git is now acquired at boot, the way Bun is (2026-12-05)
+
+Branch `feat/git-provision-boot`, commit `a39c45e`.
+
+### What was asked, and the one thing that had to be checked first
+
+"Install git into unkernel just like how bun was installed when unkernel starts." The premise needed
+checking, because `docs/evidence/guest-git.md` opens with `git --version` → exit 127: **the image has
+no git binary**. But the same document's correction records the measurement that matters — the image
+*does* have `apt`, passwordless sudo and outbound network through the Wisp proxy, and
+`sudo -n apt-get install -y git` succeeds in about **five minutes**
+(`scripts/probe-git-install-progress.mjs`). So "install git like Bun" is exactly right: neither is in
+the image, both are acquired at runtime, and the persistent data disk keeps them.
+
+### The design decision: boot starts it, boot does not wait for it
+
+`initialize()` calls `git.ensure()` and does not await it. That is deliberate, and the third reason is
+the one that decides it:
+
+1. **Five minutes.** Boot is what the user watches a spinner through. Adding five minutes to every
+   first boot, to acquire a tool most sessions never call, is a worse product.
+2. **It needs the network.** Boot deliberately does *not* verify the network
+   (`InitializeOptions.verifyNetwork` is off by default — a Wisp allow-list can fail a probe "for
+   reasons that say nothing about the environment"). A step that hard-depended on the network would
+   make an offline guest fail to boot.
+3. **A failed install must leave the machine usable.** `isMissingRepository` already degrades
+   delegation honestly and says NOT ISOLATED. Refusing to start the machine would be a regression
+   from the behaviour shipped an hour earlier.
+
+On a warm disk the probe is one `command -v`, so starting the acquisition on every boot costs
+milliseconds and only the first boot on a fresh disk pays for apt (then it is on the data disk).
+
+### The race this creates, and the gate that closes it
+
+Backgrounding the install means a user can ask for a subagent *while git is still installing*. Every
+`git` call would fail during that window, the task would be classified as "there is no git here", and
+delegation would degrade to an unisolated run on a machine that is about to have a perfectly good
+git — the worst of both outcomes.
+
+So `environmentGitPort` awaits `ensureGit()` before its first command, memoised to **once** rather
+than per call, and swallows an acquisition failure so that git's own error is what gets reported and
+`isMissingRepository` still decides. `tests/git-boot-acquisition.test.ts` proves the gate by holding
+`ensureGit` open and asserting the first git command has *not* settled, then releasing it.
+
+### Honesty about the measurement
+
+- `apt-get` exiting 0 is not the claim "git works", so the version is **re-probed** after the install.
+  An install that left nothing usable reports `absent` — the state the degrade path acts on.
+- A probe that answers with neither a version nor "missing" is an **error**, not `absent`, so a broken
+  shim cannot be laundered into the degrade path.
+- `warnings` carries "apt exited non-zero but git works anyway"; `error` carries apt's own words,
+  never a paraphrase.
+- `acquireGit: false` opts out for callers that *sequence* guest commands. It exists because three
+  existing boot tests assert "the last process spawned was mine", which a background `apt-get`
+  interleaves with — a real fragility those tests had, surfaced by this change rather than created by
+  it. The app never sets the flag.
+
+### How it was verified
+
+- `tests/git-provision.test.ts` (17) and `tests/git-boot-acquisition.test.ts` (4) and
+  `tests/unkernel-environment.test.ts` (37) pass; the related subagent/worktree suites pass (183).
+- **Ten mutations, all killed.** Trusting apt's exit code instead of re-probing; treating any probe
+  failure as "absent"; always installing on a warm disk; dropping the apt-non-zero warning; removing
+  single-flight (two apts fighting the lock); ignoring the abort signal; **dropping the git gate**;
+  awaiting `ensureGit` per command instead of once; **defaulting the acquisition off**; never
+  announcing the git boot stage.
+- **Two mutations survived the first version of the boot test** (defaulting off, and dropping the
+  stage announcement) because it passed `acquireGit: true` explicitly and so proved nothing about the
+  default. The test now builds the environment **without** the helper so the default is what is under
+  test, and asserts both `gitSnapshot() !== null` and the announced detail. Both mutations then died.
+- The Husky hook again failed on three real type errors the tests did not otherwise catch
+  (`FakeCall.command` on a union that needs narrowing to `method === "execute"`; `release` narrowed to
+  `never` by TypeScript because it is assigned inside a promise executor). Fixed, then committed with
+  the hook passing.
+
+**Not proven:** the five-minute install in the live browser guest. The command and its duration come
+from the recorded probe (`scripts/probe-git-install-progress.mjs`), not from a run I made this
+session, and the cold path has not been exercised end to end in a real guest — the unit tests use a
+fake whose apt is instantaneous.
+
 ## Device location, and the two reasons `spawn_subagent` did not work (2026-12-05)
 
 Branch `feat/device-location`, commit `5d569bd`, pushed to `origin/feat/device-location`. Rebased on
