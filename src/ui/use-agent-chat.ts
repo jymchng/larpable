@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ExecutionEnvironment } from "@/env/execution";
 import type { AgentSession, SubagentDelegationOptions } from "@/agent/session";
-import type { SubagentHost } from "@/agent/subagent-host";
+import type { SubagentActivityRecord, SubagentHost } from "@/agent/subagent-host";
 import type { RegistryTask } from "@/agent/task-registry";
 import { createAgentSession } from "@/agent/session";
 import { startBackgroundTurn } from "@/agent/background";
@@ -139,6 +139,8 @@ export interface AgentChatControl {
   subagentWorktrees: ReadonlyMap<string, { branch: string; path: string }>;
   /** Active and queued counts against the limit (§7, §14.1). */
   subagentCounts: { running: number; queued: number; max: number };
+  /** Every event each subagent reported (§14.2, §14.3), from the host — nothing else sees them. */
+  subagentActivity: ReadonlyMap<string, SubagentActivityRecord>;
 }
 
 export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
@@ -287,6 +289,13 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     () => host?.worktrees() ?? new Map<string, { branch: string; path: string }>(),
     [host, subagentVersion],
   );
+  // Activity (§14.2, §14.3) is read on the same version counter as the tree, because the host appends to it
+  // from the same `report` callback that changes the registry's status: one bump covers both, and a second
+  // subscription would render the pane twice per event.
+  const subagentActivity = useMemo(
+    () => host?.activity() ?? new Map<string, SubagentActivityRecord>(),
+    [host, subagentVersion],
+  );
 
   useEffect(() => {
     controllerRef.current = controller;
@@ -376,6 +385,7 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     subagentTree,
     subagentCounts,
     subagentWorktrees,
+    subagentActivity,
   };
 }
 

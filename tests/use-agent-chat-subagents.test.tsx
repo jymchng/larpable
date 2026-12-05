@@ -37,6 +37,7 @@ function fakeHost(tasks: RegistryTask[] = []) {
     tree: vi.fn(() => current),
     counts: vi.fn(() => ({ running: 1, queued: 2, max: 4 })),
     worktrees: vi.fn(() => new Map([["t1", { branch: "agent/t1-a", path: "/w/.worktrees/t1" }]])),
+    activity: vi.fn(() => new Map([["t1", { entries: [{ kind: "tool", name: "read_file", summary: "src/a.ts" }], dropped: 0 }]])),
     cancel: vi.fn(async () => undefined),
     subscribe: vi.fn((listener: () => void) => {
       listeners.add(listener);
@@ -138,6 +139,7 @@ describe("useAgentChat subagent surface", () => {
     expect(control!.subagentTree).toEqual([]);
     expect(control!.subagentCounts).toEqual({ running: 0, queued: 0, max: 0 });
     expect(control!.subagentWorktrees.size).toBe(0);
+    expect(control!.subagentActivity.size).toBe(0);
   });
 
   it("exposes the host the session built", async () => {
@@ -151,6 +153,10 @@ describe("useAgentChat subagent surface", () => {
     expect(control!.subagents).toBe(built[0]!.subagents as never);
     expect(control!.subagentCounts).toEqual({ running: 1, queued: 2, max: 4 });
     expect(control!.subagentWorktrees.get("t1")?.branch).toBe("agent/t1-a");
+    // §14.2/§14.3: the events come from the same host and the same version counter as the tree.
+    expect(control!.subagentActivity.get("t1")?.entries).toEqual([
+      { kind: "tool", name: "read_file", summary: "src/a.ts" },
+    ]);
   });
 
   it("re-reads the tree when the host reports a change", async () => {

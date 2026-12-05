@@ -832,6 +832,7 @@ export function App() {
       <SubagentsPanel
         tree={chat.subagentTree}
         worktrees={chat.subagentWorktrees}
+        activity={chat.subagentActivity}
         capacity={chat.subagentCounts}
         // Cancel goes straight to the host's own `cancel`, which also cancels the task's children (§13.2).
         // Omitted entirely before a session exists, so the panel does not offer a button that would do
@@ -841,6 +842,28 @@ export function App() {
             ? undefined
             : (taskId) => {
                 void chat.subagents?.cancel(taskId);
+              }
+        }
+        // §14.5's "send instructions", wired the same way and omitted on the same condition. The host's
+        // refusal reason is reported rather than dropped, so the panel can show why an instruction to a
+        // finished task did nothing instead of appearing to have sent it.
+        //
+        // The notice on success is not decoration. `host.instruct` checks the task is running and then only
+        // *builds* an `INSTRUCTION` command; nothing consumes it yet — `runAgentLoop` has no inbound seam and
+        // `SubagentRunner.run` receives no channel (docs/evidence/prd09-concurrent-agents.md, "§12's
+        // instruction delivery is a lie in the API"). Saying "sent" would repeat that lie in the UI, so the
+        // panel says what actually happened until a delivery seam exists.
+        onInstruct={
+          chat.subagents === null
+            ? undefined
+            : (taskId, instruction) => {
+                const outcome = chat.subagents?.instruct(taskId, instruction);
+                if (outcome === undefined) return { ok: false as const, reason: `No subagent host to instruct "${taskId}".` };
+                if (!outcome.ok) return { ok: false as const, reason: outcome.reason };
+                return {
+                  ok: true as const,
+                  notice: "Accepted into the task's channel. Nothing delivers it to a running loop yet (§12).",
+                };
               }
         }
         unavailableReason={

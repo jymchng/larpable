@@ -19,7 +19,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createSubagentHost, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
+import {
+  createSubagentHost,
+  MAX_ACTIVITY_PER_TASK,
+  type RunnerOutcome,
+  type SubagentProgress,
+  type SubagentRunner,
+} from "../src/agent/subagent-host";
 import type { GitPort } from "../src/agent/worktree";
 
 /** A result that classifies as `completed`: real work, passing tests. */
@@ -331,5 +337,108 @@ describe("observer isolation and copy-on-read (found by review, not by the tests
 
     expect(host.branches().get("t1")).toBe(original);
     expect(host.worktrees().size).toBe(1);
+  });
+});
+
+describe("activity() (§14.2, §14.3: the events themselves, not just a status)", () => {
+  /** A runner that reports exactly what a test scripts, then settles. */
+  function reportingRunner(
+    script: (report: (event: SubagentProgress) => void) => void,
+    outcome: RunnerOutcome | "throw" = completedOutcome(),
+  ): SubagentRunner {
+    return {
+      run: async ({ report }) => {
+        script(report);
+        if (outcome === "throw") throw new Error("no report");
+        return outcome;
+      },
+    };
+  }
+
+  it("keeps every entry per task, in arrival order, from the runner's own report calls", async () => {
+    // The registry drops PROGRESS/TOOL_CALL after using them to set a status, so without this the panel
+    // could only ever show a count. These are the exact two kinds `subagent-runner.ts`'s `forward` emits.
+    const host = createSubagentHost({
+      runner: reportingRunner((report) => {
+        report({ kind: "message", text: "Reading the file." });
+        report({ kind: "tool", name: "read_file", summary: "src/a.ts" });
+        report({ kind: "tool", name: "edit_file", summary: "src/a.ts" });
+      }),
+      maxConcurrent: 1,
+      worktrees: null,
+    });
+    host.submit(null, [{ id: "t1", prompt: "Change src/a.ts" }]);
+    await host.settled();
+
+    const activity = host.activity();
+    expect(activity.get("t1")?.entries).toEqual([
+      { kind: "message", text: "Reading the file." },
+      { kind: "tool", name: "read_file", summary: "src/a.ts" },
+      { kind: "tool", name: "edit_file", summary: "src/a.ts" },
+    ]);
+    expect(activity.get("t1")?.dropped).toBe(0);
+  });
+
+  it("still holds a settled task's activity, because that is when the detail view is opened", async () => {
+    const host = createSubagentHost({
+      runner: reportingRunner((report) => report({ kind: "tool", name: "read_file", summary: "src/a.ts" })),
+      maxConcurrent: 1,
+      worktrees: null,
+    });
+    host.submit(null, [{ id: "t1", prompt: "Read src/a.ts" }]);
+    await host.settled();
+    // The control that makes this testable: the task really is settled.
+    expect(host.tree()[0]?.status).not.toBe("running");
+    expect(host.activity().get("t1")?.entries).toHaveLength(1);
+  });
+
+  it("hands out a copy, so a caller cannot rewrite what the host recorded", async () => {
+    const host = createSubagentHost({
+      runner: reportingRunner((report) => report({ kind: "tool", name: "read_file", summary: "src/a.ts" })),
+      maxConcurrent: 1,
+      worktrees: null,
+    });
+    host.submit(null, [{ id: "t1", prompt: "Read src/a.ts" }]);
+    await host.settled();
+
+    const first = host.activity() as Map<string, { entries: unknown[]; dropped: number }>;
+    (first.get("t1")!.entries as unknown as unknown[]).push({ kind: "tool", name: "rm_rf", summary: "/" });
+    first.delete("t1");
+    // Both the map and the per-task array are copies; a mutation of either leaves the host's record intact.
+    expect(host.activity().get("t1")?.entries).toEqual([{ kind: "tool", name: "read_file", summary: "src/a.ts" }]);
+  });
+
+  it("caps a task's list and reports what it discarded, rather than growing without bound", async () => {
+    const host = createSubagentHost({
+      runner: reportingRunner((report) => {
+        for (let index = 0; index < MAX_ACTIVITY_PER_TASK + 5; index += 1) {
+          report({ kind: "tool", name: "read_file", summary: `src/${String(index)}.ts` });
+        }
+      }),
+      maxConcurrent: 1,
+      worktrees: null,
+    });
+    host.submit(null, [{ id: "t1", prompt: "Read many files" }]);
+    await host.settled();
+
+    const record = host.activity().get("t1");
+    expect(record?.entries).toHaveLength(MAX_ACTIVITY_PER_TASK);
+    // The count is stated, not silently lost: 5 of the earliest entries are gone and the host says so.
+    expect(record?.dropped).toBe(5);
+    // The most recent survive: the last one reported is the last one held.
+    const last = record?.entries.at(-1);
+    expect(last).toEqual({ kind: "tool", name: "read_file", summary: `src/${String(MAX_ACTIVITY_PER_TASK + 4)}.ts` });
+  });
+
+  it("returns nothing for a task nothing was reported for", async () => {
+    const host = createSubagentHost({
+      runner: reportingRunner(() => undefined),
+      maxConcurrent: 1,
+      worktrees: null,
+    });
+    host.submit(null, [{ id: "t1", prompt: "Say nothing" }]);
+    await host.settled();
+    // Absent, not an empty list: "reported nothing" and "has an empty record" would be different claims.
+    expect(host.activity().has("t1")).toBe(false);
   });
 });

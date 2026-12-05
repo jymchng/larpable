@@ -9,8 +9,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { cancelPreview, deriveSubagentView, describeOverall } from "../src/ui/subagent-view";
+import { cancelPreview, compressActivity, deriveSubagentView, describeOverall } from "../src/ui/subagent-view";
 import type { RegistryTask } from "../src/agent/task-registry";
+import type { SubagentActivityEntry } from "../src/agent/subagent-host";
+
+const message = (text: string): SubagentActivityEntry => ({ kind: "message", text });
+const tool = (name: string, summary = "src/a.ts"): SubagentActivityEntry => ({ kind: "tool", name, summary });
+/** An activity map, which is what the host hands the view: entries plus what it had to discard. */
+const activityOf = (...entries: SubagentActivityEntry[]) => new Map([["a", { entries, dropped: 0 }]]);
 
 function task(overrides: Partial<RegistryTask> & { id: string }): RegistryTask {
   return {
@@ -71,14 +77,15 @@ describe("deriveSubagentView: rows", () => {
   });
 
   it("reports progress as a step count and the last message, never a percentage", () => {
-    const progress = new Map([["a", ["Read the files", "Wrote the form"]]]);
-    const view = deriveSubagentView([task({ id: "a", status: "running" })], { progress });
+    const activity = new Map([
+      ["a", { entries: [message("Read the files"), message("Wrote the form")], dropped: 0 }],
+    ]);
+    const view = deriveSubagentView([task({ id: "a", status: "running" })], { activity });
     const row = view.rows[0];
     expect(row?.steps).toBe(2);
     expect(row?.lastMessage).toBe("Wrote the form");
     // There is no percentage field at all, by design; assert the shape to keep it that way.
     expect(Object.keys(row ?? {})).not.toContain("percent");
-    expect(Object.keys(row ?? {})).not.toContain("progress");
   });
 
   it("carries the worktree the host allocated, and nothing when it did not", () => {
@@ -212,5 +219,161 @@ describe("cancelPreview (§13.2: say what a cancel will stop)", () => {
     expect(preview.ids).toEqual([]);
     // The control: the same call for a real task returns something, so the empty result above is specific.
     expect(cancelPreview([task({ id: "a", status: "running" })], "a").ids).toEqual(["a"]);
+  });
+});
+
+describe("§14.2 details: the fields a selected subagent must expose", () => {
+  it("carries the whole task description, not the row's bounded title", () => {
+    const prompt = "Add authentication\n\nWith a login form, tests, and a session cookie.";
+    const view = deriveSubagentView([task({ id: "a", prompt })]);
+    const row = view.rows[0];
+    expect(row?.description).toBe(prompt);
+    // The contrast that makes it meaningful: the title is the bounded first line, so a description that
+    // simply echoed `title` would fail here.
+    expect(row?.title).toBe("Add authentication");
+    expect(row?.description).not.toBe(row?.title);
+  });
+
+  it("keeps every activity entry, so the compression has something to compress", () => {
+    const entries = [tool("read_file"), message("Thinking"), tool("edit_file")];
+    const view = deriveSubagentView([task({ id: "a", status: "running" })], { activity: activityOf(...entries) });
+    expect(view.rows[0]?.activity).toEqual(entries);
+  });
+
+  it("counts tool calls from real entries, ignoring messages", () => {
+    const view = deriveSubagentView([task({ id: "a", status: "running" })], {
+      activity: activityOf(tool("read_file"), message("a note"), tool("execute_command")),
+    });
+    // Two tool calls, three steps: the counts are of different things and must not be the same number.
+    expect(view.rows[0]?.toolCalls).toBe(2);
+    expect(view.rows[0]?.steps).toBe(3);
+  });
+
+  it("names the current activity only while the task is running", () => {
+    const entries = [tool("read_file", "src/a.ts"), tool("edit_file", "src/a.ts")];
+    const running = deriveSubagentView([task({ id: "a", status: "running" })], { activity: activityOf(...entries) });
+    expect(running.rows[0]?.currentActivity).toBe("edit_file src/a.ts");
+
+    // The control: the same entries on a settled task must not be presented as its current activity.
+    const settled = deriveSubagentView([task({ id: "a", status: "completed" })], { activity: activityOf(...entries) });
+    expect(settled.rows[0]?.currentActivity).toBeNull();
+    expect(settled.rows[0]?.activity).toHaveLength(2);
+  });
+
+  it("exposes the test report's own numbers, and null when no result arrived", () => {
+    const withResult = deriveSubagentView([
+      task({
+        id: "a",
+        status: "partial",
+        result: {
+          taskId: "a",
+          summary: "Half of it.",
+          changedFiles: [],
+          commits: [],
+          tests: { executed: ["bun test", "bun run lint"], passed: 4, failed: 1 },
+          findings: [],
+          blockers: [],
+          suggestedIntegration: "",
+          status: "partial",
+          reasons: [],
+        },
+      }),
+    ]);
+    expect(withResult.rows[0]?.tests).toEqual({ executed: ["bun test", "bun run lint"], passed: 4, failed: 1 });
+
+    // A running task has no result, so it has no report: null, never `{passed: 0, failed: 0}`, which would
+    // read as "ran no tests and none failed" — a claim rather than an absence.
+    const running = deriveSubagentView([task({ id: "a", status: "running" })], { activity: activityOf(tool("read_file")) });
+    expect(running.rows[0]?.tests).toBeNull();
+  });
+
+  it("reports how many earlier entries the host discarded, and never hides the cap", () => {
+    const view = deriveSubagentView([task({ id: "a", status: "running" })], {
+      activity: new Map([["a", { entries: [tool("read_file")], dropped: 7 }]]),
+    });
+    expect(view.rows[0]?.activityDropped).toBe(7);
+    expect(view.rows[0]?.compressed.dropped).toBe(7);
+  });
+});
+
+describe("compressActivity (§14.3): group repetitive events, do not lose them", () => {
+  it("groups the real tool names the runner reports into the example's four lines", () => {
+    const entries = [
+      ...Array.from({ length: 8 }, () => tool("read_file")),
+      ...Array.from({ length: 4 }, () => tool("edit_file")),
+      ...Array.from({ length: 3 }, () => tool("execute_command", "bun run build")),
+    ];
+    const compressed = compressActivity(entries, { tests: { executed: ["bun test"], passed: 12, failed: 0 } });
+    expect(compressed.groups.map((group) => group.label)).toEqual([
+      "Read 8 files",
+      "Modified 4 files",
+      "Ran 3 commands",
+      "Executed 1 test command",
+    ]);
+    expect(compressed.events).toBe(15);
+  });
+
+  it("counts write_file, edit_file and delete_file as modifications, matching §14.3's wording", () => {
+    const compressed = compressActivity([tool("write_file"), tool("edit_file"), tool("delete_file")]);
+    expect(compressed.groups).toEqual([{ key: "modified", label: "Modified 3 files", count: 3 }]);
+  });
+
+  it("uses the singular for one of a thing", () => {
+    const compressed = compressActivity([tool("read_file"), tool("execute_command")]);
+    expect(compressed.groups.map((group) => group.label)).toEqual(["Read 1 file", "Ran 1 command"]);
+  });
+
+  it("counts assistant messages separately, because a message is not a tool call", () => {
+    const compressed = compressActivity([message("Looking"), tool("read_file"), message("Done")]);
+    expect(compressed.groups).toEqual([
+      { key: "read", label: "Read 1 file", count: 1 },
+      { key: "messages", label: "Sent 2 messages", count: 2 },
+    ]);
+  });
+
+  it("never claims a per-test count: 'Executed N tests' is not available and is not invented", () => {
+    // The runner reports test *commands*, and its default report has passed/failed at 0 because it parses no
+    // reporter. A line saying "Executed 12 tests" here would be a number nothing measured.
+    const compressed = compressActivity([tool("execute_command", "bun test")], {
+      tests: { executed: ["bun test"], passed: 0, failed: 0 },
+    });
+    const testLine = compressed.groups.find((group) => group.key === "tests");
+    expect(testLine?.label).toBe("Executed 1 test command");
+    // Anchored, so "test command" does not satisfy it: the forbidden shape is the line ending in "tests".
+    expect(compressed.groups.some((group) => /Executed \d+ tests?$/.test(group.label))).toBe(false);
+    // Positive control: the same pattern does match the shape this test forbids, so the assertion above is
+    // not passing because the regex is dead.
+    expect(/Executed \d+ tests?$/.test("Executed 24 tests")).toBe(true);
+  });
+
+  it("omits the test line when no result has arrived, rather than guessing from a command's text", () => {
+    // The same `execute_command bun test` call, with no report: it is a command, and this module does not
+    // read command text to decide it was a test run — that would duplicate `testsFrom` badly.
+    const compressed = compressActivity([tool("execute_command", "bun test")]);
+    expect(compressed.groups.map((group) => group.key)).toEqual(["commands"]);
+  });
+
+  it("names a tool it does not know rather than folding it into 'other' or dropping it", () => {
+    // The allow-list can grow; a summary that silently omitted the new tool would understate the work.
+    const compressed = compressActivity([tool("read_file"), tool("fetch_url")]);
+    expect(compressed.groups.map((group) => group.label)).toEqual(["Read 1 file", "fetch_url ×1"]);
+  });
+
+  it("orders the known groups as §14.3 does, whatever order the events arrived in", () => {
+    const compressed = compressActivity([tool("execute_command"), message("hi"), tool("edit_file"), tool("read_file")]);
+    expect(compressed.groups.map((group) => group.key)).toEqual(["read", "modified", "commands", "messages"]);
+  });
+
+  it("returns no groups for no activity, rather than a row of zeroes", () => {
+    // A "Read 0 files" line is noise that reads as a measurement.
+    expect(compressActivity([]).groups).toEqual([]);
+    expect(compressActivity([]).events).toBe(0);
+  });
+
+  it("counts calls, not distinct paths: the detail list is what disambiguates", () => {
+    // Stated as a test because it is the one place §14.3's wording ("Read 8 files") and this system's data
+    // (8 read_file *calls*) can differ, and the difference is deliberate rather than a bug.
+    const compressed = compressActivity([tool("read_file", "src/a.ts"), tool("read_file", "src/a.ts")]);
+    expect(compressed.groups[0]?.label).toBe("Read 2 files");
   });
 });
