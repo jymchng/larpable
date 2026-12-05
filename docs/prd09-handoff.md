@@ -127,6 +127,12 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   `recordWorkerFailure`, `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`,
   `summariseEvent`. §13.4's worker-failure reconciliation is therefore not in the call path. Nothing retries
   automatically, which satisfies §13.4's retry clause by inaction rather than by policy.
+
+  Measured, not assumed: for an ordinary crash the planner refuses a retry (code "non-idempotent") and
+  reconciles the task to failed, and the host's own crash path settles it as failed and retries nothing. So
+  the two **agree** on the case that matters and these exports are redundant rather than wrong. Wiring them
+  would be a refactor between two type vocabularies with no behaviour change; it is not done, and it is
+  recorded rather than left to look finished because the tests pass.
 - **Subagent-initiated clarification requests** (§12) are **implemented** (`ask_foreground` →
   `InstructionInbox.ask` → the foreground's `list_subagents` → `send_subagent_instruction`). The separate
   vocabulary in `cancellation.ts` (`clarification-request`, `instruction-request`) is still emitted by

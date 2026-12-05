@@ -119,9 +119,18 @@ Not implemented, stated plainly rather than implied:
 - **Six exported helpers in `cancellation.ts` have no caller anywhere in `src/`**: `recordWorkerFailure`,
   `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`, `summariseEvent`. They are
   well-documented, well-argued decisions — and nothing consumes them, because the host implements the same
-  policies directly on its own types. That is a real gap between "the decision is modelled and tested" and
-  "the decision is what runs", and it is recorded here rather than left to look implemented because the
-  tests pass.
+  policies directly on its own types.
+
+  **They are redundant, not a hidden bug.** Measured rather than assumed: for an ordinary crash the planner
+  (`decideRetry` via `recordWorkerFailure`) refuses to retry with code `non-idempotent` and reconciles the
+  task to `failed`, and the host's own crash path also settles it as failed and retries nothing. The two agree
+  on the case that matters, and §13.4's "do not automatically rerun potentially non-idempotent operations" is
+  satisfied by both — by the planner's refusal and by the host's inaction. What is missing is not a decision
+  but a single implementation: `cancellation.ts` was written before the host existed and its types (`TaskNode`,
+  the `AgentEvent` union) are compatible with, but not the same as, the host's (`RegistryTask`,
+  `SubagentProgress`). Wiring it would mean translating between two descriptions of one thing, which is a
+  refactor with no behaviour change and a real risk of introducing one. Recorded here so it is a known state
+  rather than an oversight.
 
 Phases are ordered so that **concurrency and worktree isolation are validated before the UI**, as §22
 requires.
