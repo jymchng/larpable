@@ -3154,9 +3154,14 @@ file is `tests/chat-row-actions.test.tsx`).
 
 ### What is not proven
 
-- No interactive sign-in was completed in a browser, so the helper + page + callback have not
-  been observed end to end — only each hop, and the unit tests still to be written.
-- Refresh against a genuinely expired token was not observed.
+- **No human has clicked Sign in and seen OpenAI's consent page.** Every hop below that click was
+  measured (§4a of the doc has the transcript: the helper accepts the callback, the page polls the
+  code out of it, the spender refuses a second callback) and the token exchange reaches OpenAI from
+  the browser, but the consent page itself needs an account holder at the keyboard.
+- Refresh against a genuinely expired token was not observed; its error taxonomy was, from a
+  deliberately invalid one.
+- A second, newer OpenAI sign-in surface found by research (`dynamic_agent_client`) was never
+  observed accepted and is **not implemented**; the Codex CLI client is the only one used.
 
 ### Incident
 

@@ -37,6 +37,15 @@
  */
 
 import { base64UrlEncode, codeChallengeS256, generateCodeVerifier, generateState } from "@/connectors/auth/pkce";
+import { OPENAI_CALLBACK_PATH, OPENAI_CALLBACK_PORT, OPENAI_REDIRECT_URI } from "@/lib/openai-oauth-protocol";
+
+/**
+ * The protocol values the Node-side helper shares with this file. Re-exported here so a browser
+ * caller has one import; the definitions live in `src/lib/openai-oauth-protocol.ts`, which has
+ * no imports, because `vite.config.ts` loads that file through Node's resolver.
+ */
+export { OPENAI_CALLBACK_PATH, OPENAI_CALLBACK_PORT, OPENAI_REDIRECT_URI };
+export { parseCallback, type CallbackResult } from "@/lib/openai-oauth-protocol";
 
 /** The Codex CLI's public OAuth client. Not registered for Larpable — see the header. */
 export const OPENAI_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -50,14 +59,6 @@ export const OPENAI_TOKEN_URL = `${OPENAI_AUTH_ORIGIN}/oauth/token`;
  * without it the session dies with the access token.
  */
 export const OPENAI_SCOPE = "openid profile email offline_access";
-
-/**
- * The only redirect URI the client registration accepts, measured. Port 1455 is not a
- * preference and must not be made configurable: the registration is the value.
- */
-export const OPENAI_CALLBACK_PORT = 1455;
-export const OPENAI_CALLBACK_PATH = "/auth/callback";
-export const OPENAI_REDIRECT_URI = `http://localhost:${String(OPENAI_CALLBACK_PORT)}${OPENAI_CALLBACK_PATH}`;
 
 /** Where the browser-visible token exchange is proxied, so production has one code path. */
 export const OPENAI_CODEX_PROXY_PATH = "/api/openai-codex";
@@ -273,20 +274,40 @@ const DEAD_REFRESH_CODES: readonly string[] = [
   "refresh_token_reused",
   "refresh_token_invalidated",
   "refresh_token_not_found",
+  // RFC 6749 §5.2's own code for a grant that will never be usable again. Included because a
+  // standards-compliant error from any hop in front of OpenAI means the same thing.
+  "invalid_grant",
 ];
+
+/**
+ * True for the codes that end a session.
+ *
+ * Deliberately a list, not "any 4xx". Probed against the live endpoint: a rate limit and a
+ * malformed request are also 4xx, and treating either as a dead token would sign the user out
+ * for a transient condition — the one mistake that costs them real work.
+ */
+export function isDeadRefreshCode(code: string): boolean {
+  return DEAD_REFRESH_CODES.includes(code);
+}
 
 /** The `code`/`error` a token endpoint failure carries, from either nesting OpenAI uses. */
 export function errorCodeOf(body: unknown): string {
   if (typeof body !== "object" || body === null) return "";
   const record = body as Record<string, unknown>;
-  const fromTop = text(record.error_code) || text(record.error);
-  if (fromTop.length > 0 && fromTop !== "invalid_request_error") return fromTop;
+  // `error_code` is the flat form; `error.code` the nested one; `error` as a bare string is a
+  // type (`invalid_request_error`, `invalid_grant`) and is returned only when nothing more
+  // specific exists, because a type says less about whether to sign in again.
+  const flat = text(record.error_code);
+  if (flat.length > 0) return flat;
   const inner = record.error;
   if (typeof inner === "object" && inner !== null) {
     const nested = inner as Record<string, unknown>;
-    return text(nested.code) || text(nested.type);
+    const code = text(nested.code);
+    if (code.length > 0) return code;
+    return text(nested.type);
   }
-  return fromTop;
+  if (typeof inner === "string") return inner;
+  return "";
 }
 
 /** The human sentence a token endpoint failure carries, or a fallback. */
@@ -336,9 +357,10 @@ export function interpretRefresh(params: {
 
   const code = errorCodeOf(body);
   const message = errorMessageOf(body, `the OpenAI token endpoint answered HTTP ${String(status)}`);
-  if (DEAD_REFRESH_CODES.includes(code)) return { kind: "reauthenticate", reason: message };
-  // A 4xx that is not a known dead-token code is still a refusal we cannot retry into.
-  if (status >= 400 && status < 500 && code.length > 0) return { kind: "reauthenticate", reason: message };
+  if (isDeadRefreshCode(code)) return { kind: "reauthenticate", reason: message };
+  // Everything else — a rate limit, a malformed request, a 5xx, an HTML page from a
+  // misconfigured proxy — keeps the session. The caller still has the old token, and a run is
+  // better served by trying with it than by ending the user's session over a transient fault.
   return { kind: "retry", reason: message };
 }
 
@@ -349,55 +371,6 @@ export function interpretRefresh(params: {
 export function interpretCodeExchange(status: number, body: unknown): { ok: true } | { ok: false; message: string } {
   if (status >= 200 && status < 300) return { ok: true };
   return { ok: false, message: errorMessageOf(body, `the OpenAI token endpoint answered HTTP ${String(status)}`) };
-}
-
-/** The `state`/`code`/`error` a callback carries, from a query string or a channel message. */
-export interface CallbackResult {
-  state: string;
-  code?: string;
-  error?: string;
-  errorDescription?: string;
-}
-
-/**
- * A callback from a URL or a message, or null when it is not one.
- *
- * Both shapes are accepted because the code arrives either as the loopback helper's query
- * string (when the helper redirects) or as a `BroadcastChannel` message (when it posts).
- */
-export function parseCallback(input: unknown): CallbackResult | null {
-  if (typeof input === "string") {
-    let url: URL;
-    try {
-      url = new URL(input, "http://localhost");
-    } catch {
-      return null;
-    }
-    const state = url.searchParams.get("state");
-    if (state === null || state.length === 0) return null;
-    const code = url.searchParams.get("code");
-    const error = url.searchParams.get("error");
-    const errorDescription = url.searchParams.get("error_description");
-    return {
-      state: state.slice(0, 4096),
-      ...(code === null || code === "" ? {} : { code: code.slice(0, 4096) }),
-      ...(error === null || error === "" ? {} : { error: error.slice(0, 4096) }),
-      ...(errorDescription === null || errorDescription === "" ? {} : { errorDescription: errorDescription.slice(0, 4096) }),
-    };
-  }
-  if (typeof input !== "object" || input === null) return null;
-  const record = input as Record<string, unknown>;
-  const state = text(record.state);
-  if (state.length === 0) return null;
-  const code = text(record.code);
-  const error = text(record.error);
-  const errorDescription = text(record.error_description) || text(record.errorDescription);
-  return {
-    state,
-    ...(code.length === 0 ? {} : { code }),
-    ...(error.length === 0 ? {} : { error }),
-    ...(errorDescription.length === 0 ? {} : { errorDescription }),
-  };
 }
 
 /** The channel `src/connectors/auth/oauth-popup.ts` and `public/oauth/callback.html` already use. */

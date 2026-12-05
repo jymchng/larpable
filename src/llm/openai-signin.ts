@@ -26,10 +26,10 @@
  * the reason a loopback listener being briefly open is acceptable.
  */
 
-import { HELPER_RESULT_PATH, OPENAI_HELPER_ORIGIN } from "@/lib/openai-oauth-relay";
+import { HELPER_RESULT_PATH } from "@/lib/openai-oauth-relay";
+import { chooseCallbackStrategy, type CallbackStrategy, type LocationLike } from "@/lib/openai-oauth-protocol";
 import {
   OPENAI_PENDING_LOGIN_KEY,
-  OPENAI_REDIRECT_URI,
   OPENAI_TOKEN_PROXY_PATH,
   buildAuthorizationRequest,
   codeExchangeBody,
@@ -69,6 +69,10 @@ export interface SignInDeps {
   helperOrigin?: string;
   /** Where the listener is registered. Same origin as the page by default (the dev server). */
   startUrl?: string;
+  /** Where this page is served, for `chooseCallbackStrategy`. Defaults to `window.location`. */
+  location?: LocationLike | null;
+  /** Injected in tests to force one strategy. */
+  strategy?: CallbackStrategy;
   random?: (array: Uint8Array) => Uint8Array;
   /** How long to wait for the callback before giving up. */
   timeoutMs?: number;
@@ -76,6 +80,11 @@ export interface SignInDeps {
 
 export type SignInResult =
   | { kind: "signed-in"; session: OpenAISession }
+  /**
+   * The page itself will receive the callback, so the flow continues after a navigation rather
+   * than here. The panel should say so instead of showing a spinner that will never resolve.
+   */
+  | { kind: "redirecting"; state: string }
   | { kind: "unavailable"; message: string }
   | { kind: "cancelled"; message: string }
   | { kind: "failed"; message: string };
@@ -108,26 +117,45 @@ export async function signInWithOpenAI(deps: SignInDeps = {}): Promise<SignInRes
     };
   }
 
-  const authorization = await buildAuthorizationRequest({ ...(deps.random === undefined ? {} : { random: deps.random }) });
+  const strategy = deps.strategy ?? chooseCallbackStrategy(deps.location ?? null);
+  if (strategy.kind === "unsupported") return { kind: "unavailable", message: strategy.reason };
+
+  const authorization = await buildAuthorizationRequest({
+    redirectUri: strategy.redirectUri,
+    ...(deps.random === undefined ? {} : { random: deps.random }),
+  });
   savePendingLogin(
-    { state: authorization.state, codeVerifier: authorization.codeVerifier, redirectUri: OPENAI_REDIRECT_URI },
+    { state: authorization.state, codeVerifier: authorization.codeVerifier, redirectUri: strategy.redirectUri },
     store,
     now(),
   );
 
   try {
+    if (strategy.kind === "same-origin") {
+      // The page itself will receive the callback, so there is nothing to poll and nothing to
+      // keep alive: open the window and let the app's own route finish it
+      // (`src/ui/openai-callback.ts`). The pending record is the handoff.
+      (deps.openWindow ?? defaultOpenWindow)(authorization.url);
+      return { kind: "redirecting", state: authorization.state };
+    }
+
     const listening = await registerListener({
       fetch: fetcher,
       state: authorization.state,
       startUrl: deps.startUrl ?? HELPER_START_PATH,
     });
-    if (!listening.ok) return { kind: "unavailable", message: listening.message };
+    if (!listening.ok) {
+      // The helper is not running, and the window must not open: a sign-in that completes and
+      // lands nowhere reads as a broken app.
+      clearPendingLogin(store);
+      return { kind: "unavailable", message: listening.message };
+    }
 
     (deps.openWindow ?? defaultOpenWindow)(authorization.url);
 
     const callback = await pollForCallback({
       state: authorization.state,
-      helperOrigin: deps.helperOrigin ?? OPENAI_HELPER_ORIGIN,
+      helperOrigin: strategy.helperOrigin,
       deadline: now() + (deps.timeoutMs ?? 10 * 60_000),
       now,
       fetch: fetcher,
@@ -142,13 +170,20 @@ export async function signInWithOpenAI(deps: SignInDeps = {}): Promise<SignInRes
     if (callback.code === undefined) {
       return { kind: "failed", message: "The sign-in callback carried no code, so there was nothing to exchange." };
     }
-    return await exchangeCode({ code: callback.code, codeVerifier: authorization.codeVerifier, store, now, fetch: fetcher });
+    return await exchangeAuthorizationCode({
+      code: callback.code,
+      codeVerifier: authorization.codeVerifier,
+      store,
+      now,
+      fetch: fetcher,
+    });
   } catch (cause) {
     if (deps.signal?.aborted === true) return { kind: "cancelled", message: "The sign-in was cancelled." };
     return { kind: "failed", message: cause instanceof Error ? cause.message : String(cause) };
   } finally {
-    // Every exit path: a verifier left behind is a stale slot the next attempt might pick up.
-    clearPendingLogin(store);
+    // Every exit path except the same-origin handoff, which *needs* the verifier to survive the
+    // navigation: that one returns above, before this runs.
+    if (strategy.kind !== "same-origin") clearPendingLogin(store);
   }
 }
 
@@ -288,9 +323,10 @@ function sleep(ms: number): Promise<void> {
  * route for development and production is worth more than one saved hop — and a deployment
  * behind a network that allow-lists only its own origin still works.
  */
-async function exchangeCode(input: {
+export async function exchangeAuthorizationCode(input: {
   code: string;
-  codeVerifier: string;
+  /** Absent for the same-origin flow, where the code is bound by `state` and the stored verifier. */
+  codeVerifier?: string;
   fetch?: typeof fetch;
   store?: SessionStore | null;
   now?: () => number;
@@ -302,7 +338,7 @@ async function exchangeCode(input: {
     response = await fetcher(OPENAI_TOKEN_PROXY_PATH, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: codeExchangeBody(input.code, input.codeVerifier).toString(),
+      body: codeExchangeBody(input.code, input.codeVerifier ?? "").toString(),
       signal: AbortSignal.timeout(30_000),
     });
   } catch (cause) {

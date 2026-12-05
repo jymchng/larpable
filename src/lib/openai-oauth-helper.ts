@@ -33,7 +33,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
 import { startLoginRelay, type RunningRelay } from "./openai-oauth-relay";
-import { DEFAULT_ALLOWED_ORIGINS, isAllowedOrigin } from "./openai-oauth-relay";
+import { isAllowedOrigin } from "./openai-oauth-relay";
 
 /** The plugin's two routes, exported so a test and the docs name one string. */
 export const OPENAI_OAUTH_START_PATH = "/__openai_oauth/start";
@@ -89,7 +89,7 @@ export function openAIOAuthHelperPlugin(): Plugin {
         }
         void (async () => {
           const origin = request.headers.origin ?? null;
-          if (!isAllowedOrigin(origin, DEFAULT_ALLOWED_ORIGINS)) {
+          if (!isAllowedOrigin(origin)) {
             json(response, 403, { error: "This origin may not start an OpenAI sign-in." });
             return;
           }

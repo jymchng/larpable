@@ -32,9 +32,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 
 import { IconButton } from "@/ui/components/icon-button";
+import { OpenAIAccountControl, discoverChatGPTModels } from "@/ui/openai-account-control";
 import { Input } from "@/ui/components/input";
 import { TOUCH_TARGET_BLOCK } from "@/ui/touch";
 import { cn } from "@/lib/utils";
+import { loadOpenAISession } from "@/llm/openai-session";
 import {
   PROVIDER_OPTIONS,
   choiceFor,
@@ -188,6 +190,13 @@ export function SettingsPanel({
   const [modelsFailed, setModelsFailed] = useState(false);
   useEffect(() => {
     let active = true;
+    // The Default provider's catalogue, and the only one discoverable without a credential.
+    if (settings.provider !== "default") {
+      setModelsLoading(false);
+      setModelsFailed(false);
+      return () => { active = false; };
+    }
+    setModelsLoading(true);
     void discoverModelCatalog().then((catalog) => {
       if (!active) return;
       setDiscoveredModels(catalog.ids);
@@ -195,7 +204,30 @@ export function SettingsPanel({
       setModelsFailed(catalog.fallback);
     });
     return () => { active = false; };
-  }, []);
+  }, [settings.provider]);
+
+  /**
+   * The ChatGPT account's own catalogue. Separate from the Default one because the list is
+   * per-account: it is fetched with the session's bearer, and it is empty when signed out.
+   */
+  const [chatgptModels, setChatgptModels] = useState<readonly string[]>([]);
+  const [chatgptModelsFailed, setChatgptModelsFailed] = useState(false);
+  useEffect(() => {
+    if (settings.provider !== "chatgpt") return;
+    const session = loadOpenAISession();
+    if (session === null) {
+      setChatgptModels([]);
+      setChatgptModelsFailed(false);
+      return;
+    }
+    let active = true;
+    void discoverChatGPTModels(session).then((catalog) => {
+      if (!active) return;
+      setChatgptModels(catalog.ids);
+      setChatgptModelsFailed(catalog.fallback);
+    });
+    return () => { active = false; };
+  }, [settings.provider, settings.model]);
   const choice = choiceFor(settings.provider);
   const settingsIssue = settingsProblem(settings);
   const issue = settingsIssue ?? problem ?? null;
@@ -252,6 +284,9 @@ export function SettingsPanel({
         <p data-testid="settings-provider-note" className="text-muted-foreground text-[11px] max-lg:text-xs">
           {choice.note}
         </p>
+        {/* Only when the account *is* the credential: a sign-in control beside a key field would
+            ask the user to choose between two credentials for one request. */}
+        {settings.provider === "chatgpt" ? <OpenAIAccountControl /> : null}
       </fieldset>
 
       {/* Model above key below `lg` (see the preview row): side by side, the Model column's
@@ -271,12 +306,28 @@ export function SettingsPanel({
             className="font-mono text-[12px]"
           />
           <datalist id="settings-model-options">
-            {[...new Set([...(settings.provider === "default" ? discoveredModels : []), settings.model].filter((model) => model.trim().length > 0))].map((model) => (
+            {[...new Set([
+              ...(settings.provider === "default" ? discoveredModels : []),
+              ...(settings.provider === "chatgpt" ? chatgptModels : []),
+              settings.model,
+            ].filter((model) => model.trim().length > 0))].map((model) => (
               <option key={model} value={model} />
             ))}
           </datalist>
           <span data-testid="settings-model-status" aria-live="polite" className="text-muted-foreground text-[10px] max-lg:text-xs">
-            {settings.provider !== "default" ? null : modelsLoading ? "Loading available models…" : modelsFailed ? "Model list unavailable; showing the default model suggestion." : `${discoveredModels.length} model${discoveredModels.length === 1 ? "" : "s"} available.`}
+            {settings.provider === "default"
+              ? modelsLoading
+                ? "Loading available models…"
+                : modelsFailed
+                  ? "Model list unavailable; showing the default model suggestion."
+                  : `${discoveredModels.length} model${discoveredModels.length === 1 ? "" : "s"} available.`
+              : settings.provider === "chatgpt"
+                ? chatgptModels.length > 0
+                  ? `${chatgptModels.length} model${chatgptModels.length === 1 ? "" : "s"} available to this account.`
+                  : chatgptModelsFailed
+                    ? "This account's model list could not be read; the model id above is sent as typed."
+                    : null
+                : null}
           </span>
         </label>
 
@@ -295,7 +346,9 @@ export function SettingsPanel({
             placeholder={
               choice.needsKey
                 ? "sk-…"
-                : choice.kind === "default"
+                : choice.kind === "chatgpt"
+                  ? "not needed — you sign in with your OpenAI account"
+                  : choice.kind === "default"
                   ? // Stated, not implied: the Default option's key is the deployment's and is
                     // added by the proxy, so an empty field is correct here.
                     "not needed — the deployment's key is added by /api/openrouter"
@@ -307,7 +360,9 @@ export function SettingsPanel({
       </div>
 
       <p data-testid="settings-storage-note" className="text-muted-foreground text-[11px] max-lg:text-xs">
-        {choice.needsKey
+        {choice.kind === "chatgpt"
+          ? "Nothing is typed here: signing in stores a session token in this browser, and it is sent to OpenAI only. Sign out below to end it."
+          : choice.needsKey
           ? `The key is kept in this browser only${settings.apiKey.trim().length > 0 ? ` (shown as ${redactKey(settings.apiKey)})` : ""}, sent to the provider's API from this page, and never to the guest or into your project files.`
           : choice.kind === "default"
             ? "Nothing secret is kept in this browser: the request goes to this app's own /api/openrouter, which adds the deployment's key on the server, so there is no account and no key to manage."

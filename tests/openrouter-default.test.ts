@@ -76,16 +76,19 @@ describe("the proxy rule", () => {
 });
 
 describe("the Default provider choice", () => {
-  it("is the only choice the panel offers", () => {
-    // One right answer is not a question: the panel paints exactly this choice.
-    expect(PROVIDER_OPTIONS.map((choice) => choice.kind)).toEqual(["default"]);
-    // The catalogue still holds the other three — they are implemented, and a stored choice is
-    // honoured — but nothing offers them any more.
+  it("is offered first, beside the ChatGPT account", () => {
+    // Two choices, and the distinction is what a user has to decide: use the deployment's key
+    // (no account, no setup) or use the subscription they already pay for (an account, a local
+    // helper). Offering a third would be the same decision twice.
+    expect(PROVIDER_OPTIONS.map((choice) => choice.kind)).toEqual(["default", "chatgpt"]);
+    // The catalogue still holds the API-key providers — they are implemented, and a stored
+    // choice is honoured — but nothing offers them any more.
     expect(PROVIDER_CHOICES.map((choice) => choice.kind)).toEqual([
       "demo",
       "default",
       "openai",
       "anthropic",
+      "chatgpt",
     ]);
   });
 

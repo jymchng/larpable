@@ -107,18 +107,30 @@ describe("SettingsPanel", () => {
       .toBe("openrouter/free");
   });
 
-  it("offers one provider — Default — and it is the one selected", () => {
+  it("offers Default selected, beside the ChatGPT account", () => {
     const html = render(defaultSettings());
     expect(html).toContain('data-testid="settings-provider-default" data-selected="true"');
-    // The other three are hidden: one right answer is not a question. They stay implemented (a
-    // stored choice is honoured, see `parseStoredSettings`) but they are not offered.
+    // Two choices: the deployment's key with no setup, or the subscription the user already
+    // pays for. The API-key providers stay implemented (a stored choice is honoured, see
+    // `parseStoredSettings`) but are not offered.
+    expect(html).toContain('data-testid="settings-provider-chatgpt" data-selected="false"');
     for (const kind of ["demo", "openai", "anthropic"]) {
       expect(html).not.toContain(`data-testid="settings-provider-${kind}"`);
       expect(html).not.toContain(`data-selected="false" data-testid="settings-provider-${kind}"`);
     }
-    expect(PROVIDER_OPTIONS.map((choice) => choice.kind)).toEqual(["default"]);
-    expect(html).not.toContain("OpenAI");
+    expect(PROVIDER_OPTIONS.map((choice) => choice.kind)).toEqual(["default", "chatgpt"]);
     expect(html).not.toContain("Anthropic");
+  });
+
+  it("offers the account control only when the account is the credential", () => {
+    // A sign-in button beside an API-key field would ask the user to pick between two
+    // credentials for one request, so it appears exactly when the kind is the account.
+    expect(render(defaultSettings())).not.toContain('data-testid="settings-openai-account"');
+    const account = render({ provider: "chatgpt", model: "gpt-6.2-sol", apiKey: "" });
+    expect(account).toContain('data-testid="settings-openai-account"');
+    expect(account).toContain('data-testid="settings-sign-in"');
+    // The key field says it is not needed rather than inviting a paste.
+    expect(account).toContain("not needed — you sign in with your OpenAI account");
   });
 
   it("still paints a stored choice it no longer offers, rather than hiding the state", () => {

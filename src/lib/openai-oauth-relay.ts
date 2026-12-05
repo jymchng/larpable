@@ -43,7 +43,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-import { OPENAI_CALLBACK_PATH, OPENAI_CALLBACK_PORT, parseCallback } from "@/llm/openai-oauth";
+import { OPENAI_CALLBACK_PATH, OPENAI_CALLBACK_PORT, parseCallback } from "./openai-oauth-protocol";
 
 /** How long the listener stays open. Matches the page's pending-login TTL. */
 export const LOGIN_HELPER_TIMEOUT_MS = 10 * 60_000;
@@ -88,25 +88,36 @@ export interface StartLoginRelayInput {
 }
 
 /**
- * Origins allowed to call `/result` from a browser.
+ * Whether an origin may read this helper's result.
  *
- * Both ports because dev and preview differ, and both host names because a user may reach the
- * app as either. Nothing else: a deployment's origin is *not* here, because a deployed page
- * that could read a local helper's result would be a cross-site data leak — and the helper only
- * exists to serve a machine the user is sitting at. `localhost` is listed because it is the
- * same machine, not because it is trusted in general.
+ * The rule is **any loopback origin, on any port**, and the reasoning is stronger than a fixed
+ * list's (which is what an earlier version had, and it broke the moment the dev server ran on a
+ * port other than 5173 — a failure that looks exactly like "the helper is not running"):
+ *
+ * - A page at `http://localhost:…` or `http://127.0.0.1:…` is already running on **this
+ *   machine**, so it is the app the user is sitting in front of. Allowing every port is what
+ *   makes the helper independent of which port the dev server chose.
+ * - A **website's** origin is never loopback, so this still refuses the cross-site read that
+ *   would matter: a deployed `https://…` page cannot read a local helper's result.
+ * - A process *without* a browser is not stopped by CORS at all (it can `curl` the port), which
+ *   is why the port is protected by `state` and by the PKCE verifier instead. CORS is defence
+ *   against a web page, and that is exactly what this checks.
  */
-export const DEFAULT_ALLOWED_ORIGINS: readonly string[] = [
-  "http://localhost:5173",
-  "http://127.0.0.1:5173",
-  "http://localhost:4173",
-  "http://127.0.0.1:4173",
-];
-
-export function isAllowedOrigin(origin: string | null, allowed: readonly string[] = DEFAULT_ALLOWED_ORIGINS): boolean {
+export function isAllowedOrigin(origin: string | null, allowed?: readonly string[]): boolean {
   if (origin === null || origin.length === 0) return false;
-  return allowed.includes(origin);
+  if (allowed !== undefined) return allowed.includes(origin);
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1";
 }
+
+/** The origins a page could legitimately be on, for a message that lists them. */
+export const LOOPBACK_ORIGIN_EXAMPLE = "http://127.0.0.1:<the dev server's port>";
 
 /** A fixed page. No query value is ever interpolated into it. */
 function completionPage(ok: boolean): string {
@@ -135,7 +146,7 @@ function completionPage(ok: boolean): string {
 }
 
 /** Common response headers: never cached, never a referrer, readable by the allowed origins only. */
-function baseHeaders(origin: string | null, allowed: readonly string[]): Record<string, string> {
+function baseHeaders(origin: string | null, allowed: readonly string[] | undefined): Record<string, string> {
   const headers: Record<string, string> = {
     "cache-control": "no-store",
     "referrer-policy": "no-referrer",
@@ -151,7 +162,7 @@ function baseHeaders(origin: string | null, allowed: readonly string[]): Record<
   return headers;
 }
 
-function sendJson(response: ServerResponse, status: number, body: unknown, origin: string | null, allowed: readonly string[]): void {
+function sendJson(response: ServerResponse, status: number, body: unknown, origin: string | null, allowed: readonly string[] | undefined): void {
   response.writeHead(status, {
     ...baseHeaders(origin, allowed),
     "content-type": "application/json; charset=utf-8",
@@ -171,7 +182,8 @@ export function startLoginRelay(input: StartLoginRelayInput): Promise<RunningRel
   const port = input.port ?? OPENAI_CALLBACK_PORT;
   const host = input.host ?? "127.0.0.1";
   const timeoutMs = input.timeoutMs ?? LOGIN_HELPER_TIMEOUT_MS;
-  const allowed = input.allowedOrigins ?? DEFAULT_ALLOWED_ORIGINS;
+  // `undefined` means "any loopback origin"; an explicit list is honoured for a test.
+  const allowed = input.allowedOrigins;
 
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -185,6 +197,10 @@ export function startLoginRelay(input: StartLoginRelayInput): Promise<RunningRel
       onResult = resolveResult;
       onFailure = rejectResult;
     });
+    // The caller attaches its own handler; this one exists so a bind failure (the common case:
+    // port already in use) cannot become an unhandled rejection before the caller awaits `result`.
+    // It is not silent — `startLoginRelay`'s own promise rejects with the same error.
+    result.catch(() => undefined);
 
     const shutdown = () => {
       if (settled) return;

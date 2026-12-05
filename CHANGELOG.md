@@ -4,6 +4,37 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — sign in with an OpenAI account, use a ChatGPT subscription
+
+### Added
+- **Settings → AI offers a "ChatGPT account" provider.** A user signs in with their OpenAI account
+  and inference then runs on the subscription they already pay for, instead of a per-token API key.
+- **The sign-in is a PKCE authorization-code flow with no client secret**, because the OpenAI client
+  used is a public one. The verifier is generated per attempt, single-use, TTL-bounded, and deleted
+  on every exit path; only one sign-in may be in flight at a time.
+- **The callback lands on the app itself in development.** Measured: the authorize endpoint accepts
+  any `http://127.0.0.1:<port>/auth/callback`, so a dev server on `127.0.0.1` receives the code as an
+  ordinary navigation and the SPA strips it from the URL immediately. For `localhost:` and for
+  deployed origins, a loopback listener on `127.0.0.1:1455` — started by the dev server, bound to
+  loopback only, accepting exactly one callback with a matching `state` — hands the code over.
+- **Inference goes to the ChatGPT-backed Responses API**, with the two headers that transport needs
+  (`Authorization` and `chatgpt-account-id`), `store: false`, SSE streaming, and function-call round
+  trips, so tools keep working on this transport. The model list is read from the catalogue endpoint
+  rather than hard-coded.
+- **`/api/openai-codex/*` proxies it from the app's own origin** (dev server proxy; a Netlify
+  Function in production) over three allow-listed routes, because the upstream reflects CORS for
+  only some origins. Unlike the OpenRouter proxy it adds **no** server-side credential: the user's
+  own token arrives from the browser and is never logged.
+- **The plan type is shown as information only** — it comes from a token the browser holds, so no
+  feature is gated on it. The panel states plainly that this is not an OpenAI-sanctioned
+  integration and can stop working.
+
+### Security
+- The subscription session is the one credential kept in `localStorage`, because the flow navigates
+  away and back; this is documented as a deliberate exception with its mitigations rather than
+  left implicit. Signing out revokes the token and clears the slot; a dead refresh token clears it
+  too instead of retrying forever.
+
 ## [Unreleased] — accounts: sign-in, a database and an object store
 
 ### Added

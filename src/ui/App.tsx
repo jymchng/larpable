@@ -93,6 +93,7 @@ import { useNetlify } from "@/ui/use-netlify";
 import { usePreview } from "@/ui/use-preview";
 import { useProjects } from "@/ui/use-projects";
 import { useToast } from "@/ui/use-toast";
+import { useOpenAICallback } from "@/ui/use-openai-callback";
 import { describeEnvironment } from "@/env/status";
 import type { WorkspacePresetKind } from "@/ui/preferences";
 
@@ -417,6 +418,30 @@ export function App() {
   // forgets whatever has gone quiet. The ownership matrix in `docs/toast.md` records, event by
   // event, which announcements are toasts and which are persistent state.
   const toast = useToast();
+
+  // The OpenAI sign-in's return leg, mounted here rather than in the panel that starts it.
+  //
+  // The flow navigates the whole page to OpenAI and back, so the page reloads on
+  // `/auth/callback` — where nothing has chosen the settings surface yet. A hook that lived only
+  // in `OpenAIAccountControl` would therefore never run on the one navigation it exists for, and
+  // the code would sit in the address bar unexchanged. Mounted at the root, it runs on whatever
+  // surface the callback lands, spends the code, and raises one sentence.
+  const openAICallback = useOpenAICallback();
+  const callbackMessage = openAICallback.state.status === "failed" ? openAICallback.state.message : null;
+  const callbackEmail = openAICallback.state.status === "signed-in" ? openAICallback.state.email : null;
+  useEffect(() => {
+    if (callbackMessage !== null) {
+      toast.raise({ id: "openai-signin", message: callbackMessage, tone: "danger" });
+      openAICallback.acknowledge();
+      return;
+    }
+    if (callbackEmail !== null) {
+      toast.raise({ id: "openai-signin", message: `Signed in to OpenAI as ${callbackEmail}.`, tone: "success" });
+      openAICallback.acknowledge();
+    }
+    // `acknowledge` clears the state it just read, and the values are what change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callbackMessage, callbackEmail]);
   useNotifications(toast.raise, {
     environment: environment.snapshot,
     build: build.status,

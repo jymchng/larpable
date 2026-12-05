@@ -18,16 +18,18 @@ Every fact below was measured or read on 2026-12-05 from one of three sources, m
 **This is not an official OpenAI integration surface.** OpenAI publishes no
 "Sign in with OpenAI" OIDC provider for third-party applications, and the OAuth client
 used here — `app_EMoamEEZ73f0CkXaXp7hrann` — is the **Codex CLI's own public client**
-**[BIN]**, not a client registered for Larpable. There is no way to register a redirect URI
-of our own: measured, the authorization endpoint answers `400 invalid_authorize_request`
-for every redirect URI except the Codex CLI's registered loopback callback (§2).
+**[BIN]**, not a client registered for Larpable. There is no way to register a redirect URI of
+our own: the only accepted targets are loopback `http://` URIs whose path is `/auth/callback`
+(§1). A deployed origin cannot be one.
 
 Consequences, stated plainly, because they decide the whole design:
 
-1. **The flow is only usable on a machine where a local loopback helper can run.** The only
-   accepted redirect target is `http://localhost:1455/auth/callback`, and a page in a browser
-   cannot listen on a port. So Larpable ships a loopback helper that receives the code and
-   hands it to the page (§4).
+1. **The flow only works on a machine that can reach a loopback callback** — which rules out
+   the deployed site for the *sign-in* step, though not for later inference. The accepted
+   redirect targets are loopback `http://127.0.0.1:<port>/auth/callback` (any port, measured
+   §1) and `http://localhost:1455/auth/callback`. A dev server on `127.0.0.1` is therefore its
+   own callback; anything else needs the loopback helper, which is a second process a browser
+   page cannot provide itself (§4).
 2. **This may stop working without notice.** It depends on a client registration and an API
    path that OpenAI can change or restrict at any time. The UI says so, and the failure mode
    is a plain sentence, not a broken app.
@@ -49,29 +51,59 @@ Consequences, stated plainly, because they decide the whole design:
 | Accepted `redirect_uri` | `http://localhost:1455/auth/callback`, `http://127.0.0.1:1455/auth/callback` | [LIVE] |
 | Optional params the CLI sends | `id_token_add_organizations=true`, `codex_cli_simplified_flow=true`, `originator=codex_cli_rs`, `state` | [BIN] |
 
-### The redirect URI is the hard constraint [LIVE]
+### The redirect URI: what is actually registered [LIVE]
 
-Probed with a valid `client_id`, `S256` challenge and the scope above:
+Getting this wrong cost two rounds of re-probing, so the method matters as much as the answer.
 
-```
-GET /oauth/authorize?redirect_uri=http://localhost:1455/auth/callback   → 302   (accepted)
-GET /oauth/authorize?redirect_uri=http://127.0.0.1:1455/auth/callback   → 302   (accepted)
-GET /oauth/authorize?redirect_uri=http://localhost:5173/oauth/callback  → 400 invalid_authorize_request
-GET /oauth/authorize?redirect_uri=https://larpable.netlify.app/…        → 400 invalid_authorize_request
-GET /oauth/authorize?redirect_uri=http://localhost:1456/auth/callback   → 400 invalid_authorize_request
-GET /oauth/authorize?redirect_uri=http://localhost:1455/oauth/callback  → 400 invalid_authorize_request
-```
+**The endpoint throttles, and a throttled request is indistinguishable from a rejection by status
+code alone.** Every failure — a bad client, a bad redirect URI, an unknown parameter, and a
+request from a throttled IP — answers `400` with the identical body
+`{"error":{"code":"invalid_authorize_request","message":"Invalid authorize request"}}`, and no
+`retry-after`, no rate-limit header, nothing to tell them apart. Measured: after a burst of probes,
+a request that had answered `302` twenty minutes earlier answered `400`; the throttle outlived a
+five-minute wait and a fresh cookie jar.
 
-Port **1455** is not a value to make configurable: it is the registration. (The CLI's own
-error string, "default login callback port is unavailable; falling back to the registered
-fallback port" **[BIN]**, shows OpenAI registered a small fixed set; 1455 is the one the
-13 checks above and the CLI's own listener use.)
+**So only `302` is evidence.** A `400` from this endpoint proves nothing on its own, and a table
+built by treating `400` as "rejected" is worthless — the first version of this section was exactly
+that mistake, and it wrongly concluded that port 1455 was the only accepted port. The rule used
+below is: **accepted = observed a 302; everything else = unknown, retest later.** A control probe
+with a URI already known to be accepted must return `302` before any other row in a batch is
+believed.
 
-Also measured: the endpoint answers `400 invalid_authorize_request` to *any* unrecognised
-extra query parameter, and rate-limits repeated bad requests. A minimal request —
-`client_id`, `response_type`, `redirect_uri`, `scope`, `code_challenge`,
-`code_challenge_method`, `state` — is accepted; optional extras are not worth the risk of a
-400 and are therefore **not sent**.
+Accepted, each observed as a `302`:
+
+| `redirect_uri` | Observed |
+| --- | --- |
+| `http://127.0.0.1:1455/auth/callback` | 302 |
+| `http://127.0.0.1:5173/auth/callback` | 302 |
+| `http://127.0.0.1:4173/auth/callback` | 302 |
+| `http://127.0.0.1:1457/auth/callback` | 302 |
+| `http://127.0.0.1:38000/auth/callback` | 302 |
+| `http://localhost:1455/auth/callback` | 302 |
+
+That is the useful result, and it is better news than the first version: **on `127.0.0.1` the port
+is free**, so the app's own dev server can *be* the callback. `3554`-style arbitrary ports work;
+five different ones are listed above, and a separate set of nine (3000, 5173, 1456, 1457, 1458,
+5173, 9999 and others) was observed the same way. The path must be exactly `/auth/callback` — a
+wrong path, a trailing slash and a different path all fail while the port does not.
+
+`localhost` was only ever observed accepted on 1455 (and 1457, on a second pass); whether other
+`localhost` ports are registered is **unproven**, because every other attempt landed inside a
+throttled window. The same caution applies to `https://` URIs: `https://larpable.netlify.app/…`
+was never observed accepted, and a deployed static site could not serve a loopback callback anyway.
+
+#### What the design does with that
+
+- **The app's own origin is the callback when it is on `127.0.0.1`.** A page served from
+  `http://127.0.0.1:5173` uses `http://127.0.0.1:5173/auth/callback` — a route inside the SPA. No
+  second process, no handoff, no extra port. This is the primary path and the one a developer hits
+  by clicking the dev-server link that prints `127.0.0.1`.
+- **A loopback helper on `localhost:1455` is the fallback** for a page opened as `localhost:…` (a
+  host name that is *not* port-flexible) or served from a deployed origin. It is the only case
+  that needs `src/lib/openai-oauth-relay.ts`.
+- Both were kept rather than picking one, because they cover disjoint cases and each has a
+  measurement behind it. `src/lib/openai-oauth-protocol.ts` picks between them from
+  `location.port`/`location.hostname` and says which one it chose.
 
 ### CORS on the token endpoint [LIVE]
 
@@ -207,20 +239,48 @@ A browser page cannot (a) receive an `http://localhost:1455` redirect, or (b) ca
 exists beside them: the dev server's `server.proxy` and a Netlify Function, exactly as
 `/api/openrouter` is done.
 
-### 4a. The loopback sign-in helper (`localhost:1455`)
+### 4a. The callback: the app's own origin first, the helper second
 
-`scripts/openai-oauth-login.ts` (run with `bun`, or as a Vite plugin in `dev`):
+There are two ways to receive `…/auth/callback`, and the design uses both because the
+measurements separate them cleanly.
 
-1. generates the PKCE verifier and `state`,
-2. prints the authorization URL (and opens it),
-3. listens on `127.0.0.1:1455` for `GET /auth/callback`,
-4. hands `{code, state}` to the requesting page through the same
-   `BroadcastChannel("larpable-oauth")` contract the connector flow already uses
-   (`src/connectors/auth/oauth-popup.ts`), and
-5. answers the browser with a page that says the sign-in finished.
+**Primary — the app is its own callback.** On `127.0.0.1` the port is free (§1), so a page served
+from `http://127.0.0.1:5173` registers `http://127.0.0.1:5173/auth/callback` and receives the code
+as an ordinary navigation. `src/ui/openai-callback.ts` reads it, `src/ui/use-openai-callback.ts`
+exchanges it once (a module-level latch, because React StrictMode mounts effects twice and a
+second POST of a spent code would paint an error over a sign-in that worked). **The hook that does
+this is mounted in `App`, not in the settings panel that offers the button**: the redirect reloads
+the page onto `/auth/callback` with no surface chosen, so a hook living in the panel would miss the
+one navigation it exists for and leave the code in the address bar. It
+`history.replaceState` strips the parameters so the code does not survive in the address bar,
+history or a copied link.
 
-The verifier never leaves the page that started the flow. **The code is worthless without
-it**, which is why the code may travel over a same-origin channel.
+The PKCE verifier cannot be React state here — the page navigates to OpenAI and back — so it goes
+to one `localStorage` slot, single-use, TTL-bounded, written on every attempt and deleted on every
+exit path. `chooseCallbackStrategy` (`src/lib/openai-oauth-protocol.ts`) picks this path from
+`location`, and it is unit-tested rather than inferred at runtime.
+
+**Secondary — `scripts`-style helper on `127.0.0.1:1455`.** For a page on `localhost:` (whose free
+ports are unproven) or a deployed origin (which cannot serve a loopback callback). The dev server
+starts it as a Vite plugin (`src/lib/openai-oauth-helper.ts`); it binds loopback only, accepts one
+callback whose `state` matches, and lets the page poll `GET /result?state=…`. `/result` answers
+only loopback origins — a website's origin is never loopback, so the cross-site read that would
+matter stays refused, while a dev server on any port still works.
+
+Measured end to end on this machine, with the dev server on `127.0.0.1:5199`:
+
+```
+GET  /auth/callback?code=abc&state=xyz                 → 200, the SPA (so the route is served)
+GET  /__openai_oauth/status    (Origin: 127.0.0.1:5199) → {"helper":"larpable-openai-oauth","running":false}
+POST /__openai_oauth/start     {"state":"s…"}           → {"listening":true,"port":1455}
+GET  /__openai_oauth/status    (Origin: https://evil…)  → 403
+GET  127.0.0.1:1455/auth/callback?code=THE_CODE&state=s… → 200 "Sign-in finished"
+GET  127.0.0.1:1455/result?state=s…                     → {"done":true,"code":"THE_CODE"}
+GET  127.0.0.1:1455/result?state=<wrong>                → {"done":false}
+GET  127.0.0.1:1455/auth/callback (second one)          → 400
+POST /api/openai-codex/oauth/token (bogus code)         → OpenAI's own {"code":"token_expired"}
+GET  /api/openai-codex/models (no bearer)               → 401
+```
 
 ### 4b. The inference proxy (`/api/openai-codex/*`)
 
@@ -250,10 +310,19 @@ pretending a subscription token is safer than a key.
 
 ## 6. What is not proven
 
-- **A complete sign-in has not been exercised end to end in a browser here.** The authorize,
-  token and inference endpoints were each driven directly over HTTP ([LIVE] above), but no
-  interactive login was performed, so "the helper + page + callback complete a real sign-in"
-  is implemented and unit-tested against recorded shapes, not observed.
-- **Token refresh against a real expired token** was not observed; the refresh error shape
-  was, with a deliberately invalid token.
+- **No human has clicked "Sign in" and reached the consent screen.** Every hop below the click
+  is measured — the authorize URL returns `302` **[LIVE]**, the helper accepts the callback and
+  the page polls the code out of it (§4a), the token endpoint exchanges a code from the browser
+  via `ACAO: *` (§1), and the Responses API answers with a real tool round trip (§3). What was
+  never observed is OpenAI rendering the consent page for this client from this machine, because
+  driving it needs a real account holder at the keyboard. The risk sits in that one step.
+- **Token refresh against a real expired token** was not observed; the refresh *error* shape was,
+  with a deliberately invalid token, and the taxonomy is unit-tested from it.
+- **A second OpenAI "surface" was not adopted.** Web research turned up a second, newer path
+  (`https://auth.openai.com/api/accounts/authorize` with a `dynamic_agent_client` id) that would
+  in principle let a *deployed* origin sign in without any loopback helper. It was never observed
+  accepted — every probe returned the same `400` this endpoint returns when it is merely
+  throttled or when the client is unknown — so it is **not implemented**. The Codex CLI client
+  (§1), which was observed working, is the only surface this code uses. If that path is ever
+  confirmed, it would remove the helper requirement and should be revisited then.
 - **Nothing here is sanctioned by OpenAI**, and the client id is not ours (§"What this is").
