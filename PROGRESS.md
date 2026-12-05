@@ -2344,3 +2344,47 @@ The remaining limit is unchanged and is **environmental, not code**: the OpenRou
 PRD 09 still lacks — a subagent asking a question in a live session, answered from the panel. Everything above
 is verified against the runner, host and tools with a fake provider; none of it has been seen working with a
 real model, and replacing the key is the only way to see that.
+
+## 2026-12-05 (final) — PRD 09 audited clause by clause against the PRD, not against my own summary
+
+I had been reporting PRD 09 as complete from my own notes. This pass re-read `prds/09-concurrent-agents-prd.md`
+§11, §12, §13 and §14 and checked each clause against the code. Four things came out of it, and only one was a
+code change.
+
+**1. §12 lists six kinds of subagent → foreground message; I had implemented five and documented four.**
+Progress, completion, failure, blockers and clarification were all reachable. The sixth — "requests for
+additional instructions" — shares `ask_foreground` with clarification *on purpose* (same channel, same wait; a
+second tool with the same signature would be a second thing to get wrong), but the tool's description only
+advertised clarification, so a model missing an instruction had no reason to think the mechanism covered it.
+Now both are named in the description and the `question` parameter (`3226995`). No behaviour changed, which is
+the point: the requirement was met by accident and is now met on purpose.
+
+**2. §13.4's retry rule was recited, not applied.** Covered in the previous section: `decideRetry` is wired
+(`cb1aeae`), and the crash reason quotes the decision.
+
+**3. Five `cancellation.ts` helpers remain uncalled, and "redundant, not broken" was the wrong level of proof.**
+That argued the class. Checked one at a time (`6408fb9`), each fails for its own reason:
+`recordWorkerFailure` reconciles a *fleet* from one crashed worker and §6 makes this host an in-process runner
+of exactly one task, so `assignedTaskIds` has no source; `sendInstruction`'s sender rules have no input to act
+on (`instruct` takes no sender, and `context.subagents` is `null` in `subagent-runner.ts`, so a subagent cannot
+reach the tool); and the three `AgentEvent` helpers have nothing to consume. The precedent for the opposite
+outcome is already in the tree — `planCancellation`/`planFailureIsolation` are wired through
+`snapshot().map(toTaskNode)` — so this is a known-shaped refactor, not an impossible one.
+
+**A trap I nearly recorded as a verified fact:** `src/agent/loop.ts` exports a *different* `AgentEvent`
+(discriminated on `type`, used all over the UI) from `cancellation.ts`'s (discriminated on `kind`). So
+`grep -rn AgentEvent src/` returns plenty of hits and proves nothing about the §12 union. The valid check is
+for the member kinds, and there are zero (`0a5510d`).
+
+**4. §14.5 requires eight user controls; the panel offers seven and "Approve integration" is deliberately
+absent** — asserted by a test, described nowhere (`75f4ac1`). §11 gives integration to the foreground agent and
+§14.5 gives the user an approve control; the PRD does not say which wins. A panel button would satisfy §14.5's
+wording and not its intent, since it would have no access to the review verdict, test run or conflict report
+that §11.1 makes the merge depend on. Recorded as a deviation with what stands in for it, rather than left for
+a reader to "fix".
+
+**The one thing that is still not verified, and cannot be from here:** the OpenRouter key is exhausted
+(`$0.01 of $0.01 used; does not reset`), so every model call 403s. A subagent has never asked a real model's
+question and had it answered from the panel in a live session. The join is covered as far as a fake provider
+and the real loop runner can take it (`b814e47`, three mutations die), and no amount of local testing closes
+the last step — replacing the key is the only way to see it.
