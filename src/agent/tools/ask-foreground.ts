@@ -73,12 +73,17 @@ export function askForegroundTool(port: AskForegroundPort, options: { timeoutMs?
     {
       name: "ask_foreground",
       description:
-        "Ask the agent that delegated this task a question, and wait for its answer. Use this when a " +
-        "decision is genuinely yours to ask about — an ambiguity that would change what you build, a missing " +
-        "credential, two instructions that contradict each other. Do not use it to report progress or to ask " +
-        "whether you are doing well. The answer arrives as text, in this tool's result. If nobody answers " +
-        "before the wait expires you are told so explicitly, and must then either continue with the most " +
-        "reasonable reading or stop and say what you needed.",
+        // §12 lists "requests for clarification" and "requests for additional instructions" as two kinds. They
+        // share this tool on purpose: the answer travels the same channel either way, and a second tool with
+        // the same signature and the same wait would be a second thing to get wrong. Named here so the model
+        // knows both are in scope, rather than only discovering the second by accident.
+        "Ask the agent that delegated this task a question, and wait for its answer. Use this to request " +
+        "clarification — an ambiguity that would change what you build, a missing credential, two " +
+        "instructions that contradict each other — or to request additional instructions when what you were " +
+        "given does not cover the work in front of you. Do not use it to report progress or to ask whether " +
+        "you are doing well. The answer arrives as text, in this tool's result. If nobody answers before the " +
+        "wait expires you are told so explicitly, and must then either continue with the most reasonable " +
+        "reading or stop and say what you needed.",
       // Not read-only: it changes the run's own state (it parks a turn) and asks for a decision, so a
       // permission layer that treated it as a pure read would be describing it wrongly.
       readOnly: false,
@@ -88,8 +93,9 @@ export function askForegroundTool(port: AskForegroundPort, options: { timeoutMs?
           question: {
             type: "string",
             description:
-              "The question, in one or two sentences. Say what you need decided and what the options are; " +
-              "the answerer has not seen your reasoning, only this text.",
+              "The question, in one or two sentences. Say what you need decided and what the options are, or " +
+              "what instruction you are missing and why the task cannot proceed without it; the answerer has " +
+              "not seen your reasoning, only this text.",
           },
         },
         required: ["question"],
