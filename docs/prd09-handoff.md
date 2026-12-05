@@ -111,6 +111,31 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   commits behind `main` with zero unique commits, and the seven `agent-*` worktrees held PRD 07 work. PRD 09
   was built forward from `main`. This is stated in the plan document too.
 
+## The measured oracle for the three parser defects
+
+Reproduced on 2026-12-05 by asking real git (not a mock) for the pathological names, so the fix has something
+exact to be tested against. `git -c core.quotePath=true status --porcelain` prints:
+
+```
+A  dir/sub/weird->name.ts          <- unquoted, contains a literal " -> "
+A  "src_with_na\303\257ve.ts"    <- octal UTF-8, quoted
+A  "tab\tname.txt"                <- backslash-escape, quoted
+```
+
+Against today's `unquoteGitPath` in `src/agent/subagent-runner.ts`, each line is wrong in a different way:
+
+1. `\t` is decoded by the generic `replace(/\\(.)/g, "$1")` into the single letter `t`, so the tab becomes
+   `t` and the path names a file that does not exist.
+2. `\303\257` is not decoded at all — it becomes `303257` — giving `src_with_na303257ve.ts`, again a path
+   that does not exist. Octal escapes must be decoded as bytes and then UTF-8-decoded as a *sequence*; per
+   escape byte-to-char conversion would produce two Latin-1 characters instead of `ï`.
+3. The rename arrow is found with `lastIndexOf(" -> ")` on the *unquoted* line, so an ordinary path that
+   merely contains ` -> ` is truncated, and a rename whose new path contains it loses the wrong prefix. Git
+   only wraps the whole rename field in one pair of quotes when either side needs quoting, so splitting must
+   happen before unquoting, on the raw field.
+
+The fix is only proved when the test input above is the literal string a scratch repo produced.
+
 ## Merge order, if the branches are picked up
 
 `fix/subagent-crash-worktree-preserved` and `feat/prd09-instruction-delivery` both edit `subagent-host.ts` in
