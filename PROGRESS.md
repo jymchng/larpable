@@ -1,5 +1,101 @@
 # Progress
 
+## Device location, and the two reasons `spawn_subagent` did not work (2026-12-05)
+
+Branch `feat/device-location`, commit `5d569bd`, pushed to `origin/feat/device-location`. Rebased on
+`origin/main` `7bfc8e4`; working tree clean; the Husky pre-commit hook ran and passed (it first *failed*,
+catching three real type errors the earlier ad-hoc `tsc` predated — see "How it was verified").
+
+### The goal: the agent can get the device's location by asking for permission
+
+`src/agent/tools/device-location.ts` + `src/ui/device-location-port.ts`.
+
+The permission prompt is not implemented here — `getCurrentPosition` *is* the prompt. What the tool owns is
+the honesty of the four endings, and the reason it returns a **discriminated result** rather than a nullable
+coordinate pair is that the *reason* is the only thing the model can act on:
+
+| reason | what the model must do next |
+| --- | --- |
+| `denied` | nothing — the user decided. Do not ask again this turn. |
+| `timeout` | **one** retry, longer timeout. |
+| `unavailable` | nothing — no hardware / location services off. |
+| `unsupported` | nothing — no Geolocation API. |
+| `not-permitted-here` | nothing — insecure context; the fix is HTTPS, not a retry. |
+| `refused` | nothing — this run has no port, so the user was never asked. |
+| `caller-aborted` | the turn is gone. |
+
+Collapsing those into one "could not get location" is what makes an agent loop on a permission it can never
+have, so each has its own sentence and a test asserts all six differ.
+
+**Coarse by default.** 2 dp (~1.1 km) unless the model passes `precision: "exact"` — which is visible in the
+tool call the user can read. Snapping happens **in the tool**, not only in the port, so a second port
+implementation cannot widen it silently. Accuracy is rounded with the coordinates (to 100 m), because a
+suspiciously precise `accuracy` would narrow the fix back down after the coordinates were snapped. No reverse
+geocoding: coordinates only.
+
+`readOnly: false`, deliberately: it touches no file, but it **prompts the user**, and `readOnly` is what the
+loop treats as "nothing happened".
+
+Wiring: `ToolContext.deviceLocation`/`DeviceLocationPort`/`DeviceFix` (`tools/types.ts`) → `toolsFor` gate
+(`tools/index.ts`, offered only when the port exists) → `session.ts` (`deviceLocation` option, context field,
+and the `capabilities` flag) → `prompt.ts` (announced **only** when present, warning that it raises a
+permission dialog) → `use-agent-chat.ts` → `App.tsx` (`createDeviceLocationPort(navigator)`).
+
+**A test caught a real bug in my first version:** `Math.round(12 / 100) * 100` is `0`, so a coarse fix of a
+12 m reading said "accurate to 0 m" — a claim of perfection about a coordinate that had been moved by up to a
+kilometre. Now floored at 100 m.
+
+### `spawn_subagent` said `failed (no result yet)` — reported from a real run
+
+A FAILED event records its reason in `lastProblem` and leaves `result: null` (`task-registry.ts`), and
+`describeSettlement` only inspected `result` — so a task that had **already settled** printed "no result yet",
+telling the model to wait for something that would never arrive. Now a settled task with no result reports the
+recorded reason and says there is nothing to wait for. A genuinely running task still says "no result yet" and
+points at `list_subagents`; blurring that distinction would be the same bug pointing the other way
+(`tests/subagent-settlement-report.test.ts`, 5 tests).
+
+### Delegation did not work at all in the shipped guest
+
+The user's transcript was the second symptom of something worse: `worktree.ts` refused every allocation when
+`rev-parse` failed, and the shipped guest has no `git` and nothing `git init`s `/workspace` — so **every**
+delegated task settled FAILED and the feature was dead there.
+
+Adopted the uncommitted work in `.sxh-worktrees/degrade-no-git` (branch base `3123f9c`, **58 commits** behind
+main, so a straight file copy was wrong — I did one first and it dropped `pendingQuestions` and broke the
+build; redone as `git apply --3way` against main and reconciled with the §12 question work that landed
+meanwhile). Under exactly `isMissingRepository(refusal)` — a closed list of `git-unavailable` and
+`not-a-repository`, never a string match — the task runs with `worktree: null` and the parent's own tool output
+says **NOT ISOLATED**, in the shared tree, that §8 could not be honoured and that §11 cannot list it as an
+integration candidate. `git-failed`/`invalid-branch`/`invalid-path` still fail the task, because degrading on
+those would launder a real defect into a silent loss of isolation.
+
+`git --version` is probed before `rev-parse` because a non-zero exit cannot distinguish "no binary" from "no
+repository" — both exit 128 in a real guest. Four `worktree-dependency-sharing` fixtures learned to answer the
+probe; three command-sequence assertions gained the leading `--version`.
+
+### How it was verified
+
+- **Mutations, all killed.** Ignoring precision; collapsing the failure texts; dropping the accuracy floor;
+  ignoring the abort signal; mapping every geolocation error to one reason; always `enableHighAccuracy`;
+  offering the tool with no port; dropping the prompt announcement; reverting the settlement fix; **disabling
+  the degradation** (this one reproduces the user's exact `spawn_subagent` failure).
+- **One mutation initially survived** and the test was fixed rather than the code: "drop the prompt
+  announcement" passed because the assertion looked for `` `device_location` ``, which also appears in the
+  tools list the prompt is built from. Asserting the warning (`**permission prompt**`, "do not ask again")
+  kills it.
+- **The pre-commit hook earned its keep**: it failed on three real type errors (`DeviceFix`/
+  `DeviceLocationPort` unimported in `agent-session.test.ts`; `meta` possibly `undefined` in
+  `tooling-not-committed.test.ts`) that my earlier direct `tsc` run had not covered. Fixed, then amended with
+  the hook passing.
+- A fresh worktree has **no `.husky/_` shim**, so the hook silently does not run there (the same trap
+  recorded in `git-stash-incident.md`). Restored from the shared checkout before the amend.
+- `tests/worktree-dependency-sharing.test.ts` passes on clean `origin/main` and failed in my tree — which is
+  how I knew the 9 failures were mine and not pre-existing.
+
+**Not proven:** a live browser/guest run. Raising the OpenRouter budget is still the blocker recorded earlier
+(`limit_remaining: 0`), so the permission prompt has not been seen in a real browser; everything above is
+suite- and mutation-level evidence.
+
 ## The subagent runner: PRD 09 now starts work, not just plans it (2026-12-05)
 
 **The gap.** `subagent-host.ts` had one importer in `src/`: nothing. Every `createSubagentHost` call was in a
