@@ -1,0 +1,18 @@
+{
+  "name": "larpable-auth",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Larpable's account service: Google sign-in, sessions, and the Postgres database plus object storage it runs on Wasmer Edge.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "pg": "^8.11.5"
+  }
+}

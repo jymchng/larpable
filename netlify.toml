@@ -32,6 +32,16 @@
   # Local `bun run build` keeps the default (debian only) so a checkout stays small; set
   # the same variable locally to reproduce the deployed set exactly.
   LARPABLE_DISTROS = "debian,alpine"
+  # The account service. Compiled into the bundle by Vite (a `VITE_`-prefixed variable is
+  # public by definition, and this one is a URL, not a secret). It is declared here rather than
+  # only defaulted in `src/auth/` so the deployed value is visible in the build configuration
+  # and changing it is a commit, not a dashboard edit nobody can find.
+  #
+  # `services/auth/app.yaml` pins the other half of this contract: its `AUTH_ALLOWED_ORIGINS`
+  # is `https://larpable.netlify.app`, and the service refuses to start if that list is empty.
+  # Change one and you must change the other — the pair is what stops a login returning a
+  # session token to an origin that is not ours.
+  VITE_AUTH_URL = "https://larpable-auth.wasmer.app"
 
 # The OpenRouter proxy, in production.
 #

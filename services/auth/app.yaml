@@ -1,0 +1,115 @@
+# Wasmer Edge configuration for Larpable's account service.
+#
+# Docs: https://docs.wasmer.io/edge/configuration
+#
+#   cd services/auth
+#   wasmer deploy --owner bnbchad90 --app-name larpable-auth --non-interactive --build-remote
+#
+# `--build-remote` is required: there is no `wasmer.toml`, and the remote builder is what maps
+# `node` → `wasmer/edgejs-quickjs` and runs `node server.js` with express and the native `pg`.
+#
+# NOTE: `wasmer deploy` REWRITES THIS FILE — it re-serialises the parsed config over the top of
+# it, which strips these comments and reorders keys. The `annotations:` block (which is what the
+# remote builder inferred) and `app_id` are added by it and are worth keeping. The annotated
+# version here is the source of truth; after a deploy, merge the regenerated `app_id` and
+# `annotations:` back into this file rather than committing the stripped form.
+kind: wasmer.io/App.v0
+name: larpable-auth
+owner: bnbchad90
+package: .
+
+# Managed PostgreSQL. Wasmer provisions one database per app and injects DB_HOST, DB_PORT,
+# DB_NAME, DB_USERNAME and DB_PASSWORD. It deliberately does NOT inject DATABASE_URL, so
+# `src/config.js` `databaseUrlFrom()` composes one from the five — with the password
+# percent-encoded, because a generated password may contain `@` or `/`.
+#
+# The connection needs `sslmode=require&uselibpqcompat=true`. Both parts are load-bearing and
+# both were found by deploying: without `uselibpqcompat`, node-postgres ≥8.16 reads `require` as
+# `verify-full`, refuses Edge's certificate ("self-signed certificate in certificate chain") and
+# the migration throws on every boot, so the app answers 500 forever.
+capabilities:
+  database:
+    engine: postgres
+
+# The object store. `objects/` under this mount is the authenticated store in `src/objects.js`
+# (indexed in the `objects` table, so a list is a query and not a directory walk).
+#
+# `wasmer app volume enable-s3` exposes the same bytes over the S3 API, which is what makes it an
+# object store rather than a directory — verified with a signed PUT/GET/DELETE against
+# `https://ogh5i7vf7mkp.s3.wasmer.app`, bucket `6b8ad88e7ee840d1a38b55646a30a87f`. Note that the
+# S3 bucket is named by that hex id, NOT by the volume name `data`, and that the gateway rejects
+# boto3 ≥1.36's default streaming checksums (`XAmzContentSHA256Mismatch`); a plain SigV4 request
+# with the hex sha256 of the body works.
+#
+# The volume is single-region and read-write-many (a documented Edge limitation). That is fine
+# here: object writes are last-write-wins per key, and the authoritative object index lives in
+# the database, not on the volume.
+volumes:
+  - name: data
+    mount: /data
+
+env:
+  NODE_ENV: production
+  AUTH_STORAGE_DIR: /data/objects
+  # The origin Google redirects back to, and the base of the callback URL. Must match what is
+  # registered on the Google OAuth client exactly. Check with `wasmer app info bnbchad90/larpable-auth`
+  # after the first deploy rather than guessing: this app is `larpable-auth.wasmer.app`, and the
+  # `<app>-<owner>` form it was first set to does not exist.
+  AUTH_PUBLIC_URL: https://larpable-auth.wasmer.app
+  # The ONLY origins a login may return to, and the only origins that may read a login response.
+  # One list for both, so they cannot drift. A wildcard would hand a session token to any page
+  # that asked; the service refuses to start if this is empty.
+  #
+  # The loopback entries are the Vite dev server (`bun run dev`, port 5273) so a developer can
+  # sign in from a local checkout against the deployed service. They are reachable only from the
+  # machine running the browser. The Netlify entry must match `VITE_AUTH_URL`'s other half in
+  # `netlify.toml` — change one and change the other.
+  AUTH_ALLOWED_ORIGINS: https://larpable.netlify.app,http://127.0.0.1:5273,http://localhost:5273
+
+# NO `health_checks:` BLOCK, AND WHY — two separate measured facts:
+#
+# 1. This CLI version rejects it. wasmer 7.5.0 deserialises the health check as a *tagged* enum,
+#    so the `- http:` mapping docs.wasmer.io shows fails the deploy with
+#    "invalid type: map, expected a Value::Tagged enum". The `!http` tag that works in the
+#    sibling deployment was not re-tested here once the block was removed, so it is left out
+#    rather than guessed at.
+# 2. It is not needed, because the platform probes `/` on its own. Measured: with only
+#    `/health`, a deploy reported "deployed correctly, but fails with a non-success status code
+#    of 404". `server.js` therefore serves the same readiness body on `/` and `/health`, and both
+#    answer 503 when the database or the volume is broken.
+#
+# NO `jobs:` BLOCK EITHER. The migration runs from `server.js` before it listens: `schema.sql` is
+# entirely `create ... if not exists`, so it is idempotent and safe on every boot. A
+# pre-deployment Edge job cannot run Node (node@N maps to an edgejs/quickjs engine with no npm),
+# and a failed job aborts the deployment — including the creation of the database it was meant
+# to migrate.
+#
+# SECRETS ARE NOT HERE. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set with
+#     wasmer app secret create --app larpable-auth GOOGLE_CLIENT_ID …
+#     wasmer app secret create --app larpable-auth GOOGLE_CLIENT_SECRET …
+# so the client secret is never in this repository. Without them the service still starts and
+# `/health` is 200; `/auth/providers` reports Google unavailable and the sign-in screen says so,
+# instead of sending people to Google's error page. See `docs/authentication.md`.
+
+app_id: da_nP7IptBUw6ea
+annotations:
+  anybuild.run/config:
+    bun_version: '1'
+    commands:
+      start: node server.js
+    edgejs_enable: true
+    edgejs_precompile: true
+    name: out
+    node_install_inputs:
+    - package.json
+    node_package_manager: bun
+    node_package_name: larpable-auth
+    node_remove_native_binaries: true
+    node_server: express
+    services:
+    - engine: postgres
+      name: database
+  anybuild.run/provider: node
+  anybuild.run/version: 0.34.0
+  wasmer.io/version: 7.6.0
+enableDatabase: true
