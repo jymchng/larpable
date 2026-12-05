@@ -64,6 +64,8 @@ import { usePortBrowser } from "@/ui/port-browser";
 import { localUrlFor, newlyReadyHttpPort, openPortInNewTab, PortNotice, PortsMenu } from "@/ui/ports-panel";
 import { useWorkspacePorts } from "@/ui/use-workspace-ports";
 import { SettingsPage } from "@/ui/settings-page";
+import { WorkspaceGate, signInUnavailableFor } from "@/ui/sign-in";
+import { useAuth } from "@/ui/use-auth";
 import { overallHealth } from "@/ui/status-summary";
 import type { StatusInput } from "@/ui/status-bar";
 import type { TemplateDef } from "@/ui/templates";
@@ -1044,7 +1046,7 @@ export function App() {
     }
     setWorkspaceNavigationRequest((previous) => ({ target, seq: (previous?.seq ?? 0) + 1 }));
   };
-  const workspace = (
+  const workspaceSurface = (
     <Dashboard
       version={__APP_VERSION__}
       environment={environment.snapshot}
@@ -1269,6 +1271,34 @@ export function App() {
     />
   );
 
+  /**
+   * The account gate (see `src/ui/sign-in.tsx`'s `WorkspaceGate`): the workspace is the one
+   * surface that needs an account. Landing, Projects and Connectors stay public — the visitor
+   * can look at everything before deciding to sign in, which is the whole reason the gate is
+   * on this surface and not on the app.
+   *
+   * The signed-out branch is derived here from a real `GET /auth/me`, never from a stored
+   * token (`useAuth`), so a revoked session shows the sign-in screen instead of a workspace the
+   * service would refuse on the first call.
+   *
+   * WHAT THIS DOES NOT GATE, stated rather than hidden: **the rendering only.** Everything
+   * above this line still runs when signed out.
+   *
+   * - The Linux machine: `useEnvironmentBoot`/`useAutoBoot` boot on mount whatever the account
+   *   state, because the landing page's project creation writes into the guest's `/workspace`
+   *   and Projects reads it — both are public surfaces that need a machine. Not booting until
+   *   sign-in would mean moving the boot below a gate the other surfaces can never open.
+   * - The workspace's own hooks (`useAgentChat`, `useProjects`, `useWorkspaceFiles`, the port
+   *   browser): they live here, not in `Dashboard`, so they are mounted whichever branch the
+   *   gate takes. Gating them would mean splitting `App` into a signed-in shell and a signed-out
+   *   one — a restructure of a 1500-line component that `tests/autoboot.test.ts` and
+   *   `tests/inspector-agents-tab.test.tsx` inspect by source. Their cost is an idle hook tree
+   *   (nothing polls until there is a machine and a surface asking); the machine and the
+   *   conversation are what cost, and the machine boots either way for the public surfaces.
+   */
+  const auth = useAuth();
+  const workspace = <WorkspaceGate auth={auth} workspace={workspaceSurface} />;
+
   // ---------------------------------------------------------------------------
   // Settings page: the one settings destination (§10). The provider and preview bodies
   // are the same components the old popover rendered — one implementation — and the
@@ -1480,6 +1510,14 @@ export function App() {
       }
       version={__APP_VERSION__}
       helpUrl="https://github.com/jymchng/larpable#readme"
+      // The sidebar's account row is the same account as the workspace's gate: one `useAuth()`,
+      // so signing in from the sidebar signs in here, and signing out from either is the same
+      // revocation. `signInUnavailableFor` is the row's hint while the service reports no usable
+      // provider — the same fact the sign-in screen prints in full.
+      onSignIn={auth.signIn}
+      signInUnavailable={signInUnavailableFor(auth.providers)}
+      account={auth.user === null ? null : { name: auth.user.name, email: auth.user.email, picture: auth.user.picture }}
+      onSignOut={auth.signOut}
     />
   );
 
