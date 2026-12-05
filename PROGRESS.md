@@ -2641,3 +2641,28 @@ Note on how this was nearly mis-measured: `env | grep OPENROUTER` shows **nothin
 env var" returns **401**, because the key is not exported into the agent's shell — it lives in `.env.local`.
 Reading the 401 as "there is no key" would have been an absence conclusion from the wrong configuration,
 which is the same mistake as instance 6 in my honesty notes.
+
+## 2026-12-05 — full suite on the final tip `2736f4e`: green
+
+```
+git worktree add --detach /tmp/fullsweep-final3 2736f4e   (a clean detached tree, node_modules/.tooling linked in)
+NODE_OPTIONS=--localstorage-file=/tmp/ls-f3.db  vitest run
+  Test Files  275 passed | 7 skipped (282)
+  Tests       4713 passed | 8 skipped (4721)
+  EXIT=0                       Duration 245.12s
+```
+
+Per-commit, so no single "green" is asked to cover commits it never saw:
+
+| Tip | Files | Tests | Exit |
+| --- | --- | --- | --- |
+| `d7a4d43` | 274 / 7 skipped | 4702 | 0 |
+| `cb1aeae` | 274 / 7 skipped | 4702 | 0 |
+| `04b3ac6` | 274 / 7 skipped | 4703 | 0 |
+| `d2e5504` | 274 / 7 skipped | 4709 | 0 |
+| `60491cf` | 274 / 7 skipped | 4709 | 0 |
+| `946bdd6` | 275 / 7 skipped | 4711 | 0 |
+| **`2736f4e`** | **275 / 7 skipped** | **4713** | **0** |
+
+The two extra test files since `60491cf` are `tests/tooling-not-committed.test.ts` (the symlink guard) and the
+two join tests added to `tests/agent-session.test.ts`; 4713 − 4709 = 4 new tests.
