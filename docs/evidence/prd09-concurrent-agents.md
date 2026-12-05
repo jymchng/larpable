@@ -120,8 +120,11 @@ held results without merging anything.
 
 - **No browser, no Unkernel guest, no real model.** The git port answers like a repository; no file is
   actually written. This proves the orchestration is correct and joined together. It does **not** prove a
-  guest can host it. That needs a browser run against the built app, which is the next verification step
-  and is not claimed here.
+  guest can host it — that is a separate measurement, taken in a real Chromium against a real Debian guest,
+  in **`docs/evidence/prd09-agents-panel.md`** (shipped code) and
+  **`docs/evidence/prd09-agents-panel-counterfactual.md`** (the same run one edit away). Neither report is
+  this document's claim, and neither overturns it: they found that the app never offers `spawn_subagent`
+  at all, which is why nothing below could be exercised in a browser.
 - **Concurrency is not measured under real I/O.** The tests overlap runs with a 5 ms delay. A real
   subagent's overlap depends on the provider and the guest, which nothing here exercises.
 - **§6 worker hosting is deferred.** Work runs in an injected `SubagentRunner`, not a Web Worker; the
@@ -130,9 +133,10 @@ held results without merging anything.
 - **`spawn_subagent` blocks.** The conversation is not blocked and the subagents run concurrently with each
   other, but control is not handed back to the model mid-task. `list_subagents` exists so a bounded wait is
   honest rather than silently lossy.
-- **The pane is not wired into the app shell.** `subagents-panel.tsx` and `subagent-view.ts` are complete
-  and tested, but nothing renders the panel yet: the session's host is not yet exposed to the UI in this
-  branch's state.
+- **The pane is wired, but this document was written before it was.** `SubagentsPanel` is mounted as the
+  inspector's **Agents** tab (`App.tsx`, commit `0b68bce`), and the browser run observed it render on a
+  live page — see §2 of `docs/evidence/prd09-agents-panel.md`. The earlier form of this bullet ("nothing
+  renders the panel yet") was stale when it was written; it is corrected here rather than left to mislead.
 
 ## The honest summary
 
@@ -140,5 +144,13 @@ Eight of PRD 09's phases are implemented, tested, mutation-checked and on `main`
 last mile of the acceptance criterion — running it in a real browser against a real guest — plus the three
 deviations listed above. The orchestration is no longer a library with green tests and no caller: there is
 a tool the model can call, a host that starts work, worktrees for isolation, and a review that refuses to
-merge. Whether that survives contact with a real guest is the question this document does not answer, and
-answering it is the next step rather than a claim.
+merge.
+
+That last mile has since been walked, and it does not pass. The browser run
+(`docs/evidence/prd09-agents-panel.md`) shows the **shipped** app sending **25 tools with no
+`spawn_subagent` among them**, so no delegation can happen in the product at all; the counterfactual report
+shows that, even with the tool offered, the guest has no `git`, `/workspace` is not a repository, and the
+resulting failure is shown to the user with no reason attached. The three defects and their one-line-or-
+small fixes are written down in §8 of `docs/evidence/prd09-agents-panel.md` (defect 1) and
+`docs/evidence/prd09-agents-panel-counterfactual.md` (defects 2 and 3). Naming them is the point: an
+obstacle nobody named is an obstacle somebody will rediscover.
