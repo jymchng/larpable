@@ -79,6 +79,24 @@ obvious either, so the chain is recorded here:
 So `plan.actions` is a description of what the host does, used by the UI to explain a cancel, not a to-do list
 the host iterates. Judging §13.1 by whether anything loops over `actions` would give the wrong answer.
 
+### §13.4's reconciliation: what a one-task-per-invocation host owes, and what it was not doing
+
+§13.4 asks a crashed worker's execution state to be reconciled. `recordWorkerFailure` implements this for a
+*worker* that had claimed a set of tasks, and that shape does not fit here: §6 makes the host an injected
+in-process runner that executes **one task per invocation**, so `assignedTaskIds` would always be a single id
+and the helper's loop has nothing to iterate. That much is a genuine, documented non-fit.
+
+What that argument quietly excused: a **dependant** of a failed task. `OrchestrationGate.finish` only finishes
+*running* tasks (right — a task that never ran neither succeeded nor failed), so a task whose prerequisite failed
+stayed `pending` for ever, and `settled` counts `pending` as unsettled. Measured consequence: `spawn_subagent`
+awaited `settled()` for its full 120 s bound and then reported "Still running: b" about a task that had never
+started. The "redundant, not broken" verdict was true of the helper and false of the behaviour.
+
+Now: `registry.isolate` (the §13.3 seam, written and previously uncalled) names `blockedByFailure`, and
+`gate.abandon(id)` marks each one failed, refusing anything that is not `pending` so a running task must still go
+through the host's cancellation path. The recorded reason is "Never started: its prerequisite "a" failed, so this
+task cannot run" rather than a bare failure, because the dependant did nothing wrong.
+
 ### §14.3's example line "Executed 24 tests" cannot be produced, so it is not faked
 
 §14.3's example compression shows four lines, the last being "Executed 24 tests" — a count of *individual*

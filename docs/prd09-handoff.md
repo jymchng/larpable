@@ -125,7 +125,9 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   cannot be diffed this way, and says so instead of running git against the wrong thing.
 - **Five `cancellation.ts` exports have no caller in `src/`** (measured with a positive control):
   `recordWorkerFailure`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`, `summariseEvent`.
-  §13.4's worker-failure *reconciliation* is therefore not in the call path.
+  The reason each is uncalled is recorded in the implementation plan. Fleet reconciliation stays out of the
+  call path because this host runs one task per invocation; the reconciliation it *can* do was missing and is
+  covered by the §13.4 note below.
 - **`decideRetry` is wired**, so §13.4's retry clause holds by policy rather than by inaction: the host's
   crash path computes the decision (`attemptsMade: 1`, idempotency unclaimed) and the preserved-worktree
   reason quotes it, where the sentence used to assert "must not be retried" with nothing backing it.
