@@ -95,9 +95,26 @@ probe; three command-sequence assertions gained the leading `--version`.
   279 files passed / 7 skipped, **4766 tests passed / 8 skipped**, exit 0, 595 s. This is the number that
   counts; the four earlier runs in this file that ended below 4700 were on older tips.
 
-**Not proven:** a live browser/guest run. Raising the OpenRouter budget is still the blocker recorded earlier
-(`limit_remaining: 0`), so the permission prompt has not been seen in a real browser; everything above is
-suite- and mutation-level evidence.
+- **Measured in a real browser** (Playwright Chromium 1234 against the dev server on
+  `http://127.0.0.1:5174`, real `navigator.geolocation` in a real secure context, not jsdom):
+
+  | case | result |
+  | --- | --- |
+  | `isSecureContext` | `true` — so "not-permitted-here" is not reported by mistake on localhost |
+  | `"geolocation" in navigator` | `true` |
+  | granted, `coarse` | `{ok: true, latitude: 52.52, longitude: 13.4, precision: "coarse"}` — a real fix, snapped |
+  | granted, `exact` | `{ok: true, latitude: 52.520008, longitude: 13.404954, precision: "exact"}` — unchanged |
+  | denied | `{ok: false, reason: "denied"}` — the user's decision, not an error |
+
+  `accuracyMetres` came back `null` in every case: headless Chromium answers from its own override
+  with `accuracy: 0`, and the adapter maps a non-positive accuracy to "unknown" rather than claiming
+  perfection. That is the adapter behaving as designed, and it is the one part of this run that does
+  **not** reflect a device with real GPS.
+
+**Not proven:** the end-to-end turn where the *model* calls `device_location`. Raising the OpenRouter
+budget is still the blocker recorded earlier (`limit_remaining: 0`), so the tool has been exercised
+through its port in a real browser and through a real session in tests, but not yet because a model
+decided to call it.
 
 ## The subagent runner: PRD 09 now starts work, not just plans it (2026-12-05)
 
