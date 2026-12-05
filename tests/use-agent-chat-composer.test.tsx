@@ -361,6 +361,59 @@ describe("useAgentChat submit", () => {
     expect(provider.requests[1]!.tools.map((definition) => definition.name)).toEqual(expect.arrayContaining(["acme_search", "acme_delete", "write_file"]));
   });
 
+  it("puts a named connector into the prompt as explicit context, without touching its switches", async () => {
+    // The user's `@Lauren Framework` reaches the model as a statement of what the request is about
+    // — and the platform's own switch state is never modified by a mention (it is a pointer, not a
+    // permission). The platform here is a stand-in that records the calls it receives.
+    const setSessionConnectionEnabled = vi.fn();
+    const platform = {
+      getSnapshot: () => ({
+        ready: true,
+        connectors: [{ id: "lauren", name: "Lauren Framework", description: "Design system docs.", serverUrl: "https://mcp.lauren.dev/framework", category: "other", status: "available", authentication: { type: "none" }, capabilities: [], protocol: "mcp", addedAt: 1, custom: true, publisher: "Lauren" }],
+        connections: [{ id: "c1", connectorId: "lauren", status: "connected", account: { id: "a", name: "Ada" }, authentication: { type: "none" }, capabilities: [] }],
+        permissions: {},
+        sessions: {},
+        approvals: [],
+        connectRequests: [],
+        skills: [],
+        disabledSkills: [],
+        audit: [],
+        busy: {},
+        storageWarning: null,
+      }),
+      agentTools: () => ({ tools: [], instructions: "" }),
+      setSessionConnectionEnabled,
+    } as unknown as ConnectorPlatform;
+    const provider = new MockProvider({ turns: [{ text: "Use the framework." }] });
+    await mount({ provider, connectors: platform });
+
+    expect(
+      await submit(
+        submission({
+          text: "polish the button with @Lauren Framework",
+          mentions: [{ key: "connector:lauren", kind: "connector", name: "Lauren Framework" }],
+        }),
+      ),
+    ).toBe(true);
+    await settle();
+
+    const prompt = userPrompt(provider);
+    expect(prompt).toContain("polish the button with @Lauren Framework");
+    expect(prompt).toContain("Connector: Lauren Framework");
+    expect(prompt).toContain("available in this conversation");
+    expect(prompt).toContain("It does not change which tools you have");
+    // The mention is not a switch: nothing about the connector's enablement was written.
+    expect(setSessionConnectionEnabled).not.toHaveBeenCalled();
+  });
+
+  it("says a mentioned connector is unavailable rather than silently dropping it", async () => {
+    const provider = new MockProvider({ turns: [{ text: "I cannot reach it." }] });
+    await mount({ provider, connectors: null });
+    expect(await submit(submission({ text: "use @Lauren Framework", mentions: [{ key: "connector:lauren", kind: "connector", name: "Lauren Framework" }] }))).toBe(true);
+    await settle();
+    expect(userPrompt(provider)).toContain("not usable right now: Connectors are not available here.");
+  });
+
   it("exposes the queue as Composer messages and wires edit, move, remove, clear, stop and resume", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

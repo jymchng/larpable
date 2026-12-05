@@ -9,10 +9,11 @@
  * the user attached, not the model's whole context window — the inspector says so.
  */
 
-import { Upload, X } from "lucide-react";
+import { Plug, Upload, X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode, type RefObject } from "react";
 
-import { collectContextItems, formatBytes, resolveSubmission, STATUS_LABELS } from "@/composer/context";
+import { collectContextItems, formatBytes, resolveSubmission, STATUS_LABELS, type MentionResolutionContext } from "@/composer/context";
+import { KIND_LABEL, resolveConnectorMentions } from "@/composer/connector-mentions";
 import type { ComposerAttachment, ComposerDraft, LocalFileStore, ResolvedContextItem } from "@/composer/types";
 import type { WorkspaceService } from "@/workspace/types";
 import { cn } from "@/lib/utils";
@@ -41,7 +42,9 @@ export function ContextInspector({
   draft,
   localFiles,
   service,
+  mentionContext = null,
   onRemove,
+  onRemoveMention = undefined,
   onImport,
 }: {
   open: boolean;
@@ -51,13 +54,30 @@ export function ContextInspector({
   draft: ComposerDraft;
   localFiles: LocalFileStore;
   service: WorkspaceService | null;
+  /**
+   * The connectors platform, so a mounted `@name` is previewed with its status. Null outside a
+   * provider (the landing composer in a test, a static render): the section is then not shown.
+   */
+  mentionContext?: MentionResolutionContext | null;
   /** Remove an attachment, or a mention (its `source` is `"mention"`). */
   onRemove: (attachment: ComposerAttachment) => void;
+  /** Remove a connector/skill mention from the prompt text; absent when it cannot be edited. */
+  onRemoveMention?: (name: string) => void;
   /** Import a local file into the workspace; absent when there is no workspace to import into. */
   onImport?: (attachment: ComposerAttachment) => Promise<void>;
 }): ReactNode {
   const id = `composer-context-${useId().replace(/:/g, "")}`;
-  const body = open ? <InspectorBody draft={draft} localFiles={localFiles} service={service} onRemove={onRemove} onImport={onImport} /> : null;
+  const body = open ? (
+    <InspectorBody
+      draft={draft}
+      localFiles={localFiles}
+      service={service}
+      mentionContext={mentionContext}
+      onRemove={onRemove}
+      onRemoveMention={onRemoveMention}
+      onImport={onImport}
+    />
+  ) : null;
   return wide ? (
     <Popover id={id} title="Context" open={open} onClose={onClose} anchorRef={anchorRef} className="top-auto right-auto bottom-full left-0 mt-0 mb-1 w-[min(26rem,calc(100vw-1rem))]">
       {body}
@@ -73,16 +93,35 @@ function InspectorBody({
   draft,
   localFiles,
   service,
+  mentionContext,
   onRemove,
+  onRemoveMention,
   onImport,
 }: {
   draft: ComposerDraft;
   localFiles: LocalFileStore;
   service: WorkspaceService | null;
+  mentionContext: MentionResolutionContext | null;
   onRemove: (attachment: ComposerAttachment) => void;
+  onRemoveMention?: (name: string) => void;
   onImport?: (attachment: ComposerAttachment) => Promise<void>;
 }): ReactNode {
-  const items = collectContextItems({ text: draft.text, attachments: draft.attachments, mode: draft.mode });
+  // The connectors and skills named with `@` (user request: `@` offers Connectors and files).
+  // They are not attachments — a mention adds no file — so they are their own section, and the
+  // reason an unusable one is unusable is shown here rather than only in the prompt.
+  const connectorMentions =
+    mentionContext === null
+      ? []
+      : resolveConnectorMentions(draft.text, mentionContext.catalog, mentionContext.snapshot, mentionContext.sessionId);
+
+  // The mentions go in too: `@Lauren Framework` is a connector, not a file called "Lauren", so it
+  // must not appear (or preview) as a missing workspace path.
+  const items = collectContextItems({
+    text: draft.text,
+    attachments: draft.attachments,
+    mode: draft.mode,
+    mentions: connectorMentions.map((mention) => ({ key: mention.entry.key, kind: mention.entry.kind, name: mention.name })),
+  });
   const [preview, setPreview] = useState<Preview>({ status: "loading" });
   const [importing, setImporting] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -91,7 +130,13 @@ function InspectorBody({
   useEffect(() => {
     const controller = new AbortController();
     setPreview({ status: "loading" });
-    resolveSubmission(service, { text: draft.text, attachments: draft.attachments, mode: draft.mode, localFiles }, undefined, controller.signal).then(
+    resolveSubmission(
+      service,
+      { text: draft.text, attachments: draft.attachments, mode: draft.mode, localFiles },
+      undefined,
+      controller.signal,
+      mentionContext ?? undefined,
+    ).then(
       (resolved) => {
         if (!controller.signal.aborted) setPreview({ status: "ready", items: resolved.items });
       },
@@ -102,7 +147,7 @@ function InspectorBody({
     return () => controller.abort();
     // Re-check when the set of items changes, not on every keystroke of the prompt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, service, localFiles]);
+  }, [signature, service, localFiles, draft.text, mentionContext]);
 
   const statusFor = (attachment: ComposerAttachment): ResolvedContextItem | undefined =>
     preview.status === "ready" ? preview.items.find((item) => item.attachment.id === attachment.id) : undefined;
@@ -114,10 +159,63 @@ function InspectorBody({
     { title: "Local files", items: items.filter((item) => item.kind === "local-file") },
   ];
 
+
   return (
     <div data-testid="composer-context-inspector" className="space-y-2">
-      {items.length === 0 ? (
-        <p className="text-muted-foreground px-1 py-2 text-[12.5px]">Nothing attached. Use Attach, type @ to mention a file, or drop files here.</p>
+      {items.length === 0 && connectorMentions.length === 0 ? (
+        <p className="text-muted-foreground px-1 py-2 text-[12.5px]">Nothing attached. Use Attach, type @ to mention a connector, skill or file, or drop files here.</p>
+      ) : null}
+      {connectorMentions.length > 0 ? (
+        <section aria-label="Connectors and skills">
+          <h3 className="text-role-meta px-1">Connectors and skills</h3>
+          <ul className="mt-0.5 space-y-0.5">
+            {connectorMentions.map((mention) => (
+              <li
+                key={mention.entry.key}
+                data-testid="composer-context-mention"
+                data-mention={mention.entry.key}
+                data-usable={mention.status.usable ? "true" : "false"}
+                className="flex items-start gap-1.5 rounded-md px-1 py-1 text-[12.5px]"
+              >
+                <Plug aria-hidden="true" className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate font-medium">{mention.name}</span>
+                    <span
+                      data-testid="composer-context-mention-status"
+                      className={cn(
+                        "shrink-0 rounded px-1 font-mono text-[10px] uppercase",
+                        mention.status.usable ? "bg-success/15 text-foreground" : "bg-warning/20 text-foreground",
+                      )}
+                    >
+                      {KIND_LABEL[mention.entry.kind]}
+                    </span>
+                  </span>
+                  <span data-testid="composer-context-mention-detail" className="text-muted-foreground block text-[11.5px] leading-snug max-lg:text-xs">
+                    {mention.status.usable
+                      ? mention.entry.kind === "skill"
+                        ? "Switched on, so it applies to this turn."
+                        : `Usable in this conversation, with ${String(mention.status.tools ?? 0)} ${mention.status.tools === 1 ? "tool" : "tools"}.`
+                      : `Not usable right now: ${mention.status.reason ?? "unavailable"}.`}
+                  </span>
+                </span>
+                {onRemoveMention === undefined ? null : (
+                  <button
+                    type="button"
+                    data-testid="composer-context-mention-remove"
+                    data-inline="true"
+                    aria-label={`Remove the mention of ${mention.name}`}
+                    title="Remove the mention from the prompt"
+                    onClick={() => onRemoveMention(mention.name)}
+                    className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  >
+                    <X aria-hidden="true" className="size-3" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
       {groups
         .filter((group) => group.items.length > 0)

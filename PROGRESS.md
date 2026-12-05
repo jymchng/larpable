@@ -1,5 +1,59 @@
 # Progress
 
+## `@` mentions of connectors, MCP servers and skills (2026-12-05)
+
+Branch `feat/connector-mentions`, worktree `.sxh-worktrees/connector-mentions`.
+
+### What was asked
+
+`@<my-plugin>` / `@<my-skill>` in the Composer — e.g. `@Lauren Framework`, a connector (MCP server).
+Answered on the way in: the mention inserts the name *and* attaches the connector/skill as explicit
+context for that turn, **without** changing its enabled/disabled state; `@` keeps offering files, so
+we offer **Connectors and files** in one menu.
+
+### What exists now
+
+- `src/composer/connector-mentions.ts`: catalog (connector app names, their MCP server hosts, enabled
+  skills), phrase matching for names with a space, status reasons, and the `﹏mentioned-apps` block.
+- `ComposerSubmission.mentions` (`ComposerMentionRef[]`), carried from the Composer's submit handler
+  (resolved from the *submitted* text, so a `/command` cannot smuggle the box's mentions along).
+- `resolveSubmission(..., mentions?)` re-resolves each ref **at turn start** and appends the block;
+  `ResolvedSubmission.mentions` feeds the inspector.
+- Composer: connector rows first in the same `@` list as files, `@Lauren Frame` still one token, whole
+  name inserted, no "Recent" pollution, `STATE_VERSION` untouched (the draft has no new field).
+- Context inspector: a "Connectors and skills" section with the kind, the reason when unusable, and a
+  remove control; the summary says "1 connector or skill" rather than "1 file".
+- `scripts/probe-connector-mentions.ts`: real Chromium, adds a connector through the UI, then `@Laur`.
+
+### Verification done
+
+- `tests/composer/connector-mentions.test.ts` (30), `tests/composer/composer-connector-mentions.test.tsx`
+  (14), two new cases in `tests/use-agent-chat-composer.test.tsx` (the block reaches the model's user
+  message; no switch is written).
+- Mutation-checked: dropping the mention context from `use-agent-chat`'s resolve call kills 2 tests;
+  dropping the connector-name guard in `collectContextItems` kills 4; the insertion's separator rule
+  kills 1.
+- Real browser (`bun scripts/probe-connector-mentions.ts`, worktree dev server on :5273): all 9 checks
+  pass — menu rows, "Connectors, skills and files", the whole-name insertion, the partial multi-word
+  match, the summary count, the inspector's "Not usable right now: Not connected", and no console
+  errors. That run is what caught the count/inspector disagreement.
+- Full suite: 4 pre-existing failures on `main` in this environment (`localStorage` in
+  `mentions.test.ts` and `oauth-popup.test.ts`, 3 Explorer tests under the full-suite load) reproduce
+  without this branch; with this branch the only composer failure is the same `localStorage` one.
+
+### Not proven, and why
+
+- **A *connected* connector's tools being offered.** Adding a connector in a browser does not connect
+  it (that needs a live MCP handshake), so the probe can only assert the honest "Not connected"
+  status. The available path is covered by the jsdom tests with the fake service.
+- **Skills in a real browser**: covered in jsdom only; the probe would need a skill created through the
+  UI, which no test currently drives end to end.
+
+### Next
+
+Nothing outstanding for the request. If a mention should ever *enable* a connector, that is a
+different feature with a visible switch to keep in step — deliberately not done here.
+
 ## Users can add Skills to Connectors (2026-12-05)
 
 Branch `feat/connector-skills` (commits `610d05b` … `a6240dc`), fast-forwarded onto `main` as

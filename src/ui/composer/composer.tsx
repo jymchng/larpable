@@ -17,7 +17,7 @@
  * or reject, and the draft stays with a sentence saying why (§5.3 "never silently discard").
  */
 
-import { CircleStop, Eraser, Globe, Info, Layers, ListPlus, Loader2, Paperclip, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
+import { CircleStop, Eraser, Globe, Info, Layers, ListPlus, Loader2, Paperclip, Plug, Send, X, Folder, File as FileIcon, Slash } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -49,16 +49,28 @@ import {
 } from "@/composer/mentions";
 import { browserMentionSuggestion, isBrowserMention } from "@/composer/browser-context";
 import {
+  connectorMentionCatalog,
+  connectorTokenAt,
+  entryBadge,
+  entrySecondary,
+  entryStatus,
+  insertConnectorMention,
+  matchConnectorMentions,
+  resolveConnectorMentions,
+} from "@/composer/connector-mentions";
+import {
   EMPTY_DRAFT,
   type ComposerAttachment,
   type ComposerCommand,
   type ComposerDraft,
   type ComposerHostCapabilities,
+  type ComposerMentionRef,
   type ComposerSubmission,
   type LocalFileStore,
   type QueuedMessage,
 } from "@/composer/types";
 import { ComposerConnectors } from "@/connectors/ui/composer-connectors";
+import { useConnectorUi, useOptionalConnectorsSnapshot } from "@/connectors/ui/context";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/components/button";
 import { IconButton } from "@/ui/components/icon-button";
@@ -267,6 +279,11 @@ export function Composer({
   const [recentVersion, setRecentVersion] = useState(0);
   const pickerAnchor = useRef<HTMLDivElement | null>(null);
   const inspectorAnchor = useRef<HTMLDivElement | null>(null);
+  // The connectors the `@` menu offers (user request: Connectors and files share one menu).
+  // Outside a provider these are empty and the menu is exactly the file menu it was.
+  const connectorUi = useConnectorUi();
+  const connectorSnapshot = useOptionalConnectorsSnapshot();
+  const connectorSessionId = sessionId !== undefined && sessionId !== null ? sessionId : connectorUi.sessionId;
   const wide = useMediaQuery("(min-width: 1024px)");
   const intents = useWorkspaceIntents();
   const listen = listenToIntents ?? variant === "chat";
@@ -294,7 +311,20 @@ export function Composer({
   }, [draft.text]);
 
   /* --------------------------------------------------------- mentions */
-  const token = withMentions && caret !== null ? mentionAt(draft.text, caret) : null;
+  /**
+   * The connectors half of the `@` menu (user request: `@` offers Connectors and files).
+   *
+   * `fileToken` is a path, which never contains a space. `connectorToken` is the phrase still being
+   * typed towards a connector, skill or MCP server *name*, which may. When the phrase could be a
+   * name, `token` is the connector one — it extends further than the file token (`@Lauren Frame`
+   * is one token, not the word `Lauren`), and both lists are shown together under it: `@` offers
+   * connectors *and* files, with the connectors first. When the phrase is not a name prefix the
+   * menu is exactly the file menu it was.
+   */
+  const connectorCatalog = useMemo(() => connectorMentionCatalog(connectorSnapshot), [connectorSnapshot]);
+  const fileToken = withMentions && caret !== null ? mentionAt(draft.text, caret) : null;
+  const connectorToken = withMentions && caret !== null ? connectorTokenAt(draft.text, caret, connectorCatalog) : null;
+  const token = connectorToken ?? fileToken;
   const mentionOpen = token !== null && dismissedMention !== token.start;
   const [mentionState, setMentionState] = useState<MentionSearchState>({ status: "idle" });
   const search = useRef<MentionSearch | null>(null);
@@ -303,10 +333,20 @@ export function Composer({
     search.current = driver;
     return () => driver.dispose();
   }, [service]);
-  const mentionQuery = mentionOpen ? token.query : null;
+  // The file search follows whatever is typed, so typing a connector name does not list the
+  // workspace root underneath it.
+  const mentionQuery = mentionOpen && token !== null ? token.query : null;
   useEffect(() => {
     if (mentionQuery !== null) search.current?.query(mentionQuery);
   }, [mentionQuery, service]);
+
+  const connectorCandidates = useMemo(() => {
+    if (!mentionOpen || connectorToken === null) return [];
+    return matchConnectorMentions(connectorToken.query, connectorCatalog).map((entry) => ({
+      entry,
+      status: entryStatus(entry, connectorSnapshot, connectorSessionId),
+    }));
+  }, [mentionOpen, connectorToken, connectorCatalog, connectorSnapshot, connectorSessionId]);
 
   const mentionCandidates: (MentionCandidate & { recent?: boolean; self?: boolean; browser?: boolean })[] = useMemo(() => {
     if (mentionQuery === null || mentionState.status !== "ready" || mentionState.query !== mentionQuery) return [];
@@ -352,7 +392,7 @@ export function Composer({
   const commandItems = commandOpen ? registry.filter(typedCommand, host) : [];
 
   const listOpen = mentionOpen || commandOpen;
-  const listLength = mentionOpen ? mentionCandidates.length : commandItems.length;
+  const listLength = mentionOpen ? connectorCandidates.length + mentionCandidates.length : commandItems.length;
   const activeIndex = listLength === 0 ? -1 : Math.min(active, listLength - 1);
 
   // A new query starts at the top of the list.
@@ -361,6 +401,11 @@ export function Composer({
   }, [mentionQuery, typedCommand]);
 
   /* ------------------------------------------------------- submission */
+  /** The connector/skill mentions in the draft, as they are now — what a send will carry. */
+  const draftMentions = useMemo(
+    () => resolveConnectorMentions(draft.text, connectorCatalog, connectorSnapshot, connectorSessionId),
+    [draft.text, connectorCatalog, connectorSnapshot, connectorSessionId],
+  );
   const handoff = (submission: ComposerSubmission, origin: ComposerDraft): void => {
     if (disabled || submitting.current) return;
     if (running && !canQueue) return;
@@ -371,11 +416,19 @@ export function Composer({
       const bytes = attachment.kind === "local-file" ? localFilesRef.current.get(attachment.id) : undefined;
       if (bytes !== undefined) files.set(attachment.id, bytes);
     }
+    const mentions: ComposerMentionRef[] = resolveConnectorMentions(text, connectorCatalog, connectorSnapshot, connectorSessionId).map(
+      (mention) => ({ key: mention.entry.key, kind: mention.entry.kind, name: mention.name }),
+    );
     const full: ComposerSubmission = {
       text,
       attachments: submission.attachments,
       mode: submission.mode,
       ...(files.size > 0 ? { localFiles: files } : {}),
+      // Resolved from *the submitted text*, at send time, like the preview page: what the user
+      // pointed at is what the message says, even if the turn starts (or is queued) much later.
+      // From the text rather than from the draft, so a `/command` that submits its own prompt
+      // cannot carry the mentions of whatever happened to be in the box.
+      ...(mentions.length === 0 ? {} : { mentions }),
     };
     setError(null);
     const succeed = (): void => {
@@ -564,9 +617,21 @@ export function Composer({
 
   /* ------------------------------------------------------ suggestions */
   const pickMention = (index: number, navigate = false): void => {
-    const candidate = mentionCandidates[index];
-    if (candidate === undefined || token === null) return;
+    if (token === null) return;
     const text = draftRef.current.text;
+    if (index < connectorCandidates.length) {
+      const candidate = connectorCandidates[index];
+      if (candidate === undefined) return;
+      // A name may contain spaces, so this uses its own insertion rule — and records nothing as a
+      // "recent path": a connector is not a file, and a stale name in the recent list would rank
+      // against real files for ever (the same reason `@browser` is not recorded).
+      const inserted = insertConnectorMention(text, token, candidate.entry.name);
+      pendingCaret.current = inserted.caret;
+      updateDraft((current) => ({ ...current, text: inserted.text }));
+      return;
+    }
+    const candidate = mentionCandidates[index - connectorCandidates.length];
+    if (candidate === undefined) return;
     if (candidate.browser === true) {
       // Insert the keyword but do not record it as a recent *path*: it is not one, and a stale
       // "browser" in the recent-files list would rank against real files for ever.
@@ -602,39 +667,52 @@ export function Composer({
     runCommand(command, "");
   };
 
-  const mentionItems: SuggestionItem[] = mentionCandidates.map((candidate) => ({
-    key: `${candidate.browser === true ? "browser:" : candidate.self === true ? "self:" : ""}${candidate.path}`,
-    primary: candidate.self === true ? `${candidate.path}/` : candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
-    ...(candidate.self === true ? { secondary: "mention this folder" } : {}),
-    icon:
-      candidate.browser === true ? (
-        <Globe aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
-      ) : candidate.kind === "directory" ? (
-        <Folder aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
-      ) : (
-        <FileIcon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
-      ),
-    ...(candidate.browser === true
-      ? { secondary: "the page open in the preview", badge: "Preview" }
-      : candidate.self === true
-        ? {}
-        : candidate.kind === "directory"
-          ? { badge: "Tab to open ›" }
-          : candidate.recent === true
-            ? { badge: "Recent" }
-            : {}),
-  }));
+  const mentionItems: SuggestionItem[] = [
+    ...connectorCandidates.map(({ entry, status }) => ({
+      key: `mention:${entry.key}`,
+      primary: entry.name,
+      secondary: entrySecondary(entry),
+      icon: <Plug aria-hidden="true" className={cn("size-3.5 shrink-0", status.usable ? "text-primary" : "text-muted-foreground")} />,
+      badge: entryBadge(entry, status),
+    })),
+    ...mentionCandidates.map((candidate): SuggestionItem => ({
+      key: `${candidate.browser === true ? "browser:" : candidate.self === true ? "self:" : ""}${candidate.path}`,
+      primary: candidate.self === true ? `${candidate.path}/` : candidate.kind === "directory" ? `${candidate.path}/` : candidate.path,
+      ...(candidate.self === true ? { secondary: "mention this folder" } : {}),
+      icon:
+        candidate.browser === true ? (
+          <Globe aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+        ) : candidate.kind === "directory" ? (
+          <Folder aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+        ) : (
+          <FileIcon aria-hidden="true" className="text-muted-foreground size-3.5 shrink-0" />
+        ),
+      ...(candidate.browser === true
+        ? { secondary: "the page open in the preview", badge: "Preview" }
+        : candidate.self === true
+          ? {}
+          : candidate.kind === "directory"
+            ? { badge: "Tab to open ›" }
+            : candidate.recent === true
+              ? { badge: "Recent" }
+              : {}),
+    })),
+  ];
 
   const mentionStatus: ReactNode =
-    mentionState.status === "unavailable" ? (
+    mentionState.status === "unavailable" && connectorCandidates.length === 0 ? (
       <span data-testid="composer-mentions-unavailable">{mentionState.message}</span>
+    ) : connectorToken !== null ? (
+      // The connector half needs no file search: its names are already in memory, so the list is
+      // complete the moment it is shown and there is nothing to wait for.
+      connectorCandidates.length === 0 ? "No matching connectors, skills or MCP servers." : null
     ) : mentionState.status === "loading" || (mentionState.status === "ready" && mentionState.query !== mentionQuery) || mentionState.status === "idle" ? (
       <LoadingLine>Searching files…</LoadingLine>
     ) : mentionState.status === "error" ? (
       <span role="alert">Could not search files: {mentionState.message}</span>
     ) : mentionItems.length === 0 ? (
       "No matching files or folders."
-    ) : !mentionState.complete ? (
+    ) : mentionState.status === "ready" && !mentionState.complete ? (
       "More matches exist — keep typing to narrow them."
     ) : null;
 
@@ -784,9 +862,17 @@ export function Composer({
   };
 
   /* ----------------------------------------------------------- render */
-  const counts = contextCounts(draft);
+  const counts = contextCounts(
+    draft,
+    draftMentions.map((mention) => mention.name),
+  );
   const summary = describeCounts(counts);
   const hasDraft = draft.text.length > 0 || draft.attachments.length > 0;
+  // A named connector/skill is context too, so it is reachable from the inspector even though it
+  // adds no file (a dash of its own, since `describeCounts` counts files and folders only).
+  const mentionSummary =
+    draftMentions.length === 0 ? "" : `${String(draftMentions.length)} ${draftMentions.length === 1 ? "connector or skill" : "connectors or skills"}`;
+  const summaryWithMentions = [summary, mentionSummary].filter((part) => part.length > 0).join(" · ");
   const queueing = running && canQueue;
   const canSend = !disabled && !busy && uploading === 0 && draft.text.trim().length > 0 && (!running || canQueue);
   const label_ = sendLabel ?? (hero ? "Create the website" : "Send the prompt");
@@ -856,10 +942,19 @@ export function Composer({
               <SuggestionList
                 id={listboxId}
                 testId="composer-mentions"
-                label={token?.query.endsWith("/") === true ? `Files in ${token.query}` : "Files and folders"}
+                label={
+                  connectorToken !== null
+                    ? "Connectors, skills and files"
+                    : token?.query.endsWith("/") === true
+                      ? `Files in ${token.query}`
+                      : "Files and folders"
+                }
                 items={mentionItems}
                 active={activeIndex}
-                onPick={(index) => pickMention(index, mentionCandidates[index]?.kind === "directory" && mentionCandidates[index]?.self !== true)}
+                onPick={(index) => {
+                  const file = mentionCandidates[index - connectorCandidates.length];
+                  pickMention(index, file?.kind === "directory" && file?.self !== true);
+                }}
                 onHover={setActive}
                 status={mentionStatus}
               />
@@ -975,14 +1070,14 @@ export function Composer({
               {/* Renders nothing without a connector service. */}
               <ComposerConnectors {...(sessionId === undefined ? {} : { sessionId })} />
               {withModes ? <ModeSelector mode={draft.mode} onChange={(mode) => updateDraft((current) => ({ ...current, mode }))} /> : null}
-              {summary.length > 0 ? (
+              {summaryWithMentions.length > 0 ? (
                 <div ref={inspectorAnchor} className="relative shrink-0">
                   {/* The chips already show what is attached (user request: no "Context · 1 file"
                       text). This icon keeps the inspector (per-item status, limits, import)
                       reachable, with the counts in its accessible name and tooltip. */}
                   <IconButton
                     testId="composer-context-summary"
-                    label={`Inspect the attached context (${summary})`}
+                    label={`Inspect the attached context (${summaryWithMentions})`}
                     aria-haspopup="dialog"
                     aria-expanded={inspectorOpen}
                     onClick={() => setInspectorOpen((open) => !open)}
@@ -997,7 +1092,9 @@ export function Composer({
                     draft={draft}
                     localFiles={localFiles}
                     service={service}
+                    mentionContext={{ catalog: connectorCatalog, snapshot: connectorSnapshot, sessionId: connectorSessionId }}
                     onRemove={remove}
+                    onRemoveMention={(name) => updateDraft((current) => ({ ...current, text: removeMention(current.text, name) }))}
                     {...(importLocal === undefined ? {} : { onImport: importLocal })}
                   />
                 </div>

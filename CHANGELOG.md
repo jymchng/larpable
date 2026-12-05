@@ -4,6 +4,46 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — `@` mentions of connectors, MCP servers and skills
+
+### Added
+- **`@` in the Composer offers the user's connectors and skills alongside files.** Typing
+  `@Lauren Framework` (a connector's name, spaces included) inserts the whole name and attaches it to
+  the turn as explicit context; `@mcp.lauren.dev` names the same connector by its MCP server's host.
+  `/memories/project/connector-skills.md`'s "a skill is not a tool" rule is unchanged: a mention is
+  text, never a tool, and never a switch.
+- **`src/composer/connector-mentions.ts`** — the catalog (connectors, their MCP server hosts, enabled
+  skills), the phrase matching that lets a name contain a space, the status wording, and the
+  `﹏mentioned-apps` prompt block.
+- **`ComposerMentionRef`** on `ComposerSubmission`; `ResolvedSubmission.mentions`; a
+  "Connectors and skills" section in the context inspector with a remove control; the composer's
+  summary counts a named connector as a connector, not as a file.
+- **`scripts/probe-connector-mentions.ts`** — a real-Chromium probe that adds a connector through the
+  UI, types `@Laur`, picks it, and reads the menu, the insertion, the summary and the inspector.
+
+### The four rules that shaped it
+- **A mention is context, not a permission.** Naming an app does not turn its tools on: the per-turn
+  switches stay the only authority. The prompt block says so in as many words, and a test asserts
+  `setSessionConnectionEnabled` is never called.
+- **A name with a space is one name.** `mentionAt` stops at whitespace on purpose (an email address is
+  not a mention), so names are matched as *phrases* against the catalog rather than by loosening the
+  tokenizer — which would make every word after an `@` a mention.
+- **An unusable app is named with its reason, not dropped.** "the user pointed at this and it is
+  switched off" is information; silence would only invite the model to substitute something else.
+- **The shell's first word of a multi-word name is not a file.** `@Lauren Framework` would otherwise
+  arrive as a *file* mention of "Lauren" and the turn would report that "Lauren" does not exist in the
+  workspace — under a request whose subject is the app. `collectContextItems`, `contextCounts` and the
+  inspector all apply the same rule, so the count and the inspector cannot disagree (a real-browser
+  probe caught the count saying "1 file" before they did).
+
+### Verification
+- Unit tests for the catalog, status wording, phrase matching, insertion and the prompt block; jsdom
+  tests driving the real Composer inside a real `ConnectorServiceProvider`; an end-to-end turn through
+  `useAgentChat` asserting the block reaches the model's user message; the real-browser probe above.
+- Mutations checked to kill: dropping the mention context from `resolveSubmission`'s caller (2 tests),
+  dropping the connector-name guard in `collectContextItems` (4), making the insertion always add a
+  space (1).
+
 ## [Unreleased] — subagent orchestration: the concurrency gate and dependency graph (PRD 09 §7, §9)
 
 ### Added

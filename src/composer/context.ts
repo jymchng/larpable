@@ -21,11 +21,26 @@ import {
   type ResolvedContextItem,
   type ResolvedSubmission,
 } from "@/composer/types";
+import type { ConnectorsSnapshot } from "@/connectors/core/service";
 import { isBrowserMention } from "@/composer/browser-context";
+import {
+  buildMentionBlock,
+  mentionNames,
+  resolveMentionRefs,
+  type ConnectorMentionEntry,
+  type MentionedConnector,
+} from "@/composer/connector-mentions";
 import { extractMentions } from "@/composer/mentions";
 import { DEFAULT_IGNORED, type WorkspaceEntry, type WorkspaceService } from "@/workspace/types";
 
 export type ContextLimits = { [K in keyof typeof CONTEXT_LIMITS]: number };
+
+/** The connectors platform as resolution needs it: what `@` can name, and the state behind it. */
+export interface MentionResolutionContext {
+  catalog: readonly ConnectorMentionEntry[];
+  snapshot: ConnectorsSnapshot | null;
+  sessionId: string | null;
+}
 
 /** Directory recursion depth for manifests. */
 const MANIFEST_DEPTH = 4;
@@ -81,6 +96,11 @@ function decodeUtf8(bytes: Uint8Array): string | null {
 export function collectContextItems(submission: ComposerSubmission): ComposerAttachment[] {
   const out: ComposerAttachment[] = [];
   const paths = new Set<string>();
+  // A connector name can contain words ("Lauren Framework") and a skill's name is a phrase too, so
+  // `@Lauren Framework` would otherwise arrive here as a file mention of "Lauren" and the turn
+  // would report that "Lauren" does not exist in the workspace — under a request whose real
+  // subject is the app. `mentions` is what the Composer resolved at send time.
+  const connectorNames = mentionNames(submission.mentions);
   for (const attachment of submission.attachments) {
     // A browser page has no path to de-duplicate on, and there can only be one preview: it is
     // either attached or it is not.
@@ -96,6 +116,11 @@ export function collectContextItems(submission: ComposerSubmission): ComposerAtt
     out.push(attachment);
   }
   for (const mention of extractMentions(submission.text)) {
+    // The first word of a connector/skill name, not a path: `@Lauren Framework` names the app, and
+    // reporting "Lauren does not exist in the workspace" would be a false statement about a
+    // request that is really about the app.
+    const lower = mention.toLowerCase();
+    if (connectorNames.some((name) => name === lower || name.startsWith(`${lower} `))) continue;
     // `@browser` is the preview, not a file called "browser". Handled before the path logic, which
     // would otherwise stat() that name and report "does not exist in the workspace any more".
     if (isBrowserMention(mention) && !mention.includes("/")) {
@@ -191,14 +216,34 @@ async function manifest(
 
 /* ------------------------------------------------------------- resolve */
 
+/**
+ * Resolve one submission into the prompt the turn receives.
+ *
+ * `mentions` is the connectors platform as it is *now*: the catalog of mentionable names and the
+ * snapshot their availability is read from. It is optional so every caller that predates the
+ * feature (and every test) keeps working; without it, `@name` mentions of connectors stay plain
+ * text and the submitted refs are reported as unavailable rather than silently dropped.
+ */
 export async function resolveSubmission(
   service: WorkspaceService | null,
   submission: ComposerSubmission,
   limits: ContextLimits = CONTEXT_LIMITS,
   signal?: AbortSignal,
+  mentions?: MentionResolutionContext,
 ): Promise<ResolvedSubmission> {
   const attachments = collectContextItems(submission);
-  if (attachments.length === 0) return { prompt: submission.text, items: [], limited: false };
+  const mentioned = resolveMentionRefs(
+    submission.mentions,
+    mentions?.catalog ?? [],
+    mentions?.snapshot ?? null,
+    mentions?.sessionId ?? null,
+  );
+  const mentionBlock = buildMentionBlock(mentioned);
+  const withMentions = (prompt: string): string => (mentionBlock === "" ? prompt : `${prompt}\n\n${mentionBlock}`);
+  // Only present when there are any: a submission without connector mentions resolves to exactly
+  // the shape it always had, so no caller has to learn a new empty field to keep working.
+  const mentionField = mentioned.length === 0 ? {} : { mentions: mentioned };
+  if (attachments.length === 0) return { prompt: withMentions(submission.text), items: [], limited: false, ...mentionField };
 
   const sections: Section[] = [];
   let used = 0;
@@ -449,7 +494,7 @@ export async function resolveSubmission(
     ...(limited ? ["Some items could not be included in full; their status and reason are stated on each item."] : []),
   ].join("\n");
   const prompt = `${submission.text}\n\n<attached_context>\n${header}\n${sections.map((section) => section.block).join("\n")}\n</attached_context>`;
-  return { prompt, items: sections.map((section) => section.item), limited };
+  return { prompt: withMentions(prompt), items: sections.map((section) => section.item), limited, ...mentionField };
 }
 
 /** One sentence for the conversation when anything was not included in full, or null. */

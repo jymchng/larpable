@@ -136,10 +136,26 @@ export interface ContextCounts {
   total: number;
 }
 
-/** Counts for the summary: attachments plus mentions not already attached. */
-export function contextCounts(draft: ComposerDraft): ContextCounts {
+/**
+ * Counts for the summary: attachments plus mentions not already attached.
+ *
+ * `connectorMentions` are the names `@` matched against the connectors platform. They are not
+ * files, and the first word of one ("Lauren" in `@Lauren Framework`) must not be counted as a
+ * file the user attached.
+ */
+export function contextCounts(draft: ComposerDraft, connectorMentions: readonly string[] = []): ContextCounts {
   const attached = new Set(draft.attachments.map((item) => item.path).filter((path): path is string => path !== undefined));
-  const mentions = extractMentions(draft.text).filter((path) => !attached.has(path.replace(/\/+$/, "")));
+  // `extractMentions` stops at whitespace, so a name with a space reaches here as its first word
+  // ("Lauren" for `@Lauren Framework`). A prefix of one of those names is the connector, not a file
+  // — the same rule `collectContextItems` applies, so the count and the inspector cannot disagree.
+  const notAFile = connectorMentions.map((name) => name.trim().toLowerCase()).filter((name) => name.length > 0);
+  const isConnectorMention = (path: string): boolean => {
+    const lower = path.toLowerCase();
+    return notAFile.some((name) => name === lower || name.startsWith(`${lower} `));
+  };
+  const mentions = extractMentions(draft.text).filter(
+    (path) => !attached.has(path.replace(/\/+$/, "")) && !isConnectorMention(path),
+  );
   const files = draft.attachments.filter((item) => item.kind === "workspace-file").length + mentions.filter((path) => !path.endsWith("/")).length;
   const folders = draft.attachments.filter((item) => item.kind === "workspace-directory").length + mentions.filter((path) => path.endsWith("/")).length;
   const local = draft.attachments.filter((item) => item.kind === "local-file").length;

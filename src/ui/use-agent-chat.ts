@@ -43,7 +43,9 @@ import type { ConnectorPlatform } from "@/connectors/core/manager";
 import type { ChatQueueState, ChatSubmission } from "@/ui/chat-controller";
 import type { AgentEvent } from "@/agent/loop";
 import type { ComposerSubmission, QueuedMessage } from "@/composer/types";
-import { describeLimitations, resolveSubmission } from "@/composer/context";
+import { connectorMentionCatalog } from "@/composer/connector-mentions";
+import type { ConnectorsSnapshot } from "@/connectors/core/service";
+import { describeLimitations, resolveSubmission, type MentionResolutionContext } from "@/composer/context";
 import type { WorkspaceService } from "@/workspace/types";
 
 export interface UseAgentChatOptions {
@@ -230,8 +232,16 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
           if (composed === null) {
             agentPrompt = prompt;
           } else {
-            // Resolved now, at the start of the turn, so a queued message sends the latest files.
-            const resolved = await resolveSubmission(workspaceRef.current, { ...composed, text: prompt }, undefined, signal);
+            // Resolved now, at the start of the turn, so a queued message sends the latest files —
+            // and the latest answer to "can the connector it names be used?".
+            const { platform, sessionId } = connectorsRef.current;
+            const resolved = await resolveSubmission(
+              workspaceRef.current,
+              { ...composed, text: prompt },
+              undefined,
+              signal,
+              workspaceMentions(platform, sessionId),
+            );
             const limits = describeLimitations(resolved);
             if (limits !== null) notice?.("warn", limits);
             agentPrompt = resolved.prompt;
@@ -509,6 +519,27 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
     subagentDiffs,
     requestSubagentDiff,
   };
+}
+
+/**
+ * The connectors platform in the shape context resolution needs.
+ *
+ * Built here, at the start of each turn, rather than handed to `resolveSubmission` as a snapshot
+ * taken at send time: a queued message must describe the connector as it is *now*, exactly as it
+ * must send the file as it is now. Null (no platform, e.g. a test or the landing page) is fine —
+ * a mention is then reported as unavailable rather than dropped.
+ */
+function workspaceMentions(platform: ConnectorPlatform | null, sessionId: string): MentionResolutionContext {
+  // Read through a guard, not straight off the platform: a partial implementation (a test double,
+  // an older host) must not take a whole turn down for a cosmetic feature. Without a snapshot the
+  // mentions are simply reported as unavailable, which is what they are.
+  let snapshot: ConnectorsSnapshot | null = null;
+  try {
+    snapshot = typeof platform?.getSnapshot === "function" ? platform.getSnapshot() : null;
+  } catch {
+    snapshot = null;
+  }
+  return { catalog: connectorMentionCatalog(snapshot), snapshot, sessionId };
 }
 
 function isComposerSubmission(value: unknown): value is ComposerSubmission {

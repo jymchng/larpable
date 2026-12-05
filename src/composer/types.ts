@@ -67,6 +67,23 @@ export interface ComposerDraft {
 
 export const EMPTY_DRAFT: ComposerDraft = { text: "", attachments: [], mode: "agent" };
 
+/**
+ * A connector (MCP server / plugin) or skill the user named with `@` (PRD 06 §5.6).
+ *
+ * It travels on the submission rather than being looked up when the turn starts for the same
+ * reason the preview page does: the user pointed at *that* app, and by the time a queued message
+ * runs it may have been renamed, disabled or removed. What the name meant when they pressed send
+ * is the honest answer — and `src/composer/context.ts` still re-checks the availability, so the
+ * prompt never claims a switched-off connector is usable.
+ */
+export interface ComposerMentionRef {
+  /** Stable identity: `connector:<id>`, `server:<id>` or `skill:<id>`. */
+  key: string;
+  kind: "connector" | "server" | "skill";
+  /** The name as it was typed, for the inspector and for keeping it out of the file mentions. */
+  name: string;
+}
+
 /** What the Composer hands its host on submit. */
 export interface ComposerSubmission {
   /** The user's text, exactly as typed (mentions included as `@path`). */
@@ -75,6 +92,11 @@ export interface ComposerSubmission {
   mode: ComposerMode;
   /** Local file bytes for `local-file` attachments. */
   localFiles?: LocalFileStore;
+  /**
+   * The connectors and skills the user named with `@`, when the Composer could resolve them.
+   * Their prompt block is built by `buildMentionContext` at send time.
+   */
+  mentions?: readonly ComposerMentionRef[];
   /**
    * What the preview showed when this submission was made (PRD 07 §9.3).
    *
@@ -120,6 +142,17 @@ export interface ResolvedSubmission {
   items: ResolvedContextItem[];
   /** True when anything could not be included in full. Never silent (§5.5). */
   limited: boolean;
+  /**
+   * The connectors/skills the user named with `@`, as they were when the turn started.
+   * Empty (or absent) when the submission carried none; see `ComposerMentionRef`.
+   * Structurally `MentionedConnector` from `src/composer/connector-mentions.ts` — declared here
+   * to keep this module free of a cycle (that module reads `ComposerMentionRef` from this one).
+   */
+  mentions?: readonly {
+    name: string;
+    entry: { key: string; kind: "connector" | "server" | "skill"; name: string; description: string };
+    status: { usable: boolean; reason: string | null; tools?: number };
+  }[];
 }
 
 /** Budgets for context resolution (characters). */
