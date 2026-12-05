@@ -117,9 +117,12 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   `node_modules` is absent; every subagent's test commands fail, so no delegated task can produce test
   evidence, and §8.6's "report tests executed" is structurally unsatisfiable. §8.5 (shared dependency
   directories, and the locking that stops concurrent installs corrupting them) is not implemented.
-- **§14.5 "inspect diffs" is still unimplemented.** The detail view shows changed *paths*, the test report and
-  the result; there is no hunk renderer, so a reviewer must still run `git diff` in the shell. This is the one
-  item in §14.5 that the landed work does not cover.
+- **§14.5 "inspect diffs" now works, with one limit worth stating.** Opening a task's details fetches
+  `git diff -M --find-renames <base> <branch>` from the guest and renders files, hunks and line numbers, with
+  binary-ness, truncation and read failures each said explicitly. It is fetched on demand rather than with the
+  tree, so a newly opened row shows nothing for a moment — the pane renders *nothing* in that window rather than
+  "no changes". The limit: a task that ran **without a branch** (§8 cannot be honoured without a repository)
+  cannot be diffed this way, and says so instead of running git against the wrong thing.
 - **Six `cancellation.ts` exports have no caller in `src/`** (measured with a positive control):
   `recordWorkerFailure`, `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`,
   `summariseEvent`. §13.4's worker-failure reconciliation is therefore not in the call path. Nothing retries
