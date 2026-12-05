@@ -15,7 +15,7 @@
  * Tool statuses remain the loop's own (`running`/`ok`/`failed`); output is available on demand.
  */
 
-import { Check, ChevronRight, CircleAlert, Info, Loader2 } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Copy, Info, Loader2, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { BUILTIN_COMMANDS } from "@/composer/commands";
@@ -33,6 +33,7 @@ import type { ComposerBinding } from "@/ui/prompt-composer";
 import { deriveAgentActivity, hasToolActivity } from "@/ui/agent-activity";
 import { announceChat, describeChat, type ChatEntry, type ChatState, type ChatToolEntry } from "@/ui/chat";
 import { MarkdownView } from "@/ui/markdown-view";
+import { IconButton } from "@/ui/components/icon-button";
 import { cn } from "@/lib/utils";
 import { SLASH_COMMANDS, type SlashCommand } from "@/ui/slash-commands";
 import { groupChatEntries, summarizeToolGroup } from "@/ui/tool-summary";
@@ -40,6 +41,13 @@ import { groupChatEntries, summarizeToolGroup } from "@/ui/tool-summary";
 export interface ChatPanelProps {
   state: ChatState;
   onSend: (text: string) => void;
+  /**
+   * Send a previous user message again. Same path as `onSend`, deliberately: a restored prompt must go
+   * through the queue, the blocked gate and the run-in-flight check exactly as a typed one does, so this
+   * is *not* a separate "replay" channel that could bypass them. Absent means the caller cannot resend
+   * (a read-only transcript), and then the restore control is not rendered at all.
+   */
+  onRestore?: ((text: string) => void) | undefined;
   onStop: () => void;
   /**
    * The *configuration* reason the prompt cannot be used (no key, no model), or null.
@@ -92,6 +100,7 @@ export interface ChatPanelProps {
 export function ChatPanel({
   state,
   onSend,
+  onRestore,
   onStop,
   unavailableReason,
   blocked: blockedProp,
@@ -264,7 +273,7 @@ export function ChatPanel({
         ) : (
           groupChatEntries(state.entries).map((item) =>
             item.kind === "entry" ? (
-              <ChatRow key={item.id} entry={item.entry} resolveTool={resolveTool} />
+              <ChatRow key={item.id} entry={item.entry} resolveTool={resolveTool} onRestore={onRestore} />
             ) : (
               <ToolGroup
                 key={`group-${item.id}`}
@@ -364,15 +373,113 @@ function legacyHost(
 
 type ToolResolver = ((toolName: string) => ConnectorToolInfo | null) | undefined;
 
-function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolResolver }): ReactNode {
+/**
+ * Copy-to-clipboard for a transcript row, with the two states a copy control needs to be honest about.
+ *
+ * The failure case is not decoration: `navigator.clipboard` is absent in an insecure context (a plain
+ * `http://` origin other than localhost) and `writeText` rejects when the document is not focused. A
+ * button that silently does nothing there is worse than no button, so the catch swaps the glyph to a
+ * crossing alert briefly — the user sees that the copy did not happen.
+ *
+ * `restore` is a different gesture and gets no confirmation: re-sending a prompt is visible in the
+ * transcript immediately (the turn starts), so a tick would be reporting a thing the user can already see.
+ */
+function useRowActions(text: string): {
+  copied: "idle" | "done" | "failed";
+  copy: () => void;
+} {
+  const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+  useEffect(() => {
+    if (copied === "idle") return;
+    const timer = setTimeout(() => setCopied("idle"), 1200);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = useCallback(() => {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied("done");
+      } catch {
+        setCopied("failed");
+      }
+    })();
+  }, [text]);
+  return { copied, copy };
+}
+
+function ChatRowActions({
+  text,
+  onRestore,
+}: {
+  text: string;
+  onRestore?: (() => void) | undefined;
+}): ReactNode {
+  const { copied, copy } = useRowActions(text);
+  return (
+    <div
+      data-testid="chat-row-actions"
+      // Revealed on hover or keyboard focus, and always shown on a coarse pointer where there is no
+      // hover to reveal it with. `opacity` rather than `hidden` so the buttons stay focusable — a
+      // `hidden` control is the usual way a "hover only" affordance becomes unreachable by keyboard.
+      className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100"
+    >
+      <IconButton
+        testId="chat-row-copy"
+        label={copied === "failed" ? "Copy failed" : "Copy message"}
+        hint={copied === "failed" ? "The clipboard is not available here." : "Copy message"}
+        tone={copied === "failed" ? "stop" : "muted"}
+        className="size-6"
+        onClick={copy}
+      >
+        {copied === "done" ? (
+          <Check aria-hidden="true" className="size-3" />
+        ) : copied === "failed" ? (
+          <CircleAlert aria-hidden="true" className="size-3" />
+        ) : (
+          <Copy aria-hidden="true" className="size-3" />
+        )}
+      </IconButton>
+      {onRestore === undefined ? null : (
+        <IconButton
+          testId="chat-row-restore"
+          label="Send this message again"
+          hint="Send this message again"
+          className="size-6"
+          onClick={onRestore}
+        >
+          <RotateCcw aria-hidden="true" className="size-3" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+function ChatRow({
+  entry,
+  resolveTool,
+  onRestore,
+}: {
+  entry: ChatEntry;
+  resolveTool?: ToolResolver;
+  /** Present for a `user` entry when the caller can send it again; absent means the action is unavailable. */
+  onRestore?: ((text: string) => void) | undefined;
+}): ReactNode {
   switch (entry.kind) {
     case "user":
       return (
-        <li data-testid="chat-user" className="flex flex-col items-end gap-1">
+        <li data-testid="chat-user" className="group flex flex-col items-end gap-1">
           <p className="bg-primary text-primary-foreground max-w-[85%] rounded-lg px-2 py-1 text-[13px] break-words whitespace-pre-wrap">
             {entry.text}
           </p>
           {entry.mode !== undefined || (entry.attachments?.length ?? 0) > 0 ? <UserEntryMeta entry={entry} /> : null}
+          {/* Copy, and send-again when the caller can. A user message is the one kind that can be
+              replayed exactly — it is text the user typed, and `onRestore` feeds it back through the
+              same send path as the composer, so a restored prompt behaves like a freshly typed one
+              (it does not bypass the queue, the blocked gate or the run-in-flight rule). */}
+          <ChatRowActions
+            text={entry.text}
+            onRestore={onRestore === undefined ? undefined : () => onRestore(entry.text)}
+          />
         </li>
       );
 
@@ -384,7 +491,7 @@ function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolR
         <li
           data-testid="chat-assistant"
           data-streaming={entry.streaming ? "true" : "false"}
-          className="flex justify-start break-words"
+          className="group flex flex-col items-start break-words"
         >
           <div className="bg-muted/70 max-w-[90%] rounded-xl px-2.5 py-1.5 text-[13px]">
             <MarkdownView text={entry.text} />
@@ -395,6 +502,11 @@ function ChatRow({ entry, resolveTool }: { entry: ChatEntry; resolveTool?: ToolR
               />
             ) : null}
           </div>
+          {/* Copy only. There is no "restore" for an assistant turn: re-running it would mean
+              replaying the user's prompt, which their own row already offers, and duplicating the
+              control here would imply the reply is replayable on its own terms. Hidden while the
+              entry is still streaming, because a half-written reply is not what anyone means to copy. */}
+          {entry.streaming ? null : <ChatRowActions text={entry.text} />}
         </li>
       );
 

@@ -1121,6 +1121,12 @@ export function App() {
           state={chat.state}
           sessionId={sessionKey}
           onSend={chat.send}
+          // Restoring a previous message is `chat.send`, not a replay channel of its own: the prompt
+          // then meets the same blocked gate and the same queue as one the user types now.
+          // `chat.send` → `controller.send` → `api.submit`, which runs now when idle and *queues*
+          // behind a running turn (§5.10, never merging into it) — so restore cannot start a second
+          // concurrent turn by a side door, it waits its turn like any other message.
+          onRestore={chat.send}
           onStop={chat.stop}
           // `problem` is a *setting* gap (no key, no model) and is printed under the prompt;
           // `blockedReason` is the machine's half, which is a toast and only reaches the layout
