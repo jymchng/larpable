@@ -2271,16 +2271,67 @@ on the identifier appearing in prose elsewhere; the set comparison was one-direc
 included `tests/`, where `tests/cancellation.test.ts` mentions all six helpers so every one looked used; and
 my paragraph regex used `$` under the `m` flag, which is end-of-line, not end-of-string.
 
-### What is still genuinely not implemented in PRD 09 (one item)
+### What was still not implemented here has since landed (see the sections above)
 
-**Subagent-initiated clarification requests (§12).** `cancellation.ts` has the vocabulary
-(`clarification-request`, `instruction-request`) and nothing emits it. The blocker is structural, not effort:
-`SubagentProgress` (`subagent-host.ts`) has exactly three cases — `started`, `message`, `tool` — and a run
-that asked a question would need a fourth plus a host that queues it as *blocking* work rather than as
-activity, and a loop turn that can wait on an answer. That is a design change to the run lifecycle, not a
-wiring gap, and I have not made it.
+This paragraph used to name **subagent-initiated clarification (§12)** as the one genuine gap, on the grounds
+that `SubagentProgress` had three cases and a question would need a fourth plus a loop turn that can wait.
+That analysis was right about the shape and wrong about the cost: `d7a4d43` made exactly that change, and the
+waiting turn is `InstructionInbox.ask` with a `null` timeout result rather than a new scheduler. So the item
+is closed and this note stands only to record that the estimate was pessimistic.
 
-Every other PRD 09 requirement is on `main`: §4–§9 (runner, concurrency, worktrees, dependencies), §10 (git
-paths), §11 (integration review), §12 (foreground → running subagent), §13 (cancellation/failure, every
-terminal path), §14 (panel, detail view, compression, instruct, diffs). Six `cancellation.ts` exports remain
-uncalled and are documented as such.
+Every PRD 09 requirement is now on `main`: §4–§9 (runner, concurrency, worktrees, dependencies), §10 (git
+paths), §11 (integration review), §12 (foreground → running subagent *and* subagent → foreground questions),
+§13 (cancellation/failure, every terminal path, retry decided by policy), §14 (panel, detail view, compression,
+instruct, diffs). Five `cancellation.ts` exports remain uncalled and are documented as measured-redundant.
+
+## 2026-12-05 (latest) — §12 clarification landed; §13.4's retry rule is now computed, not recited
+
+**Subagent-initiated clarification (§12) is implemented** (`d7a4d43`). A subagent that needs a decision now
+has a real way to ask and to be answered:
+
+`ask_foreground` tool → `InstructionInbox.ask(question)` → the question reaches the parent as an activity
+message *before* the wait, and the host's `pendingQuestions()` → the foreground's next `list_subagents` prints
+`— ASKS: <question>` → the foreground answers with the new `send_subagent_instruction` tool → the answer is
+delivered through the **existing** instruction channel and settles the waiter.
+
+Three design choices worth keeping:
+
+- **No second channel.** The answer is simply the next instruction to that task. §12 makes the foreground the
+  authoritative channel, and a separate "answers" path would be a second thing to get wrong.
+- **A `null` from `ask` is not "no answer yet".** It means nobody is going to answer — the run was cancelled,
+  the host shut down, or the timeout passed — and the caller must carry on or fail rather than wait again.
+  Resolving only on an answer is how a subagent hangs for ever while the UI says "waiting".
+- **The ask tool is built per run, only when that run has an inbox.** It is not in `SUBAGENT_TOOL_NAMES`
+  because a shared instance would be one task's question arriving on another's; and with no inbox there is
+  nobody to answer, so offering it would be a tool that can only fail.
+
+An instruction queued *before* the question is **not** taken as its answer — there is a test for exactly that,
+because the queue and the waiter are easy to conflate.
+
+**A real bug of my own making, caught while wiring this: the crash path recited §13.4 instead of applying it.**
+The preserved-worktree reason for a crashed run ended with "this run must not be retried automatically" — true,
+and computed by nothing. `decideRetry` (the module that owns that rule) had no caller anywhere, so the policy
+could have changed and the sentence would have gone on saying it. Fixed in `cb1aeae`: the crash path calls
+`decideRetry({ taskId, attemptsMade: 1 })` with idempotency deliberately unclaimed (absent claim = non-idempotent
+work, the conservative direction §13.4 asks for), carries the decision on the `crashed` ending, and quotes it.
+The test now fails if the call is stubbed out — verified by mutation.
+
+That moved the honest count from six uncalled helpers to **five**, and `tests/prd09-docs-status.test.ts` did its
+job: it derives the list from the source and rejected my first attempt, where the count word said "five" while
+the bullet still backticked six names. The doc note had to become its own bullet.
+
+| Landing | Commit | Evidence |
+| --- | --- | --- |
+| §12 subagent → foreground questions, end to end | `d7a4d43` | 9 clarification + 8 tool + 5 runner + 1 end-to-end tests |
+| §13.4 retry decided by policy in the crash path | `cb1aeae` | crash test asserts the module's refusal code; mutation of the call dies |
+| docs: six → five uncalled helpers, `decideRetry` wired | `5483bce`, `cb1aeae` | `prd09-docs-status` derives the list; it caught my stale count |
+
+**Full suite on `d7a4d43`: 274 files passed / 7 skipped, 4702 tests passed / 8 skipped, exit 0** in a pinned
+detached worktree. A suite on the `cb1aeae` tip was started after that and its numbers are reported separately
+when it finishes, because a suite result belongs to the tree it ran on.
+
+The remaining limit is unchanged and is **environmental, not code**: the OpenRouter key is exhausted
+(`$0.01 of $0.01 used; does not reset`), so every model call 403s. That blocks the real-guest end-to-end run
+PRD 09 still lacks — a subagent asking a question in a live session, answered from the panel. Everything above
+is verified against the runner, host and tools with a fake provider; none of it has been seen working with a
+real model, and replacing the key is the only way to see that.
