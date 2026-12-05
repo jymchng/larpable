@@ -668,6 +668,32 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       apply(taskId, { type: "FAILED", taskId, error: { message: reason } });
     }
     gate.finish(taskId, ok && !cancelled);
+    /**
+     * §9 + §13.4: a task whose prerequisite failed can never start, so it must not stay `pending`.
+     *
+     * `gate.finish` only touches a *running* task, so before this a dependant of a crashed prerequisite sat
+     * in `pending` for ever. The visible damage was not cosmetic: `settled` counts `pending` as unsettled, so
+     * `spawn_subagent` paid its full 120 s wait and then reported "still running" about a task that had never
+     * started and never would. Found by measurement, not by reading.
+     *
+     * `registry.isolate` is the §13.3 seam that names the affected tasks (`blockedByFailure`); it was written
+     * and left uncalled. Each one is then abandoned in the gate, so the tree settles and the report is true.
+     * The reason quotes the prerequisite, because "b failed" would imply b did something wrong.
+     */
+    if (!ok && !cancelled) {
+      const isolation = registry.isolate(taskId);
+      if (isolation.ok) {
+        for (const dependant of isolation.value.blockedByFailure) {
+          if (!gate.abandon(dependant)) continue;
+          // Recorded through the registry so the tree's status and the panel agree with the gate's.
+          apply(dependant, {
+            type: "FAILED",
+            taskId: dependant,
+            error: { message: `Never started: its prerequisite "${taskId}" failed, so this task cannot run.` },
+          });
+        }
+      }
+    }
     publishCounts();
     if (result !== undefined) emit({ type: "settled", taskId, result, description: reason });
     else if (!ok) emit({ type: "refused", taskId, reason });

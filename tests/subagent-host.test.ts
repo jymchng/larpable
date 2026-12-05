@@ -259,7 +259,42 @@ describe("dependencies (§9)", () => {
     // `b` was never started, and the tree says why rather than pretending it is still coming.
     expect(runner.runs.map((run) => run.id)).toEqual(["a"]);
     const b = host.tree().find((task) => task.id === "b");
-    expect(b?.status).toBe("queued");
+    /**
+     * `failed`, not `queued`.
+     *
+     * This assertion used to be `"queued"`, which described the state and hid the defect: the gate only
+     * finishes *running* tasks, so a dependant of a failed prerequisite stayed `pending` for ever. Nothing
+     * caught it because this test never awaited `settled()` — and `settled()` could never resolve, so
+     * `spawn_subagent` waited its full 120 s and then reported "still running" about a task that had never
+     * begun. The test asserted the bug as if it were the specification.
+     */
+    expect(b?.status).toBe("failed");
+    expect(b?.lastProblem).toContain('"a" failed');
+    // The task itself did nothing wrong, and the record must not suggest it did.
+    expect(b?.lastProblem).toContain("Never started");
+  });
+
+  it("settles when a prerequisite fails, instead of waiting for a task that cannot start (§9)", async () => {
+    // The behavioural half of the fix. `settled()` resolving at all is the point: before it, this promise never
+    // resolved and every caller that awaited the tree waited out its own timeout.
+    const runner = controlledRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 3 });
+    host.submit(null, [
+      { id: "a", prompt: "auth" },
+      { id: "b", prompt: "users", dependsOn: ["a"] },
+      { id: "c", prompt: "audit", dependsOn: ["b"] },
+    ]);
+    await flush();
+    runner.runs[0]!.resolve(failedOutcome());
+    await flush();
+
+    const outcome = await Promise.race([
+      host.settled().then(() => "settled" as const),
+      new Promise<"timed-out">((resolve) => setTimeout(() => resolve("timed-out"), 50)),
+    ]);
+    expect(outcome).toBe("settled");
+    // Transitive: `c` depends on `b`, which never ran, so neither may be left claimable.
+    expect(host.tree().map((task) => task.status)).toEqual(["failed", "failed", "failed"]);
   });
 });
 

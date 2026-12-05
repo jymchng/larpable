@@ -215,6 +215,40 @@ describe("OrchestrationGate: §9 dependencies", () => {
     expect(gate.ready()).toEqual(["users"]);
   });
 
+  it("abandons a task that can never start, so the tree settles", () => {
+    // The gate only finishes *running* tasks, so a dependant of a failed prerequisite stayed `pending` for
+    // ever and `settled` never became true. `abandon` is the narrow escape: it refuses anything that is not
+    // pending, so it cannot be used to shortcut a run that is actually in progress.
+    const gate = new OrchestrationGate(3);
+    gate.add([{ id: "auth" }, { id: "users", dependsOn: ["auth"] }]);
+    gate.fill();
+    gate.finish("auth", false);
+    expect(gate.settled).toBe(false);
+
+    expect(gate.abandon("users")).toBe(true);
+    expect(gate.settled).toBe(true);
+    expect(gate.state().find((task) => task.id === "users")?.block.kind).toBe("failed");
+  });
+
+  it("refuses to abandon a task that is running, because only the host may cancel one", () => {
+    // A running task has a controller and a worktree. Marking it failed here would skip stopping its process
+    // and recording its worktree, which is exactly what cancellation is for.
+    const gate = new OrchestrationGate(3);
+    gate.add([{ id: "auth" }]);
+    gate.fill();
+    expect(gate.abandon("auth")).toBe(false);
+    expect(gate.state()[0]?.block.kind).toBe("running");
+  });
+
+  it("refuses to abandon a task that already finished, so history is not rewritten", () => {
+    const gate = new OrchestrationGate(3);
+    gate.add([{ id: "auth" }]);
+    gate.fill();
+    gate.finish("auth");
+    expect(gate.abandon("auth")).toBe(false);
+    expect(gate.state()[0]?.block.kind).toBe("done");
+  });
+
   it("refuses the whole graph when a dependency is unknown", () => {
     // Half a graph is worse than none: the tasks that landed would run with a prerequisite that does
     // not exist, and nothing would report it.

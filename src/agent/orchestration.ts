@@ -284,6 +284,27 @@ export class OrchestrationGate {
   }
 
   /**
+   * Abandon a task that has not started and never will (§9's blocked prerequisites, PRD 09 §13.4).
+   *
+   * `finish` refuses anything that is not running, which is right — a task that never ran did not succeed or
+   * fail — but it leaves a task whose prerequisite failed permanently `pending`. That is not a harmless
+   * bookkeeping wart: `settled` counts `pending` as unsettled, so the tree never settles, and `spawn_subagent`
+   * waits its full 120 s to report "still running" about a task that is not running and will not.
+   *
+   * Abandoning is not failing it. The status becomes `failed` because that is the only terminal state this
+   * gate has and because the task genuinely will not be done, but the caller must say *why* to the user — the
+   * prerequisite's failure is the cause, not anything this task did. `blockedByFailure` names that task.
+   *
+   * Refuses a running task on purpose: a running task has a controller and must be cancelled by the host, so
+   * that its process is stopped and its worktree recorded. Marking it failed here would skip both.
+   */
+  abandon(id: string): boolean {
+    if (this.#status.get(id) !== "pending") return false;
+    this.#status.set(id, "failed");
+    return true;
+  }
+
+  /**
    * Finish a task. `ok: false` fails it, which (§9) blocks its dependants rather than letting them run
    * on a prerequisite that did not succeed.
    */
