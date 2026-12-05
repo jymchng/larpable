@@ -225,7 +225,12 @@ export function useAgentChat(options: UseAgentChatOptions): AgentChatControl {
             netlify: current.netlify ?? null,
             preview: current.preview ?? null,
             browser: current.browser ?? null,
-            subagents: current.subagents ?? null,
+            // Not `current.subagents ?? null`: an unset option must stay absent. `session.ts` reads an
+            // explicit `null` as §15's "delegation off", so coercing absence to `null` discarded the host
+            // the session builds and left `spawn_subagent` out of the tool set entirely — measured in a
+            // real browser in `docs/evidence/prd09-agents-panel.md`. A caller that really means "off"
+            // passes `null`, and that still wins.
+            ...(current.subagents === undefined ? {} : { subagents: current.subagents }),
             delegation: current.delegation ?? null,
             tools: current.tools,
             secrets: current.settings.apiKey.trim().length > 0 ? [current.settings.apiKey] : [],

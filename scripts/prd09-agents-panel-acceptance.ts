@@ -88,6 +88,24 @@ const COERCION_ORIGINAL = "            subagents: current.subagents ?? null,\n";
 const COERCION_PATCHED =
   "            ...(current.subagents === null || current.subagents === undefined ? {} : { subagents: current.subagents }),\n";
 
+/**
+ * Which line the file carries now, decided by *meaning* rather than by a byte-for-byte match.
+ *
+ * This matters because the fix landed in the tree in its own wording (with a comment above it), so the
+ * counterfactual patch is no longer needed to reach the post-fix state and the shipped report must say so.
+ * A string comparison against the experiment's exact patch text would report "not fixed" about a tree that
+ * is fixed — the same class of error as reporting a slow `apt-get` as "there is no git".
+ */
+function coercionState(): "coerces-to-null" | "omits-when-unset" | "neither" {
+  if (!existsSync(COERCION_FILE)) return "neither";
+  const source = readFileSync(COERCION_FILE, "utf8");
+  if (source.includes(COERCION_ORIGINAL)) return "coerces-to-null";
+  // The property that matters: the key is only passed when the caller actually supplied a value.
+  if (/\.\.\.\(\s*current\.subagents === undefined \? \{\} : \{ subagents: current\.subagents \}\s*\)/.test(source)) return "omits-when-unset";
+  if (source.includes(COERCION_PATCHED)) return "omits-when-unset";
+  return "neither";
+}
+
 interface PanelState {
   atMs: number;
   statuses: string[];
@@ -151,7 +169,12 @@ const findings: Findings = {
     browser: "",
     mode: COUNTERFACTUAL
       ? "COUNTERFACTUAL — one line patched in src/ui/use-agent-chat.ts, reverted after the run"
-      : "shipped code, unmodified",
+      : coercionState() === "omits-when-unset"
+        ? // The shipped report must not call itself "unmodified" if the defect it documents has since been
+          // fixed in the tree: that label is about the code under measurement, not about this script's
+          // intent, and a reader comparing the reports would be misled by it.
+          "the tree as it stands — it already carries the fix for defect 1 (see §8)"
+        : "shipped code, unmodified",
     startedAt: new Date().toISOString(),
   },
   boot: null,
@@ -291,12 +314,18 @@ function printedLine(seen: string, marker: string): string | null {
  */
 function defects(measured: Findings): string[] {
   const out: string[] = [];
-  if (measured.turn !== null && !measured.turn.hasSpawnSubagent) {
+  const turn = measured.turn;
+  const offered = turn !== null && turn.requestSent && turn.hasSpawnSubagent;
+  const stuck = turn !== null && turn.finalStatuses.some((status) => status === "failed" || status === "partial");
+
+  // Defect 1 is stated in whichever direction the run measured it. Reporting "the tool is missing" from a
+  // run where it was offered would be the exact dishonesty this document exists to avoid, and vice versa.
+  if (turn !== null && turn.requestSent && !offered) {
     out.push(
       "### Defect 1 — the app never offers `spawn_subagent`, so delegation cannot happen at all",
       "",
-      "The turn in §4 carried " + String(measured.turn.toolCount ?? "?") + " tools and `spawn_subagent` was not among them,",
-      "although this app passes a `delegation` object (the switch is on). `src/ui/use-agent-chat.ts:228` reads",
+      `The turn in §4 carried ${String(turn.toolCount ?? "?")} tools and \`spawn_subagent\` was not among them,`,
+      "although this app passes a `delegation` object (the switch is on). `src/ui/use-agent-chat.ts:228` read",
       "",
       "```ts",
       "subagents: current.subagents ?? null,   // \"unset\" becomes an explicit null",
@@ -309,40 +338,70 @@ function defects(measured: Findings): string[] {
       "  options.subagents === null ? null : (options.subagents ?? builtPort);",
       "```",
       "",
-      "So the host the session just built is discarded, and `withDelegationTools` (session.ts:366–372) appends",
+      "So the host the session just built was discarded, and `withDelegationTools` (session.ts:366–372) appended",
       "nothing to the caller's explicit tool list. `App.tsx:395–407` passes only `delegation`, never `subagents`,",
-      "which is the input the hook then coerces to `null`. The fix is to omit the field when it is undefined",
-      "(the counterfactual shows the one-line form).",
+      "which is the input the hook then coerced to `null`.",
       "",
       "**Why the tests missed it.** `tests/use-agent-chat-subagents.test.tsx` mounts the hook with `delegation`",
-      "and no `subagents`, exactly like the app — but its session mock never applies the null-coercion, so the",
-      "hook's mapping is not exercised. `tests/agent-session.test.ts:269–275` covers the explicit `null` case,",
-      "which must stay off. Nothing joins the two: the app's real prop shape reaching `spawn_subagent`.",
+      "and no `subagents`, exactly like the app — but its session mock never applied the null-coercion, so the",
+      "hook's mapping was not exercised. `tests/agent-session.test.ts:269–275` covers the explicit `null` case,",
+      "which must stay off. Nothing joined the two: the app's real prop shape reaching `spawn_subagent`.",
+      "",
+    );
+  } else if (turn !== null && offered) {
+    out.push(
+      "### Defect 1 — already fixed in this tree, and the fix is what this run measured",
+      "",
+      `The turn in §4 carried ${String(turn.toolCount ?? "?")} tools **with** \`spawn_subagent\` among them, so the host`,
+      "the session builds now reaches the model. The defect it replaces was measured against the previous",
+      "tree and is preserved in git rather than in prose: commit `d268965` of this branch holds the same",
+      "script's report for the unpatched line, and it read **25 tools, no `spawn_subagent`, 0 rows**.",
+      "",
+      "The cause, for the record: `src/ui/use-agent-chat.ts` coerced an unset `subagents` option to an explicit",
+      "`null`, and `src/agent/session.ts:315` reads explicit `null` as §15's *delegation off*, so the host was",
+      "discarded and `withDelegationTools` appended nothing. The fix omits the key when it is `undefined`.",
+      "The covering test is \"does not turn the app's unset subagents option into an explicit null\" in",
+      "`tests/use-agent-chat-subagents.test.tsx`; it fails on the old line and passes on this one.",
       "",
     );
   }
-  if (measured.patch !== null) {
+
+  // Defect 2 is only claimed when a task actually reached the worktree allocation and failed there. A run
+  // that never delegated cannot demonstrate it, and saying so would be a guess dressed as a measurement.
+  if (stuck) {
     out.push(
       "### Defect 2 — the guest image has no `git`, and nothing bootstraps `/workspace` as a repository",
       "",
-      "With the tool offered (counterfactual, §6), the task is created and moves to `running`, then settles as",
-      "`partial`/`NEEDS REVIEW` only because this script first made `/workspace` a repository by hand. Without",
-      "that step, `src/agent/worktree.ts:230` runs `git rev-parse --show-toplevel` and fails: the Debian image",
-      "ships **no git binary**, and nothing in `src/` ever runs `git init`. The task then settles FAILED with",
-      "the port's own message — `Could not run \\`git rev-parse --show-toplevel\\`: kwtty: exec git: No such file",
-      "or directory` — which is a message this script measured in an earlier run of the same prompt; *this* run",
-      "did not hit it, because §5 bootstrapped the repository first so the rest of the turn could be observed.",
-      "The guest's interactive shell auto-installs git on first use via its command-not-found",
-      "handler (measured: 19.1 MB over the proxy, ~135 s), but the agent's non-interactive exec path gets no",
-      "such help. This is a product decision, not a test gap: install git lazily before the first worktree, or",
-      "bake it into the image and `git init` the workspace at boot.",
+      "The task in §4 was created and settled without producing reviewed work. `src/agent/worktree.ts:230` runs",
+      "`git rev-parse --show-toplevel` to cut a branch; the Debian image ships **no git binary** and nothing in",
+      "`src/` ever runs `git init`, so the allocation fails and the task settles FAILED with the port's own",
+      "message: `Could not run \`git rev-parse --show-toplevel\`: kwtty: exec git: No such file or directory`.",
+      "The guest's *interactive* shell auto-installs git via its command-not-found handler (measured: 19.1 MB",
+      "over the proxy, ~135 s), but the agent's non-interactive exec path gets no such help.",
       "",
+      "This is a product decision, not a test gap: install git lazily before the first worktree allocation, or",
+      "bake it into the image and `git init` the workspace at boot. §5 of",
+      "`docs/evidence/prd09-agents-panel-counterfactual.md` shows what the panel does *after* both are done by",
+      "hand — it reaches `partial`/NEEDS REVIEW with a real branch and a real file.",
+      "",
+    );
+  }
+
+  // Defect 3 is read off the panel's own text: a row that says FAILED with no explanation is the symptom,
+  // and it is quoted rather than described.
+  const reasonlessRow =
+    turn !== null &&
+    turn.finalStatuses.some((status) => status === "failed") &&
+    !/Could not run|could not|failed to|because|reason|error/i.test(turn.finalPanelText);
+  if (reasonlessRow) {
+    out.push(
       "### Defect 3 — a failed subagent is shown with no reason attached",
       "",
-      "`src/ui/subagent-view.ts:156–158` fills the row's `summary`/`reasons` from `task.result`, which is `null`",
-      "for a task that failed before producing one. The reason exists — `RegistryTask.lastProblem`",
-      "(`src/agent/task-registry.ts:94`, set at :280) — but the view never reads it. The panel therefore says",
-      "FAILED and nothing else. The fix is to surface `lastProblem` when `result` is null.",
+      "The row in §4 reads `FAILED` and, apart from the summary line above it, nothing else: the panel body's",
+      "full text is quoted there, and it contains no explanation. `src/ui/subagent-view.ts:156–158` fills the",
+      "row's `summary`/`reasons` from `task.result`, which is `null` for a task that failed before producing",
+      "one. The reason exists — `RegistryTask.lastProblem` (`src/agent/task-registry.ts:94`, set at :280) —",
+      "but the view never reads it. The fix is to surface `lastProblem` when `result` is null.",
       "",
     );
   }
@@ -500,16 +559,29 @@ function renderReport(): string {
   );
 
   if (patch === null) {
+    const toolOffered = turn !== null && turn.requestSent && turn.hasSpawnSubagent;
     lines.push(
       "## 6. The next obstacle, measured separately",
       "",
-      "§4 shows the tool was never offered, which stops the investigation at the first wall. To find out what",
-      "stands behind that wall — rather than guessing at it — the same script has a labelled counterfactual mode",
-      "that patches one line, runs the same turn, and reverts the patch. Its findings are in",
-      "`docs/evidence/prd09-agents-panel-counterfactual.md`.",
-      "",
-      "**That report is not the product's behaviour.** It is the code one edit away. It is written down because",
-      "an obstacle nobody named is an obstacle somebody will rediscover, not because the feature does it.",
+      ...(toolOffered
+        ? [
+            "§4 shows the tool was offered, a task row appeared, and the task settled without reviewed work. That",
+            "moves the investigation past the first wall and into the next two, both named in §8. The",
+            "counterfactual report, `docs/evidence/prd09-agents-panel-counterfactual.md`, is still the record of",
+            "the *first* obstacle — measured against the tree before this fix landed — and of what the panel does",
+            "once the repository prerequisites are satisfied by hand. Read it for that, not as a claim about",
+            "this tree.",
+          ]
+        : [
+            "§4 shows the tool was never offered, which stops the investigation at the first wall. To find out what",
+            "stands behind that wall — rather than guessing at it — the same script has a labelled counterfactual",
+            "mode that patches one line, runs the same turn, and reverts the patch. Its findings are in",
+            "`docs/evidence/prd09-agents-panel-counterfactual.md`.",
+            "",
+            "**That report is not the product's behaviour.** It is the code one edit away. It is written down",
+            "because an obstacle nobody named is an obstacle somebody will rediscover, not because the feature",
+            "does it.",
+          ]),
       "",
     );
   }
@@ -679,11 +751,34 @@ async function main(): Promise<void> {
     if (COUNTERFACTUAL) {
       const source = readFileSync(COERCION_FILE, "utf8");
       if (!source.includes(COERCION_ORIGINAL)) {
+        // Since the one-line fix landed in the tree, there is nothing left for this experiment to patch:
+        // the shipped code already behaves the way the counterfactual was constructed to show. Saying
+        // "could not be run" without saying *why* would read as a broken harness.
         findings.patch = {
           applied: false,
           reverted: false,
-          detail: "The line this experiment patches was not found in `src/ui/use-agent-chat.ts`, so the counterfactual could not be run.",
+          detail:
+            coercionState() === "omits-when-unset"
+              ? "The counterfactual was not applied because the tree already carries the fix: `src/ui/use-agent-chat.ts` no longer coerces an unset `subagents` to `null`, so the shipped run already has the tool offered. The pre-fix measurement is preserved at commit `d268965` of this branch."
+              : "The line this experiment patches was not found in `src/ui/use-agent-chat.ts`, so the counterfactual could not be run.",
         };
+        // Measure the guest anyway: this is now a run of the shipped code under the counterfactual's stricter
+        // setup, which is exactly how defects 2 and 3 were re-measured after the fix.
+        const version = await askGuest(page, "git --version 2>&1; echo PRD09_GIT_END", "PRD09_GIT_END", GIT_WAIT_MS);
+        const gitLine = version.answered ? printedLine(version.seen, "git version") : null;
+        const installEvidence = /Unpacking git\b|Setting up git\b|apt-get install/.test(version.seen);
+        findings.guest.gitInstalledByGuest = gitLine !== null || installEvidence;
+        findings.guest.gitVersion = gitLine;
+        findings.guest.notes.push(
+          gitLine !== null
+            ? `\`git --version\` in the guest answered \`${gitLine}\`${installEvidence ? " — after the guest's own command-not-found handler ran `apt-get install` (19.1 MB over the proxy)" : ""}.`
+            : installEvidence
+              ? `\`git --version\` did not finish within ${Math.round(GIT_WAIT_MS / 1000)} s: the guest's command-not-found handler is mid-\`apt-get install\`, which is slower than the wait under load.`
+              : version.answered
+                ? "`git --version` answered nothing usable and no install was observed, so the guest's git state is unknown rather than absent."
+                : `\`git --version\` did not answer within ${Math.round(GIT_WAIT_MS / 1000)} s, so the guest's git state is unknown rather than absent.`,
+        );
+        console.log(`[acceptance] counterfactual skipped: ${findings.patch.detail}`);
       } else {
         writeFileSync(COERCION_FILE, source.replace(COERCION_ORIGINAL, COERCION_PATCHED), "utf8");
         patched = true;

@@ -62,9 +62,12 @@ type FakeSession = {
 };
 
 const built: FakeSession[] = [];
+/** The exact options object the hook passed to `createAgentSession`, so a test can assert the mapping. */
+const sessionOptions: { delegation?: unknown; subagents?: unknown }[] = [];
 
 vi.mock("../src/agent/session", () => ({
-  createAgentSession: vi.fn((options: { delegation?: unknown }) => {
+  createAgentSession: vi.fn((options: { delegation?: unknown; subagents?: unknown }) => {
+    sessionOptions.push(options);
     // Only a session that was *given* delegation gets a host — the same rule as the real one.
     const host = options.delegation === undefined || options.delegation === null ? null : fakeHost();
     const session: FakeSession = {
@@ -94,6 +97,7 @@ afterEach(() => {
   root = null;
   control = null;
   built.length = 0;
+  sessionOptions.length = 0;
 });
 
 function Probe({ environment, delegation }: { environment: FakeEnvironment; delegation?: unknown }) {
@@ -190,5 +194,35 @@ describe("useAgentChat subagent surface", () => {
     root = null;
 
     expect(host.listenerCount()).toBe(0);
+  });
+
+  /**
+   * The app's own prop shape, which is the one shape this file did not test.
+   *
+   * Measured in a real browser (`docs/evidence/prd09-agents-panel.md`): the shipped app sent 25 tools with
+   * no `spawn_subagent`, although delegation was on. The cause was `subagents: current.subagents ?? null` in
+   * the hook — an unset option became an explicit `null`, and `session.ts` reads explicit `null` as §15's
+   * "off" switch. Nothing caught it because this file mounts the hook exactly like the app (delegation only,
+   * no `subagents`) but the session mock ignored the option, while `tests/agent-session.test.ts` covers the
+   * explicit-`null`-means-off case that must keep working. This test joins the two: it asserts what the hook
+   * actually passes, in the shape the app actually passes it.
+   *
+   * It would fail on the old line, because `"subagents" in options` was true and the value was `null`.
+   */
+  it("does not turn the app's unset subagents option into an explicit null", async () => {
+    const environment = new FakeEnvironment();
+    await environment.initialize();
+    // No third argument: the app passes `delegation` and nothing else, so the option is `undefined`.
+    await mount(environment, { maxConcurrent: 4 });
+    await send();
+
+    expect(sessionOptions).toHaveLength(1);
+    const passed = sessionOptions[0]!;
+    // An explicit `null` is §15's "delegation off" and would discard the host the session builds.
+    expect(passed.subagents).not.toBeNull();
+    // Absent is the correct shape; a present-but-undefined key is also fine, so the assertion is on the
+    // value's meaning rather than on the key's existence.
+    expect(passed.subagents === undefined).toBe(true);
+    expect(passed.delegation).toEqual({ maxConcurrent: 4 });
   });
 });
