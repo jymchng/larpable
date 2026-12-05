@@ -1,5 +1,80 @@
 # Progress
 
+## Accounts: sign-in, a database and an object store on Wasmer Edge (2026-12-05)
+
+Branch `feat/auth` (worktree `.sxh-worktrees/auth`).
+
+### What was asked
+
+"Use the authenticated wasmer CLI to deploy a database, an object store and an OAuth server such
+that for now, support only Google OAuth with future plans of supporting GitHub and basic
+authentication, gate using of Larpable behind signing in, there is a login button in the sidebar,
+use it."
+
+Decisions the user made when asked: **build it now, credentials added later** (no Google OAuth
+client exists on this machine and one cannot be created without a logged-in Google account), and
+**gate the workspace only** — landing, the projects directory and connectors stay public.
+
+### Why the account service is a separate app
+
+Larpable itself is static files on Netlify. Sign-in needs somewhere to keep a client secret, run a
+token exchange and hold sessions, so `services/auth/` is its own Wasmer Edge app with the three
+resources the request named: a managed Postgres database, an object store on the app's volume
+(also exposed over S3), and an OAuth server for Google.
+
+### What is live, and how it was proven
+
+| Resource | Identity | Proof |
+| --- | --- | --- |
+| App | `bnbchad90/larpable-auth` → https://larpable-auth.wasmer.app | `GET /` and `/health` → 200 `{ok:true,database:"ok",storage:"ok"}` |
+| Database | Wasmer managed Postgres `db_8bea1774` | `database:"ok"`; the schema is applied on boot and a session/user/object round trip ran against it |
+| Object store | volume `data` at `/data`, S3 enabled, bucket `6b8ad88e7ee840d1a38b55646a30a87f` | signed SigV4 PUT → GET (same bytes) → DELETE (204) through `https://ogh5i7vf7mkp.s3.wasmer.app` |
+| OAuth | Google, descriptor in `src/oauth.js` | **not configured yet** — no credentials exist. `/auth/providers` says so and the sign-in screen repeats it rather than sending people to Google's error page |
+
+The full OAuth flow is exercised over real HTTP with a fake Google by `services/auth/test/flow.test.js`
+(10 tests, skipped without `TEST_DATABASE_URL`): authorize redirect, `state` round trip and replay
+refusal, one-time code, token exchange, `/auth/me`, logout, unverified-email refusal, wrong-audience
+refusal, CORS allowlisting, and cross-user object isolation. 34 tests in total.
+
+### Four defects that only deploying could find
+
+All four were silent in the code and each is now commented at the line that fixes it:
+
+1. **`sslmode=require` is not enough.** node-postgres ≥8.16 treats it as `verify-full`, refuses
+   Edge's certificate ("self-signed certificate in certificate chain"), so `migrate()` threw on every
+   boot and the app answered **500**. Fixed with `&uselibpqcompat=true`.
+2. **Edge probes `/`, not `/health`.** With only `/health` the deploy reported "deployed correctly,
+   but fails with a non-success status code of 404". `server.js` now serves the same readiness body
+   on both. `app.yaml` also cannot carry a `health_checks:` block on this CLI version — it fails the
+   deploy with `invalid type: map, expected a Value::Tagged enum`.
+3. **The assigned host is `larpable-auth.wasmer.app`**, not the `<app>-<owner>` form it was first
+   set to, so the OAuth `redirect_uri` was wrong until `wasmer app info` was read.
+4. **The S3 gateway rejects boto3's default streaming checksums** (`XAmzContentSHA256Mismatch`). A
+   plain SigV4 request with the hex sha256 of the body works.
+
+Also measured: `wasmer app secret create` values reach `process.env` after a **re-deploy**, and
+listing the same name under `env:` in `app.yaml` *blocks* the secret (the literal wins).
+
+### Security decisions worth reading before changing anything
+
+- The session token reaches the app by a **60-second single-use code**, never in the callback URL:
+  the callback is a top-level navigation, so its URL reaches history, `Referer` and the address bar.
+- Only `sha256(token)` is stored, so a database dump is not a set of live credentials.
+- `state` is a database row consumed by a conditional `update … returning`, which a select-then-update
+  cannot do safely under two concurrent callbacks.
+- One origin list gates both CORS and login redirect targets, compared by parsed origin — not by
+  string prefix, which would accept `https://larpable.netlify.app.evil.test`.
+- Only `email_verified === true` counts, and anything but a literal `true` fails closed.
+
+### Verification
+
+- `npx tsc -p tsconfig.json --noEmit` — clean.
+- `cd services/auth && node --test "test/*.test.js"` — 34 pass with a real Postgres, 24 pass and 10
+  skip without one.
+- Deployed and probed live: health, CORS from the deployed origin (`access-control-allow-origin`
+  echoed) and from an unlisted origin (header absent), the allowlist refusing a foreign redirect
+  target, and the S3 round trip.
+
 ## One trash icon under Queued messages (2026-12-05)
 
 Branch `feat/queue-single-trash` (worktree `.sxh-worktrees/queue-trash`).

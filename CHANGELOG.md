@@ -4,6 +4,44 @@ All notable changes to Larpable are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — accounts: sign-in, a database and an object store
+
+### Added
+- **Larpable now has an account service, deployed as its own Wasmer Edge app**
+  (`services/auth/`, https://larpable-auth.wasmer.app). It runs on the three resources the request
+  named: a managed PostgreSQL database (schema applied on boot from an idempotent `schema.sql`), an
+  object store on the app's volume at `/data` — indexed in the `objects` table and also reachable
+  over the S3 API — and an OAuth server for Google.
+- **Google is the only provider today; GitHub and password auth are planned.** Adding one is a
+  descriptor in `src/oauth.js` (`authorizeUrl`, `tokenUrl`, `userinfoUrl`, `scope`, and how to read
+  an identity out of the profile), not a rewrite: the `state` round trip, the code exchange and the
+  session mint are shared.
+- **The sidebar's Login row is a real control.** It was a disabled placeholder with the hint
+  "Accounts are not available yet", which is no longer true. Signed out it starts sign-in; signed in
+  it shows the account and offers sign-out.
+- **The workspace requires sign-in.** Landing, the projects directory and connectors stay public —
+  the gate is on the workspace, which is where the guest, the terminal and the filesystem live.
+
+### Security
+- The session token arrives at the app by a **60-second single-use code**, never in the OAuth
+  callback URL: that URL is a top-level navigation, so it reaches browser history, `Referer` and the
+  address bar. Only `sha256(token)` is stored server-side.
+- `state` is a single-use database row consumed by a conditional `update … returning`, so a replayed
+  callback finds nothing.
+- One origin allowlist gates both CORS and login redirect targets, and is compared by parsed origin
+  rather than by string prefix — `https://larpable.netlify.app.evil.test` is refused. The service
+  refuses to start if the list is empty.
+- Only `email_verified === true` counts as a verified address; anything else fails closed.
+
+### Deployment notes (each found by deploying, each silent in review)
+- `sslmode=require` alone makes node-postgres refuse Edge's database certificate, so the migration
+  threw on every boot and the app answered 500. The composed URL needs `&uselibpqcompat=true`.
+- Edge probes **`/`**, not `/health`; with only `/health` a healthy deploy was reported as a 404.
+  Both paths now answer the same readiness body.
+- `wasmer app secret create` reaches `process.env` after a re-deploy, and listing the same name under
+  `env:` in `app.yaml` blocks it. The Google client id and secret are therefore secrets only, never
+  in the repository.
+
 ## [Unreleased] — one trash icon under Queued messages
 
 ### Changed
