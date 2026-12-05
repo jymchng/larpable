@@ -2231,3 +2231,56 @@ and the view/panel wiring are committed on `wip/prd09-diff-inspect` rather than 
 `use-agent-chat.ts` still lacks the fetch hook, so that branch does not typecheck. It was parked when the
 browser work became the priority, so that main stayed green. **Next step there**: `requestSubagentDiff` running
 `diffCommand` through the guest, plus a reachability test.
+
+## 2026-12-05 (later still) — §14.5 diff inspection landed; the last PRD 09 item
+
+**Full suite on `21b1569`: 272 files passed / 7 skipped, 4681 tests passed / 8 skipped, exit 0** (pinned
+worktree, nothing else running). That covers the §14.5 landing; the docs commit after it is docs + one test.
+
+| Landing | Commit | Evidence |
+| --- | --- | --- |
+| §14.5 diff inspection end to end | `3ad6eec`, `21b1569` | 14 parser + 8 panel + 8 hook tests; 8 mutations die |
+| the committed merge conflict + stale §12/§14.5 claims | `220bee5` | 4 new doc tests; 6 mutations die |
+
+The chain is now: `host.branches()` + `host.baseCommitOf()` → `diffCommand` → `git` on the guest with a 2 MiB
+budget → `parseUnifiedDiff` → `SubagentRow.diff` → hunks with line numbers. Fetched when a row is opened, not
+at mount.
+
+### Two real parser bugs were caught by the end-to-end test, not by the parser tests
+
+1. **`added`/`removed` were always 0 for an ordinary modification.** They were read from the hunk header with
+   a rule that only fired when a hunk created or deleted the whole file. Worse, one parser test *asserted*
+   `added: 0` with a comment rationalising it — the test had been written to match the broken output. Both the
+   rule and the test are corrected; the counts now come from the body lines git printed.
+2. **Every diff gained a phantom trailing context line.** `split("\n")` leaves a final `""`, and an empty line
+   was accepted as context. A real blank context line is `" "`, and that case has its own test so the fix
+   cannot regress into dropping blank lines.
+
+`FakeEnvironment` gained `truncated` on a scripted result — it was hard-coded `false`, which made every
+caller's truncation branch untestable, including "this diff was truncated".
+
+### A merge conflict was committed to `docs/prd09-implementation-plan.md`
+
+Found while checking the remaining PRD 09 gaps: two `<<<<<<<`/`>>>>>>>` blocks had been committed to `main`,
+with two different and partly-true accounts of the same §12 state inside them. Resolved, and the doc's claims
+corrected in both directions (it said nothing calls `host.instruct`; `App.tsx` does). Now guarded by
+`tests/prd09-docs-status.test.ts`, which reads the source to check the prose.
+
+Four mutations survived my first attempt at that test and each exposed a real flaw: a substring check passed
+on the identifier appearing in prose elsewhere; the set comparison was one-directional; the caller scan
+included `tests/`, where `tests/cancellation.test.ts` mentions all six helpers so every one looked used; and
+my paragraph regex used `$` under the `m` flag, which is end-of-line, not end-of-string.
+
+### What is still genuinely not implemented in PRD 09 (one item)
+
+**Subagent-initiated clarification requests (§12).** `cancellation.ts` has the vocabulary
+(`clarification-request`, `instruction-request`) and nothing emits it. The blocker is structural, not effort:
+`SubagentProgress` (`subagent-host.ts`) has exactly three cases — `started`, `message`, `tool` — and a run
+that asked a question would need a fourth plus a host that queues it as *blocking* work rather than as
+activity, and a loop turn that can wait on an answer. That is a design change to the run lifecycle, not a
+wiring gap, and I have not made it.
+
+Every other PRD 09 requirement is on `main`: §4–§9 (runner, concurrency, worktrees, dependencies), §10 (git
+paths), §11 (integration review), §12 (foreground → running subagent), §13 (cancellation/failure, every
+terminal path), §14 (panel, detail view, compression, instruct, diffs). Six `cancellation.ts` exports remain
+uncalled and are documented as such.
