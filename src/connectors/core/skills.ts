@@ -211,7 +211,14 @@ export function buildSkillsSection(skills: readonly ConnectorSkill[]): string {
   ];
 
   for (const skill of ordered) {
-    const heading = skill.description === "" ? `## ${skill.name}` : `## ${skill.name} — ${skill.description}`;
+    // The heading is defanged too, not just the body. `validateSkillInput` normalizes the name
+    // (whitespace collapsed, so it cannot contain a newline), which already prevents a *bare*
+    // marker line here — but "cannot happen today because of a rule in another module" is how
+    // fences get closed later. The invariant this file claims is that the marker appears exactly
+    // twice per skill, and it should hold without help from the validator.
+    const name = defangSkillText(skill.name);
+    const description = defangSkillText(skill.description);
+    const heading = description === "" ? `## ${name}` : `## ${name} — ${description}`;
     lines.push(heading, "", `${SKILL_FENCE}\n${defangSkillText(skill.instructions)}\n${SKILL_FENCE}`, "");
   }
 

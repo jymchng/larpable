@@ -272,6 +272,20 @@ describe("the skills prompt section", () => {
     expect(section).not.toContain(`Inline ${SKILL_FENCE} marker.`);
     expect(defangSkillText(instructions)).not.toContain(SKILL_FENCE);
   });
+
+  it("defangs the heading too, so the marker appears only at the boundaries", () => {
+    // The name and description are interpolated into the `##` heading. They cannot contain a
+    // newline (validation collapses whitespace), so they cannot produce a *bare* marker line
+    // today — but the fence's guarantee should not depend on a rule in another module.
+    const section = buildSkillsSection([
+      skill({ name: `Conventional ${SKILL_FENCE} commits`, description: `About ${SKILL_FENCE}`, instructions: "Be terse." }),
+    ]);
+    // Exactly the two boundary lines carry the bare marker.
+    expect(section.split("\n").filter((line) => line === SKILL_FENCE)).toHaveLength(2);
+    // And no un-substituted marker survives anywhere else in the section.
+    expect(section).not.toContain(`Conventional ${SKILL_FENCE}`);
+    expect(section).not.toContain(`About ${SKILL_FENCE}`);
+  });
 });
 
 describe("skill storage", () => {
