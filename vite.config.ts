@@ -6,6 +6,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
 import { resolveDevAccess } from "./src/lib/dev-server";
+import { openAIOAuthHelperPlugin } from "./src/lib/openai-oauth-helper";
+import { describeOpenAICodexProxy, openAICodexProxyRules } from "./src/lib/openai-codex-proxy";
 import {
   OPENROUTER_PROXY_PATH as OPENROUTER_PROXY,
   describeOpenRouterProxy,
@@ -44,9 +46,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, "");
   const openRouter = openRouterProxy(env);
   console.log(`[vite] ${describeOpenRouterProxy(env)}`);
+  // No secret here: the ChatGPT credentials are the signed-in user's own and arrive from the
+  // browser. The proxy exists because chatgpt.com reflects CORS only for some origins.
+  const codexProxy = openAICodexProxyRules();
+  console.log(describeOpenAICodexProxy());
 
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      // The loopback listener the OpenAI sign-in callback needs: the only redirect URI the
+      // Codex client registration accepts is http://localhost:1455/auth/callback, and a page
+      // cannot listen on a port. See `src/lib/openai-oauth-helper.ts`.
+      openAIOAuthHelperPlugin(),
+    ],
     resolve: {
       alias: {
         "@": srcDir,
@@ -68,14 +81,14 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       ...resolveDevAccess(process.env, 5173),
-      proxy: { [OPENROUTER_PROXY]: openRouter },
+      proxy: { [OPENROUTER_PROXY]: openRouter, ...codexProxy },
       // Agents' git worktrees and recorded evidence live inside the repo; a change there must
       // not reload a running dev session (it reboots the in-browser machine).
       watch: { ignored: ["**/.claude/**", "**/.worktrees/**", "**/docs/evidence/**"] },
     },
     preview: {
       ...resolveDevAccess(process.env, 4173),
-      proxy: { [OPENROUTER_PROXY]: openRouter },
+      proxy: { [OPENROUTER_PROXY]: openRouter, ...codexProxy },
     },
     build: {
       target: "es2022",

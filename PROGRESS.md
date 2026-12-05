@@ -3124,3 +3124,42 @@ reader still gets the region name. The test that pinned `toContain("2 waiting")`
 
 Full suite on `6f5f50e`: **276 files / 7 skipped, 4721 tests / 8 skipped, exit 0** (283 files total; the new
 file is `tests/chat-row-actions.test.tsx`).
+
+## 2026-12-05 — Sign in with an OpenAI account (feat/openai-oauth)
+
+### What is done
+
+- `docs/openai-oauth.md` — the mechanism, measured rather than recalled: the authorize
+  endpoint's accepted redirect URIs (only `http://localhost:1455/auth/callback` and its
+  `127.0.0.1` form), the token endpoint's `access-control-allow-origin: *`, the id_token claims
+  (`chatgpt_account_id`, `chatgpt_plan_type`), the model catalogue a ChatGPT Plus account is
+  allowed, the `/responses` request shape, the streaming event names, and that a
+  `function_call` + `function_call_output` round trip is accepted.
+- `src/llm/openai-oauth.ts` — pure: authorization URL + PKCE, JWT claims, token-response →
+  session, refresh taxonomy (dead token vs dropped packet), pending-login record.
+- `src/llm/openai-session.ts` — the session record and the storage rules.
+- `src/llm/openai-signin.ts` — the sign-in and refresh flows (network + storage in one place).
+- `src/llm/openai-codex.ts` — the Responses-API provider with tools and SSE.
+- `src/lib/openai-codex-proxy.ts`, `netlify/functions/openai-codex.ts`, `netlify.toml` — the
+  same-origin proxy (three allow-listed routes, no server-side secret).
+- `src/lib/openai-oauth-relay.ts`, `src/lib/openai-oauth-helper.ts`, `vite.config.ts` — the
+  loopback callback listener on `127.0.0.1:1455`, started by the dev server.
+- `src/llm/settings.ts` — a `chatgpt` provider kind, offered beside Default.
+
+### How it was verified
+
+- `bunx tsc -p tsconfig.json --noEmit` and `-p tsconfig.node.json --noEmit`: clean.
+- Every endpoint claim in `docs/openai-oauth.md` was probed live with `curl`/Python on
+  2026-12-05; the status codes are quoted in the doc.
+
+### What is not proven
+
+- No interactive sign-in was completed in a browser, so the helper + page + callback have not
+  been observed end to end — only each hop, and the unit tests still to be written.
+- Refresh against a genuinely expired token was not observed.
+
+### Incident
+
+A research subagent ran `codex login`, which **clears** `/root/.codex/auth.json` before
+starting. The machine was logged out of Codex and the refresh token was revoked server-side.
+Nothing was compromised; the owner re-signed-in. Recorded as a rule in project memory.

@@ -22,10 +22,22 @@
 import { AnthropicProvider } from "@/llm/anthropic";
 import { createDemoProvider } from "@/llm/demo";
 import { OpenAICompatibleProvider } from "@/llm/openai";
+import { OpenAICodexProvider } from "@/llm/openai-codex";
+import { accountProblem, needsRefresh, type OpenAISession } from "@/llm/openai-oauth";
+import { browserSessionStore, clearOpenAISession, loadOpenAISession } from "@/llm/openai-session";
+import { refreshOpenAISession } from "@/llm/openai-signin";
 import type { LLMProvider } from "@/llm/types";
 import { OPENROUTER_FREE_MODEL, OPENROUTER_PROXY_PATH } from "@/lib/openrouter-proxy";
 
-export type ProviderKind = "demo" | "default" | "openai" | "anthropic";
+/**
+ * The providers the app can talk to.
+ *
+ * `chatgpt` is the one that authenticates with a **signed-in OpenAI account** instead of a key
+ * (`src/llm/openai-oauth.ts`, `docs/openai-oauth.md`). It is not a `needsKey` choice: its
+ * credential is a session, which is why `settingsProblem` consults `loadOpenAISession()` for it
+ * rather than looking at `apiKey`.
+ */
+export type ProviderKind = "demo" | "default" | "openai" | "anthropic" | "chatgpt";
 
 export interface LlmSettings {
   provider: ProviderKind;
@@ -91,6 +103,17 @@ export const PROVIDER_CHOICES: readonly ProviderChoice[] = [
     defaultModel: "claude-sonnet-4-5",
     needsKey: true,
     note: "Your key is sent to api.anthropic.com from this browser, and never to the guest.",
+  },
+  {
+    kind: "chatgpt",
+    label: "ChatGPT account",
+    // The catalogue's first entry, as measured from this account's own `/models` response on
+    // 2026-12-05. It is free text on purpose: the list is the account's, not ours, and the
+    // panel offers whatever the catalogue endpoint returns once signed in.
+    defaultModel: "gpt-6.2-sol",
+    needsKey: false,
+    note:
+      "Sign in with your OpenAI account and use the inference your ChatGPT subscription already pays for. Not an OpenAI-sanctioned integration: it uses the Codex client's sign-in, needs a local helper on port 1455, and may stop working without notice.",
   },
 ];
 
@@ -166,7 +189,7 @@ export const DEFAULT_PROVIDER_KIND: ProviderKind = "default";
  * without the panel offering it to anyone.
  */
 export const PROVIDER_OPTIONS: readonly ProviderChoice[] = PROVIDER_CHOICES.filter(
-  (choice) => choice.kind === DEFAULT_PROVIDER_KIND,
+  (choice) => choice.kind === DEFAULT_PROVIDER_KIND || choice.kind === "chatgpt",
 );
 
 /** The choice that stands in when a stored kind is not in the catalogue at all. */
@@ -195,6 +218,11 @@ export function settingsProblem(settings: LlmSettings): string | null {
   const choice = choiceFor(settings.provider);
   if (settings.model.trim().length === 0) {
     return "Choose a model: the provider needs a model id and this field is empty.";
+  }
+  if (settings.provider === "chatgpt") {
+    // A session, not a key: the answer comes from the stored sign-in, and the sentence names
+    // the control that fixes it.
+    return accountProblem(loadOpenAISession());
   }
   if (choice.needsKey && settings.apiKey.trim().length === 0) {
     // Only reachable for a kind a browser stored before the panel offered one choice, so the
@@ -233,6 +261,50 @@ function defaultProvider(model: string): LLMProvider {
   });
 }
 
+/**
+ * The provider a signed-in ChatGPT account builds.
+ *
+ * Two things are deliberate:
+ *
+ * - **The token source reads storage on every call**, so a refresh that happened in another tab
+ *   (or in the settings panel) is picked up without rebuilding the session. The provider is
+ *   built once per agent session; the credential it uses is not.
+ * - **A refresh is attempted only when the token is stale**, and the result is written back
+ *   before it is used. A dead refresh token clears the session, so the next `settingsProblem`
+ *   says "sign in" rather than the run failing with a 401 halfway through a turn.
+ */
+function chatgptProvider(model: string): LLMProvider {
+  return new OpenAICodexProvider({
+    model,
+    id: "chatgpt",
+    tokens: {
+      token: async () => {
+        const store = browserSessionStore();
+        const current = loadOpenAISession(store);
+        if (current === null) {
+          throw new Error(
+            "You are not signed in with a ChatGPT account. Sign in from Settings → AI, or switch to Default, which needs no account.",
+          );
+        }
+        if (!needsRefresh(current)) {
+          return { accessToken: current.accessToken, accountId: current.accountId };
+        }
+        const outcome = await refreshOpenAISession(current, store);
+        if (outcome.kind === "refreshed") {
+          return { accessToken: outcome.session.accessToken, accountId: outcome.session.accountId };
+        }
+        if (outcome.kind === "reauthenticate") {
+          clearOpenAISession(store);
+          throw new Error(`${outcome.reason} Sign in again from Settings → AI.`);
+        }
+        // `retry`: the token has not expired yet in the common case, so the request is still
+        // worth attempting with it rather than failing the turn on a transient refresh error.
+        return { accessToken: current.accessToken, accountId: current.accountId };
+      },
+    },
+  });
+}
+
 /** The provider these settings describe. Throws only when `settingsProblem` would have spoken. */
 export function createProvider(settings: LlmSettings): LLMProvider {
   const model = settings.model.trim();
@@ -245,6 +317,8 @@ export function createProvider(settings: LlmSettings): LLMProvider {
       return new OpenAICompatibleProvider({ apiKey: settings.apiKey.trim(), model });
     case "anthropic":
       return new AnthropicProvider({ apiKey: settings.apiKey.trim(), model });
+    case "chatgpt":
+      return chatgptProvider(model);
     default:
       // Unreachable through the type; kept so a restored object cannot crash the app. It gets the
       // Default provider, because that is the only choice the panel offers.
