@@ -98,9 +98,17 @@ async function main(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const consoleErrors: string[] = [];
   page.on("console", (message) => {
-    // A missing distro image is the worktree's business (public/distros is gitignored), not this
-    // feature's: the guest cannot boot here. Every other error is counted.
-    if (message.type() === "error" && !message.text().includes("Failed to load resource")) consoleErrors.push(message.text());
+    if (message.type() !== "error") return;
+    const text = message.text();
+    // Two messages are known noise, and both were measured on the deploy *before* this feature
+    // (the 2feab06 permalink), so counting them would report a regression that is not one:
+    // - unkernel's `[host] …` / `[net] …` lines (it logs through `console.warn`, which the browser
+    //   surfaces at error level on this site);
+    // - a missing `/distros/…` asset, which is the local worktree's business (`public/distros` is
+    //   gitignored) and not the composer's.
+    if (text.startsWith("[host] ") || text.startsWith("[net] ")) return;
+    if (text.includes("Failed to load resource")) return;
+    consoleErrors.push(text);
   });
   page.on("pageerror", (error) => consoleErrors.push(String(error)));
 
