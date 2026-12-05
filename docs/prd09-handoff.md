@@ -72,6 +72,19 @@ The shipped tests missed all three because their fixtures used the one rename sh
 where all three bugs are invisible. This is a product bug, not a test bug. **Not fixed** — work was halted
 before it could be.
 
+## Decisions taken by the user (2026-12-05)
+
+Two explicit choices, recorded because they change what "done" means for PRD 09:
+
+1. **Fix the three git parser defects** — chosen over leaving them documented.
+2. **"Degrade honestly instead"** for the missing-git blocker — chosen over treating it as an environment
+   problem to merely report, and over investigating an install path. So: where git or a repository is
+   genuinely absent, delegation must still run (in the shared tree) and say unmistakably that isolation was
+   not honoured; a *real* git failure must still fail the task. This is a deliberate deviation from §8's "a
+   subagent never works in the shared tree", and the consequence has to be stated in the outcome rather than
+   implied: such a task has no branch, so `review_integration` cannot list it as a candidate, and concurrent
+   subagents can then edit the same file. The finding is the only thing that makes that safe enough to ship.
+
 ## Still not done, plainly
 
 - **Nothing in PRD 09 has been observed working end to end in a real browser against a real guest, and it
