@@ -17,8 +17,11 @@ All notable changes to Larpable are documented here. The format follows
   an identity out of the profile), not a rewrite: the `state` round trip, the code exchange and the
   session mint are shared.
 - **The sidebar's Login row is a real control.** It was a disabled placeholder with the hint
-  "Accounts are not available yet", which is no longer true. Signed out it starts sign-in; signed in
-  it shows the account and offers sign-out.
+  "Accounts are not available yet", which is no longer true. Signed out it opens the sign-in
+  screen; signed in it shows the account and offers sign-out. It stays pressable even when the
+  deployment has no usable provider yet — the sign-in screen is where there is room to say why and
+  offer a retry, and a control that cannot be pressed tells the person nothing they can act on. The
+  reason still travels in the row's hint.
 - **The workspace requires sign-in.** Landing, the projects directory and connectors stay public —
   the gate is on the workspace, which is where the guest, the terminal and the filesystem live.
 

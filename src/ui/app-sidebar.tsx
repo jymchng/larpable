@@ -28,11 +28,11 @@
  * The account row is the only row whose identity changes with state, and it keeps one
  * `data-testid` (`sidebar-login`) across both so anything looking for the entry point finds it:
  *
- * - **Signed out** — a real, enabled button labelled "Login" when the shell supplies
- *   `onSignIn`; disabled with an honest hint when it does not, or when the shell says why
- *   sign-in cannot start right now (`signInUnavailable` — the service reported no usable
- *   provider). A build with no auth wired up, or a deployment whose OAuth client is missing,
- *   says so rather than opening an error page.
+ * - **Signed out** — a real, enabled button labelled "Login" whenever the shell supplies
+ *   `onSignIn`, including when `signInUnavailable` says no provider is usable yet: the row opens
+ *   the sign-in screen, which is where there is room to explain why and to offer a retry. The
+ *   reason travels in the hint, so the row is honest without being a dead control. It is
+ *   disabled only when there is no sign-in to open at all (no `onSignIn`), with a hint saying so.
  * - **Signed in** — the same row becomes the account: the person's short name (or the
  *   email's local part), their photo as an avatar, `data-signed-in="true"`. Pressing it opens
  *   Settings, where the account lives; signing out is the separate `sidebar-sign-out` control
@@ -378,9 +378,14 @@ export function AppSidebar({
             onClick={act(onOpenSettings)}
           />
           {account === null ? (
-            // Signed out. Enabled only when the shell can actually start a sign-in *and* the
-            // service says a provider is usable; each refusal has its own true sentence rather
-            // than one vague "not available".
+            // Signed out. Enabled whenever the shell can start a sign-in at all.
+            //
+            // It is deliberately NOT disabled just because no provider is usable yet: a control
+            // that cannot be pressed tells the person nothing they can act on, and the sign-in
+            // screen is where there is room to explain *why* (and to offer the retry). The hint
+            // carries the reason for anyone hovering, so the row is honest without being inert.
+            // A build with no sign-in wired in at all (`onSignIn` absent) is the one case that
+            // disables it, because then there is nothing to open.
             <SidebarRow
               {...row}
               testId="sidebar-login"
@@ -393,7 +398,7 @@ export function AppSidebar({
                     : LOGIN_HINT
               }
               icon={LogIn}
-              disabled={onSignIn === undefined || (signInUnavailable !== null && signInUnavailable !== "")}
+              disabled={onSignIn === undefined}
               onClick={onSignIn === undefined ? undefined : act(onSignIn)}
             />
           ) : (

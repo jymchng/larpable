@@ -379,19 +379,30 @@ describe("AppSidebar", () => {
     expect(calls).toEqual(["sign-out"]);
   });
 
-  it("disables Login with the shell's own reason when the service has no usable provider", () => {
+  it("keeps Login pressable when the service has no usable provider, and shows the reason", () => {
+    // A dead control tells the person nothing they can act on. The row opens the sign-in screen,
+    // which explains why and offers a retry; the hint carries the reason meanwhile. Pinned by a
+    // click that must reach the handler — the previous version asserted the opposite and would
+    // have made "there is a login button" false on a deployment whose OAuth client is unset.
     const calls: string[] = [];
     const reason = "Google sign-in is not configured on this deployment yet";
     const root = mounted({ onSignIn: () => calls.push("sign-in"), signInUnavailable: reason });
     const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
-    expect(login.disabled).toBe(true);
+    expect(login.disabled).toBe(false);
     // The reason is the hint, not the generic "not wired into this build" sentence.
     expect(login.title).toBe(reason);
     act(() => login.click());
-    expect(calls).toEqual([]);
-    // An empty string means "nothing wrong", not "disabled with no explanation".
+    expect(calls).toEqual(["sign-in"]);
+    // An empty string means "nothing wrong", and behaves the same way.
     const empty = mounted({ onSignIn: () => calls.push("sign-in"), signInUnavailable: "" });
     expect(empty.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!.disabled).toBe(false);
+  });
+
+  it("disables Login only when there is no sign-in to open at all", () => {
+    const root = mounted({});
+    const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(login.disabled).toBe(true);
+    expect(login.title).toBe(LOGIN_UNAVAILABLE_HINT);
   });
 
   it("stays signed out — Login, not an account — when no account is passed", () => {    const root = mounted({ onSignIn: () => undefined });
