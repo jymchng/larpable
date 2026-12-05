@@ -61,6 +61,24 @@ What is **not** deferred: the concurrency limit, the dependency gate, the lifecy
 propagation, failure isolation, worktree isolation and evidence-based classification are all enforced in the
 host, unchanged, whatever runs the work.
 
+### §13.1's action list is executed two ways, and one of them is not `planCancellation`
+
+`planCancellation` returns the §13.1 actions (`stop-agent-loop`, `cancel-tool-calls`, `terminate-processes`,
+`stop-worker`, `mark-task-cancelled`) and **the host does not walk that list**; it aborts the task's
+`AbortController` and closes its inbox, and the actions happen as consequences. That is not a gap, but it is not
+obvious either, so the chain is recorded here:
+
+- *stop the agent execution* — `controllers.get(id)?.abort()`; the runner sees `signal.aborted` between turns.
+- *terminate processes* — each subagent gets its own `ProcessRegistry` and a `ToolContext` carrying the run's
+  `signal` (`subagent-runner.ts`), and `shell.ts` passes `context.signal` into `processes.start`, whose abort
+  handler runs on the same signal. So aborting the run kills the commands it started.
+- *cancel tool calls* — the same signal reaches the tools that accept one (`browser_*`, `snapshot`); a tool that
+  ignores it finishes its own call, which is §13.1's "where supported".
+- *stop worker / mark cancelled* — `gate.finish(id, false)` and the registry's `cancelled` transition.
+
+So `plan.actions` is a description of what the host does, used by the UI to explain a cancel, not a to-do list
+the host iterates. Judging §13.1 by whether anything loops over `actions` would give the wrong answer.
+
 ### §14.5's "approve integration" has no user control, on purpose
 
 §14.5 lists "Approve integration" among the controls a *user* must have. The panel offers seven of the eight

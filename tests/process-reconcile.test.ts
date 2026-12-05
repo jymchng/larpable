@@ -23,6 +23,79 @@ function withRunning(): { registry: ProcessRegistry; id: string } {
   return { registry, id: info.id };
 }
 
+describe("cancellation reaches the command, not just the record", () => {
+  /**
+   * PRD 09 §13.1 requires cancelling a subagent to "terminate associated processes where appropriate".
+   *
+   * The subagent's `ToolContext` carries the run's signal and `execute_command` hands it to
+   * `ProcessRegistry.start`, so this is the join that makes that clause true. The wiring is one
+   * `addEventListener`, and the failure if it is missing is silent — the record says "cancelled" and the command
+   * in the guest keeps running — which is why it gets a test rather than a comment.
+   */
+  it("aborts the command it was given an abort signal for, and says cancelled", async () => {
+    const registry = new ProcessRegistry();
+    const controller = new AbortController();
+    let sawAbort = false;
+    const { info, done } = registry.start(
+      "sleep 100",
+      (_command, options) =>
+        new Promise((resolve) => {
+          // A command that only stops when its signal says so: the guest behaves this way, and a runner that
+          // ignored the signal would hang here rather than pass.
+          options.signal?.addEventListener("abort", () => {
+            sawAbort = true;
+            resolve({
+              command: "sleep 100",
+              argv: ["sh", "-c", "sleep 100"],
+              stdout: "",
+              stderr: "",
+              exitCode: null,
+              signal: 15,
+              durationMs: 1,
+              truncated: false,
+            });
+          });
+        }),
+      { signal: controller.signal },
+    );
+
+    expect(info.state).toBe("running");
+    controller.abort();
+    const settled = await done;
+
+    expect(sawAbort).toBe(true);
+    expect(settled.state).toBe("cancelled");
+    // Not "failed": a run that was stopped tells the reader to stop, and a failure tells it to investigate.
+    expect(settled.state).not.toBe("failed");
+  });
+
+  it("marks a command cancelled when only the registry-side controller fired", async () => {
+    // The other direction: `terminate_process` aborts the registry's own controller without any external
+    // signal, and the state must read the same way. Otherwise two cancellation routes disagree about one fact.
+    const registry = new ProcessRegistry();
+    const { info, done } = registry.start(
+      "sleep 100",
+      (_command, options) =>
+        new Promise((resolve) => {
+          options.signal?.addEventListener("abort", () =>
+            resolve({
+              command: "sleep 100",
+              argv: ["sh", "-c", "sleep 100"],
+              stdout: "",
+              stderr: "",
+              exitCode: null,
+              signal: 15,
+              durationMs: 1,
+              truncated: false,
+            }),
+          );
+        }),
+    );
+    expect(registry.terminate(info.id)).toBe(true);
+    expect((await done).state).toBe("cancelled");
+  });
+});
+
 describe("reconcileDisconnected", () => {
   it("stops claiming a running process is running", () => {
     // The failure this prevents: a row that says "Running" and offers Stop for a shell in a runtime
