@@ -61,6 +61,26 @@ What is **not** deferred: the concurrency limit, the dependency gate, the lifecy
 propagation, failure isolation, worktree isolation and evidence-based classification are all enforced in the
 host, unchanged, whatever runs the work.
 
+### §14.5's "approve integration" has no user control, on purpose
+
+§14.5 lists "Approve integration" among the controls a *user* must have. The panel offers seven of the eight
+(details, diffs, cancel, instructions, worktrees, branch names, results) and deliberately offers no approve
+button; `tests/subagents-panel.test.tsx` asserts its absence.
+
+The two clauses pull in opposite directions and the PRD does not say which wins. §11 says "The foreground agent
+owns integration", lists a seven-step workflow (inspect → review the diff → run the tests → merge → resolve →
+verify), and adds "A subagent's completion does not imply its changes are integrated". §14.5 says the user must
+be able to approve integration. A panel button can satisfy §14.5 literally but not sensibly: it would have no
+access to the review verdict, the test run or the conflict report that §11.1 makes it depend on, so it would
+merge on the strength of a click — which is impossible to reconcile with §11's "do not automatically merge every
+completed subagent".
+
+**What is implemented instead:** the foreground agent reviews with `review_integration` (§11.1's five conflict
+kinds, evidence-based) and merges with its own git tools, and the panel shows each task's branch, worktree and
+integration advice so the user can see and ask for the step. The user's control over integration is therefore
+the conversation, not a button — which is a real difference from what §14.5 asks for, and the reason it is
+written here rather than left as an implicit reading of §11.
+
 ### Blocking `spawn_subagent`
 
 `spawn_subagent` waits for its tasks to settle (bounded, default 120 s). §4 says the foreground agent "must
