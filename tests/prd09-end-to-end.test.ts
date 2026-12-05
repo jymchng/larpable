@@ -24,8 +24,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { createSubagentHost, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
-import { spawnSubagentTool, listSubagentsTool } from "../src/agent/tools/subagents";
+import { createSubagentHost, type InstructionInbox, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
+import { askForegroundTool } from "../src/agent/tools/ask-foreground";
+import { spawnSubagentTool, listSubagentsTool, subagentTools } from "../src/agent/tools/subagents";
 import { reviewIntegrationTool, type IntegrationFactsProbe } from "../src/agent/tools/integration";
 import type { GitPort, GitResult } from "../src/agent/worktree";
 import type { SubagentPort, ToolContext } from "../src/agent/tools/types";
@@ -113,6 +114,38 @@ const facts: IntegrationFactsProbe = async () => ({
 
 function context(port: SubagentPort): ToolContext {
   return {} as ToolContext;
+}
+
+/**
+ * A runner that holds its run open and exposes the channel the host gave it (§12).
+ *
+ * Separate from `recordingRunner` because the clarification clause needs the *inbox*, not the command log: the
+ * question and its answer travel through that object, and a runner that dropped it would prove nothing.
+ */
+function askingRunner(): SubagentRunner & {
+  runs: { id: string; inbox: InstructionInbox | null; resolve: () => void }[];
+} {
+  const runs: { id: string; inbox: InstructionInbox | null; resolve: () => void }[] = [];
+  return {
+    runs,
+    run({ task, openInstructions }) {
+      const inbox = openInstructions?.() ?? null;
+      return new Promise<RunnerOutcome>((resolve) => {
+        runs.push({ id: task.id, inbox, resolve: () => resolve(outcome(["src/asks.ts"])) });
+      });
+    },
+  };
+}
+
+/** Drive the foreground's own instruction tool, by name, the way the agent's turn would. */
+async function sendInstructionToolName(
+  port: SubagentPort,
+  taskId: string,
+  instruction: string,
+): Promise<{ ok: boolean; content: string }> {
+  const tool = subagentTools(port).find((candidate) => candidate.definition.name === "send_subagent_instruction");
+  if (tool === undefined) throw new Error("send_subagent_instruction is not offered to the foreground");
+  return await tool.run({ task_id: taskId, instruction }, context(port));
 }
 
 describe("the acceptance criterion, clause by clause", () => {
@@ -303,6 +336,49 @@ describe("the acceptance criterion, clause by clause", () => {
     const resume = release as (() => void) | null;
     expect(resume).not.toBeNull();
     resume?.();
+    await host.settled();
+    expect(host.tree()[0]?.status).toBe("completed");
+  });
+
+  it("§12: a delegated task's question reaches the foreground and its answer resumes the task", async () => {
+    // The clause §12 actually asks for: "Requests for clarification" that the foreground can see and answer.
+    // Every part of this was already tested in isolation; what is asserted here is the *join* — a real host, the
+    // real ask tool built the way the runner builds it, the real `list_subagents`, and the real instruction
+    // channel as the answer path. If any one of those is not wired, this fails.
+    const runner = askingRunner();
+    const host = createSubagentHost({ runner, maxConcurrent: 2 });
+    const port: SubagentPort = { host, waitMs: 0 };
+
+    const spawned = await spawnSubagentTool(port).run(
+      { tasks: [{ id: "asks", title: "Asks", instructions: "Pick a database." }] },
+      context(port),
+    );
+    expect(spawned.ok).toBe(true);
+    await Promise.resolve();
+
+    const run = runner.runs[0]!;
+    expect(run.inbox).not.toBeNull();
+    // Built the way `subagent-runner.ts` builds it: bound to this run's inbox, announced through it.
+    const ask = askForegroundTool({
+      inbox: run.inbox!,
+      announce: (question) => run.inbox!.announceQuestion?.(question) ?? ((): void => undefined),
+    });
+    const waiting = ask.run({ question: "Postgres or SQLite?" }, context(port));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // The foreground's own view of the tree now carries the question rather than "running, making progress".
+    const listed = await listSubagentsTool(port).run({}, context(port));
+    expect(listed.content).toContain("ASKS: Postgres or SQLite?");
+    expect(listed.content.toLowerCase()).toContain("waiting for an answer");
+
+    // And the foreground can answer it with the tool it is given, which is what resumes the task.
+    const sent = await sendInstructionToolName(port, "asks", "Postgres.");
+    expect(sent.ok).toBe(true);
+    const answered = await waiting;
+    expect(answered.ok).toBe(true);
+    expect(answered.content).toContain("Postgres.");
+
+    run.resolve();
     await host.settled();
     expect(host.tree()[0]?.status).toBe("completed");
   });

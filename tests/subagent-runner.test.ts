@@ -27,7 +27,7 @@ import {
 import { MockProvider } from "../src/llm/mock";
 import { FakeEnvironment } from "../src/env/fake-environment";
 import { DEPENDENCIES_NOT_ATTEMPTED, type GitPort, type WorktreePlan } from "../src/agent/worktree";
-import type { SubagentProgress, SubagentTask } from "../src/agent/subagent-host";
+import type { InstructionInbox, SubagentProgress, SubagentTask } from "../src/agent/subagent-host";
 import { createSubagentHost, type SubagentHost } from "../src/agent/subagent-host";
 import { MAX_EVENT_TEXT } from "../src/agent/worker-protocol";
 import { toolsFor } from "../src/agent/tools";
@@ -144,6 +144,55 @@ describe("createLoopSubagentRunner: event mapping (§12)", () => {
     // `started` is the host's own fact, not the runner's: the runner must not report it twice.
     expect(reports.some((entry) => entry.kind === "started")).toBe(false);
     expect(outcome.summary).toContain("already has a heading");
+  });
+
+  it("offers ask_foreground only when the run was given an inbox (§12)", async () => {
+    // The gate is the inbox's *presence*, and this asserts it on the tools the provider was actually offered —
+    // not on `subagentToolsFor`, which knows nothing about inboxes. A tool that can only fail (because nobody
+    // can answer) would make the model wait ten minutes to learn that, so it must not be in the list at all.
+    const env = await environment({ "src/App.tsx": "x" });
+    const offered = async (openInstructions: (() => InstructionInbox) | undefined): Promise<string[]> => {
+      const provider = new MockProvider({ turns: [{ text: "Nothing to do." }] });
+      const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+      await runner.run({
+        task: task(),
+        worktree: null,
+        signal: new AbortController().signal,
+        report: () => undefined,
+        ...(openInstructions === undefined ? {} : { openInstructions }),
+      });
+      return provider.requests[0]!.tools.map((tool) => tool.name);
+    };
+
+    const inbox: InstructionInbox = {
+      drain: () => [],
+      ask: async () => null,
+      announceQuestion: () => () => undefined,
+    };
+    const withInbox = await offered(() => inbox);
+    expect(withInbox).toContain("ask_foreground");
+    // The positive control: the ordinary tools are still there, so this is not an empty list passing by luck.
+    expect(withInbox).toContain("read_file");
+
+    const without = await offered(undefined);
+    expect(without).not.toContain("ask_foreground");
+    expect(without).toContain("read_file");
+  });
+
+  it("does not offer ask_foreground when the inbox has no ask (§12)", async () => {
+    // A host that implements `drain` alone cannot answer. Offering the tool there would be the same lie one
+    // level down, so the gate is on `ask`, not just on the inbox object existing.
+    const env = await environment({ "src/App.tsx": "x" });
+    const provider = new MockProvider({ turns: [{ text: "Nothing to do." }] });
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+    await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report: () => undefined,
+      openInstructions: () => ({ drain: () => [] }),
+    });
+    expect(provider.requests[0]!.tools.map((tool) => tool.name)).not.toContain("ask_foreground");
   });
 
   it("summarises a call by its most identifying argument, and refuses to echo broken JSON", () => {

@@ -62,6 +62,30 @@ describe("the PRD 09 status documents", () => {
     expect(text).toMatch(/without a branch/i);
   });
 
+  it("say §12 clarification is implemented, and say which vocabulary is *not* used", () => {
+    // Two facts, and the document is wrong if either is missing: the feature exists (so "unimplemented"
+    // invites building it again), and the `cancellation.ts` events it does not use are named as unused rather
+    // than left looking like the mechanism. Derived from the source both ways, so neither can drift.
+    const runner = readFileSync(join(root, "src/agent/subagent-runner.ts"), "utf8");
+    const tool = readFileSync(join(root, "src/agent/tools/ask-foreground.ts"), "utf8");
+    const wiredInSource = runner.includes("askForegroundTool") && tool.includes('name: "ask_foreground"');
+    expect(wiredInSource).toBe(true);
+
+    for (const name of [PLAN, HANDOFF]) {
+      const text = doc(name);
+      expect({ file: name, stale: /clarification requests (?:are \*\*not implemented|are unimplemented)/i.test(text) }).toEqual({
+        file: name,
+        stale: false,
+      });
+      expect({ file: name, names: /clarification/i.test(text) }).toEqual({ file: name, names: true });
+    }
+
+    // The unused vocabulary is named, because a reader who greps for "clarification-request" would otherwise
+    // find it in `cancellation.ts` and conclude that is the implementation.
+    expect(doc(PLAN)).toMatch(/`clarification-request`/);
+    expect(doc(PLAN)).toMatch(/unused/i);
+  });
+
   it("name every cancellation helper that has no caller, and stop naming one that has gained a caller", () => {
     // The list is derived from the source, so this cannot drift in either direction: a helper that gains a
     // caller must leave the "no caller" sentence, or this test fails.

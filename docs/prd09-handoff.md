@@ -127,8 +127,11 @@ Two explicit choices, recorded because they change what "done" means for PRD 09:
   `recordWorkerFailure`, `decideRetry`, `reviewEvents`, `sendInstruction`, `requiresForegroundDecision`,
   `summariseEvent`. §13.4's worker-failure reconciliation is therefore not in the call path. Nothing retries
   automatically, which satisfies §13.4's retry clause by inaction rather than by policy.
-- **Subagent-initiated clarification requests** (§12) are unimplemented; the vocabulary exists in
-  `cancellation.ts` and nothing emits it.
+- **Subagent-initiated clarification requests** (§12) are **implemented** (`ask_foreground` →
+  `InstructionInbox.ask` → the foreground's `list_subagents` → `send_subagent_instruction`). The separate
+  vocabulary in `cancellation.ts` (`clarification-request`, `instruction-request`) is still emitted by
+  nothing: the run path uses the host's own `question` event and `pendingQuestions()` instead, so that union
+  remains a second, unused description of the same idea.
 - **§6 worker hosting is deliberately an injected runner, not a Web Worker.** Recorded as a deviation with
   reasoning in `docs/prd09-implementation-plan.md`.
 - **The original goal's premise was false.** `.claude/worktrees/` had nothing to revive: `prd-09` was 107

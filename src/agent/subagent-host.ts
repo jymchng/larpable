@@ -68,6 +68,30 @@ import { allocateWorktree, planCleanup, type GitPort, type ProvisionPort, type W
 export interface InstructionInbox {
   /** Take every instruction queued since the last drain. What is returned is no longer queued. */
   drain(): readonly string[];
+  /**
+   * Announce a question to the host (§12), so it reaches `pendingQuestion()` and the foreground's next
+   * `list_subagents`. Returns a function to call when the question is answered or abandoned.
+   *
+   * The host installs this; a runner calls it from the tool that asks. Optional on the type for the same
+   * reason as `ask` — a host that only implements `drain` simply has no question surface.
+   */
+  announceQuestion?: (question: string) => () => void;
+  /**
+   * Ask the foreground a question and **wait** for its answer (§12 "Requests for clarification").
+   *
+   * The answer is the next instruction sent to this task. There is no separate answer channel on purpose: §12
+   * makes the orchestrator the authoritative channel, and a second path for "answers" would be a second thing
+   * to get wrong — the foreground already sends instructions, and an answer is one.
+   *
+   * Resolves with `null` when the question cannot be answered and waiting would be a deadlock: the run was
+   * cancelled, the host shut down, or `timeoutMs` passed. **A `null` is not "no answer yet"** — it is "nobody
+   * is going to answer", and a caller must carry on or fail rather than wait again. The alternative (resolving
+   * only on an answer) is how a subagent hangs for ever while the UI says "waiting".
+   *
+   * Optional on the type because a Worker host or a test double may implement `drain` alone; a runner then
+   * falls back to ending its run with the question in its summary, which is what it did before this existed.
+   */
+  ask?: (question: string, options?: { signal?: AbortSignal; timeoutMs?: number }) => Promise<string | null>;
 }
 
 /**
@@ -168,6 +192,13 @@ export type HostEvent =
   | { type: "progress"; taskId: string; text: string }
   /** An instruction was queued into a running task's inbox (§12). Emitted when `instruct` succeeds. */
   | { type: "instruction"; taskId: string; text: string }
+  /**
+   * A running task asked the foreground a question and is now waiting for the answer (§12).
+   *
+   * Distinct from `progress`, and that is the point: "still working" and "stopped until someone answers" look
+   * the same in a stream of progress text, and only one of them needs the user. Emitted before the wait begins.
+   */
+  | { type: "question"; taskId: string; question: string }
   | { type: "settled"; taskId: string; result: SubagentResult; description: string }
   | { type: "refused"; taskId: string; reason: string }
   | { type: "worktree-preserved"; taskId: string; path: string; reason: string }
@@ -228,6 +259,14 @@ export interface SubagentHost {
    * `MAX_ACTIVITY_PER_TASK`; the number discarded is reported in `dropped`, never silently lost.
    */
   activity(): ReadonlyMap<string, SubagentActivityRecord>;
+  /**
+   * Tasks waiting on a clarification answer (§12), with the question they asked.
+   *
+   * The foreground agent is the only thing that can answer, and it learns about a question the same way it
+   * learns anything else: by calling a tool. `list_subagents` reads this, so a parked subagent shows up as a
+   * question in the foreground's own turn rather than as a task that has silently stopped making progress.
+   */
+  pendingQuestions(): ReadonlyMap<string, string>;
   /** Active and queued counts for the UI (§7, §14.1). */
   counts(): { running: number; queued: number; max: number };
   /**
@@ -322,6 +361,8 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
    * Absent for a task whose base could not be resolved: §11 wants "unknown", never a guess.
    */
   const baseCommitByTask = new Map<string, string>();
+  /** Task id -> the question it is parked on (§12). See `pendingQuestions()`. */
+  const pendingQuestions = new Map<string, string>();
   /** Task id -> the events its runner reported (§14.2, §14.3). Never cleared: a finished task's activity is
    *  what the pane's detail view shows, and cleared at settle it would be empty exactly when asked for. */
   const activityByTask = new Map<string, { entries: SubagentActivityEntry[]; dropped: number }>();
@@ -455,6 +496,16 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
      */
     const inbox = createInbox();
     inboxes.set(task.id, inbox);
+    // §12: the runner announces a question through the inbox it was given; the host is what records it, so
+    // `pendingQuestions()` and `list_subagents` see it. Installed here because the host is the one place that
+    // knows the task id — the runner has a channel, not an identity.
+    inbox.onAnnounce = (question: string) => {
+      pendingQuestions.set(task.id, question);
+      emit({ type: "question", taskId: task.id, question });
+      return () => {
+        pendingQuestions.delete(task.id);
+      };
+    };
     const run = (async (): Promise<void> => {
       apply(task.id, { type: "STARTED", taskId: task.id } satisfies WorkerEventForStart);
 
@@ -664,6 +715,9 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       for (const entry of plan.entries) {
         // §13.1: stop the execution. The worktree is preserved by not touching it.
         controllers.get(entry.taskId)?.abort();
+        // A run parked on a clarification question is not woken by the abort alone (§12): the answer it is
+        // waiting for is never coming, so the wait is ended with `null` here rather than left to a timeout.
+        inboxes.get(entry.taskId)?.close();
         if (!entry.wasRunning) gate.finish(entry.taskId, false);
       }
       publishCounts();
@@ -729,6 +783,12 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       return new Map(worktreeByTask);
     },
 
+    pendingQuestions() {
+      // A copy, like the other accessors: a caller mutating the returned map must not rewrite the host's
+      // record of who is waiting on what.
+      return new Map(pendingQuestions);
+    },
+
     activity() {
       // Copies on read, for the same reason as `branches()`: an entry list handed out live would let the panel
       // rewrite the host's record of what a subagent did. The arrays are copied too, not just the map.
@@ -756,6 +816,12 @@ export function createSubagentHost(options: SubagentHostOptions): SubagentHost {
       // a runner that ignores its signal would then hold the promise below for ever. Cancellation of the
       // signal is the part this module can guarantee; the registry records the decision after.
       for (const controller of controllers.values()) controller.abort();
+      // A run parked on a clarification question is *not* woken by the abort above, and `shutdown` waits on
+      // the runs — so a parked run would make teardown hang. It is unblocked by the `cancel` calls here, which
+      // close each inbox (see `cancel`). There used to be a second loop closing every inbox at this point as
+      // well; it was removed because it was unreachable in the only way that matters — `cancel` runs
+      // synchronously, before the first `await` below, for every task that has an inbox. Two mechanisms for one
+      // guarantee meant a mutation test could not tell which one was load-bearing.
       for (const task of registry.tree()) {
         if (task.status === "running" || task.status === "queued") this.cancel(task.id);
       }
@@ -824,6 +890,18 @@ interface Inbox {
   open(): InstructionInbox;
   /** Queue one non-empty instruction. The caller has already trimmed and rejected blanks. */
   queue(text: string): void;
+  /**
+   * End any question the run is parked on, with "no answer" (§12).
+   *
+   * Cancellation and shutdown call this. Without it, a run waiting inside `ask` is unblocked only by its own
+   * signal, and a runner that passed no signal would keep `shutdown` waiting for ever.
+   */
+  close(): void;
+  /**
+   * Install the host's question recorder. Set by the host when it creates the inbox; the view handed to the
+   * runner calls it, so the runner cannot forget a bookkeeping step that is the host's to do.
+   */
+  onAnnounce: ((question: string) => () => void) | null;
 }
 
 /**
@@ -836,6 +914,20 @@ interface Inbox {
 function createInbox(): Inbox {
   let queue: string[] = [];
   let live = false;
+  /**
+   * The run waiting on an answer, if any.
+   *
+   * One at a time: a run asks one question and waits, so a second waiter would be two answers to one slot.
+   * `queue` and `waiter` are mutually exclusive in practice — while a run waits, `queue` is empty except for
+   * the answer — and `queue` is drained *first* on an ask, so an instruction that arrived before the question
+   * is not mistaken for its answer.
+   */
+  let waiter: ((answer: string | null) => void) | null = null;
+  const settle = (answer: string | null): void => {
+    const resolve = waiter;
+    waiter = null;
+    resolve?.(answer);
+  };
   /** The only thing the runner sees: no way to peek, clear or reopen the buffer. */
   const view: InstructionInbox = {
     drain() {
@@ -843,8 +935,47 @@ function createInbox(): Inbox {
       queue = [];
       return taken;
     },
+    /**
+     * Record the question with the host, and hand back the clear function.
+     *
+     * Here rather than in the tool, so the pairing cannot drift: the tool that announces is the tool that must
+     * clear, and both go through one call.
+     */
+    announceQuestion(question: string) {
+      return self.onAnnounce?.(question) ?? ((): void => undefined);
+    },
+    async ask(question: string, options = {}) {
+      if (!live) return null;
+      // An instruction already sitting in the queue was sent *before* this question, so it cannot be its
+      // answer. It stays queued for the caller's next drain rather than being consumed here.
+      if (queue.length > 0) return null;
+      if (options.signal?.aborted === true) return null;
+      return await new Promise<string | null>((resolve) => {
+        let done = false;
+        const finish = (answer: string | null): void => {
+          if (done) return;
+          done = true;
+          options.signal?.removeEventListener("abort", onAbort);
+          if (timer !== null) clearTimeout(timer);
+          resolve(answer);
+        };
+        const onAbort = (): void => {
+          if (waiter === finish) waiter = null;
+          finish(null);
+        };
+        const timer =
+          options.timeoutMs === undefined || options.timeoutMs === null
+            ? null
+            : setTimeout(() => {
+                if (waiter === finish) waiter = null;
+                finish(null);
+              }, options.timeoutMs);
+        waiter = finish;
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    },
   };
-  return {
+  const self: Inbox = {
     get live() {
       return live;
     },
@@ -853,9 +984,29 @@ function createInbox(): Inbox {
       return view;
     },
     queue(text) {
+      // A running question takes the text as its answer; otherwise it waits for the run's next drain. This is
+      // the whole of §12's "the foreground answers a subagent": the same channel, in the other direction.
+      if (waiter !== null) {
+        settle(text);
+        return;
+      }
       queue.push(text);
     },
+    /**
+     * Nobody is going to answer: a cancellation or a shutdown.
+     *
+     * Called by the host rather than reached through the run's `AbortSignal` alone, because the signal is
+     * *not* enough — a runner that passed no signal to `ask` (or a fake one) would still be parked, and the
+     * host would await a run that is waiting for an answer to a question it will never get. `shutdown` then
+     * hangs, which is the worst thing a teardown can do.
+     */
+    close() {
+      waiter?.(null);
+      waiter = null;
+    },
+    onAnnounce: null as Inbox["onAnnounce"],
   };
+  return self;
 }
 
 /**

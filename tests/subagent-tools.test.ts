@@ -8,7 +8,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { listSubagentsTool, parseTasks, spawnSubagentTool } from "../src/agent/tools/subagents";
+import { listSubagentsTool, parseTasks, spawnSubagentTool, subagentTools } from "../src/agent/tools/subagents";
 import { toolsFor } from "../src/agent/tools/index";
 import { createSubagentHost, type RunnerOutcome, type SubagentRunner } from "../src/agent/subagent-host";
 import type { RegistryTask } from "../src/agent/task-registry";
@@ -192,5 +192,88 @@ describe("list_subagents", () => {
     expect(listSubagentsTool(port).definition.readOnly).toBe(true);
     // The control: the tool that starts work is not read-only.
     expect(spawnSubagentTool(port).definition.readOnly).toBe(false);
+  });
+});
+
+/**
+ * `send_subagent_instruction` — §12's foreground → running subagent direction as a *tool*.
+ *
+ * This is the half of §12 that made clarification useless until it existed: a subagent could ask a question,
+ * the panel's field could answer it, and the *agent that delegates* had no way to reply. §12 says the
+ * foreground agent must be able to send instructions, and an agent's only interface is a tool.
+ */
+describe("send_subagent_instruction", () => {
+  /** A host with one run held open, so the task is genuinely running when the tool is called. */
+  function heldHost() {
+    let resolveRun: ((outcome: RunnerOutcome) => void) | null = null;
+    let inbox: { drain: () => readonly string[] } | null = null;
+    const runner: SubagentRunner = {
+      run({ openInstructions }) {
+        inbox = openInstructions?.() ?? null;
+        return new Promise<RunnerOutcome>((resolve) => {
+          resolveRun = resolve;
+        });
+      },
+    };
+    const host = createSubagentHost({ runner, maxConcurrent: 2 });
+    return {
+      host,
+      port: { host, waitMs: 0 } as SubagentPort,
+      inbox: () => inbox,
+      finish: () => resolveRun?.(completedOutcome()),
+    };
+  }
+
+  const toolOf = (port: SubagentPort) =>
+    subagentTools(port).find((candidate) => candidate.definition.name === "send_subagent_instruction")!;
+
+  it("is offered to the foreground agent when delegation is available", async () => {
+    // The gap was never that the function was missing — it was that no tool exposed it. Asserted on the set,
+    // because a tool nobody is given is the exact failure mode this module has already had once.
+    const { port } = heldHost();
+    const names = subagentTools(port).map((tool) => tool.definition.name);
+    expect(names).toContain("send_subagent_instruction");
+    // `subagentTools` is the *foreground's* set, so spawning belongs in it. (An earlier version of this test
+    // asserted the opposite, which is the sort of mistake that would have gone unnoticed as a "passing" test
+    // had the assertion been dropped rather than inverted.)
+    expect(names).toContain("spawn_subagent");
+    expect(names).toContain("list_subagents");
+  });
+
+  it("delivers to a running task, and the task reads it on its next drain", async () => {
+    const { host, port, inbox, finish } = heldHost();
+    host.submit(null, [{ id: "t1", prompt: "Do a thing" }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const result = await toolOf(port).run({ task_id: "t1", instruction: "Use Postgres." }, {} as ToolContext);
+    expect(result.ok).toBe(true);
+    expect(result.content).toContain("t1");
+    expect(inbox()?.drain()).toEqual(["Use Postgres."]);
+    finish();
+  });
+
+  it("reports a refusal as a failure, never as a delivery", async () => {
+    // The one thing a caller must not be able to do: believe its text reached a task that has finished.
+    const { host, port, finish } = heldHost();
+    host.submit(null, [{ id: "t1", prompt: "Do a thing" }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finish();
+    await host.settled();
+
+    const result = await toolOf(port).run({ task_id: "t1", instruction: "Too late." }, {} as ToolContext);
+    expect(result.ok).toBe(false);
+    expect((result.data as { delivered?: boolean }).delivered).toBe(false);
+    expect(result.content.toLowerCase()).toContain("not delivered");
+  });
+
+  it("refuses an unknown task and an empty instruction", async () => {
+    const { port } = heldHost();
+    const unknown = await toolOf(port).run({ task_id: "nope", instruction: "Hi." }, {} as ToolContext);
+    expect(unknown.ok).toBe(false);
+
+    const empty = await toolOf(port).run({ task_id: "t1", instruction: "   " }, {} as ToolContext);
+    expect(empty.ok).toBe(false);
+    // An empty instruction sent to a *waiting* subagent is not a no-op: it receives nothing and keeps waiting.
+    expect(empty.content.toLowerCase()).toContain("non-empty");
   });
 });

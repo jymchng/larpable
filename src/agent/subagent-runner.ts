@@ -42,6 +42,7 @@
 
 import type { ExecutionEnvironment } from "@/env/execution";
 import { toolsFor } from "@/agent/tools";
+import { askForegroundTool } from "@/agent/tools/ask-foreground";
 import { ProcessRegistry } from "@/agent/tools/processes";
 import type { AgentTool, ToolContext } from "@/agent/tools/types";
 import type {
@@ -210,7 +211,32 @@ export function createLoopSubagentRunner(options: LoopSubagentRunnerOptions): Su
        */
       const instructions = openInstructions?.();
 
-      const tools = (options.tools ?? subagentToolsFor)(context);
+      const base = (options.tools ?? subagentToolsFor)(context);
+      /**
+       * §12 clarification: the ask tool is added here, per run, and only when this run has an inbox.
+       *
+       * It is not in `SUBAGENT_TOOL_NAMES` because it is not a product tool a caller could filter: it is bound
+       * to *this* run's channel, so a shared instance would be one task's question arriving on another's. And
+       * when there is no inbox there is nobody to answer, so offering it would be a tool that can only fail.
+       */
+      const tools =
+        instructions === undefined || instructions.ask === undefined
+          ? base
+          : [
+              ...base,
+              askForegroundTool({
+                inbox: instructions,
+                // The question reaches the parent's tree as a message *before* the wait, so the panel shows it
+                // while it is blocking rather than only once it has been answered.
+                announce: (question: string) => {
+                  // Two records of one fact, deliberately: the activity log is what the panel scrolls, and the
+                  // host's `pendingQuestions()` is what `list_subagents` reads. Announced before the wait.
+                  report({ kind: "message", text: `asks: ${question}` });
+                  return instructions.announceQuestion?.(question) ?? ((): void => undefined);
+                },
+                ...(signal === undefined ? {} : { signal }),
+              }),
+            ];
       const messages = [
         { role: "system" as const, content: subagentPrompt(root, tools) },
         { role: "user" as const, content: task.prompt },

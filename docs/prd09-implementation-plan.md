@@ -81,7 +81,7 @@ This is the largest remaining deviation and it is stated in the module header to
 | 5 | Concurrency + delegation settings, validated on read (§7, §15) | "multiple … concurrently" under a user limit | **done**, 35 tests |
 | 6 | Subagent activity panel (§14): tree, status, counts, cancel, worktree path, §14.2 detail view, §14.3 compression, §14.5 instruct | observability for all of the above | **done**, including §14.5's "inspect diffs" (fetched on demand, rendered with line numbers) |
 | 7 | Integration review (§11): surface candidates, conflicts, staleness; never auto-merge | "reliably integrate their results" | **done and reachable** — the session builds the facts probe, so the tool is offered |
-| 8 | Instruction delivery (§12): `SubagentHost.instruct` → a live inbox → `runAgentLoop`'s next provider turn | "the foreground agent must be able to send instructions to a running subagent" | **done**: the delivery path (host refuses when there is no live channel; one drain per turn) and the detail view's instruct field, which is wired to `host.instruct` via `App.tsx`. Subagent-initiated clarification requests are **not implemented** — see below. |
+| 8 | Instruction delivery (§12): `SubagentHost.instruct` → a live inbox → `runAgentLoop`'s next provider turn | "the foreground agent must be able to send instructions to a running subagent" | **done**: the delivery path (host refuses when there is no live channel; one drain per turn) and the detail view's instruct field, which is wired to `host.instruct` via `App.tsx`. Subagent-initiated clarification requests are **implemented** (`ask_foreground`, answered through the same channel) — see below. |
 
 Rows 4–7 were "in progress"/"pending" in this table for several commits after they landed; corrected
 2026-12-05. Row 8 was added 2026-12-05: the previous state of this row's work was worse than "not supported"
@@ -104,15 +104,15 @@ control exists too: `SubagentsPanel`'s detail view sends instructions through `h
 
 Not implemented, stated plainly rather than implied:
 
-- **Subagent-initiated clarification requests.** `cancellation.ts` has the vocabulary for them
-  (`clarification-request` and `instruction-request` in its `AgentEvent` union, surfaced by
-  `requiresForegroundDecision` and `summariseEvent`) but no runner ever emits one, so a subagent that needs a
-  decision has exactly one option today: put the question in its final summary and end. §12 forbids the
-  peer-to-peer alternative, so there is nothing to build there — the missing piece is a way for a run to say
-  "blocked, waiting for the foreground" *while still running*, which needs a channel back into the loop's
-  turn, not just out of it. The events are also still only partly typed on the loop side: `SubagentProgress`
-  (`subagent-host.ts`) can carry `started`, `message` and `tool` and nothing else, so emitting a question
-  would need a fourth case plus a host that queues it as *blocking* rather than as activity.
+- **Subagent-initiated clarification requests** are implemented, and here is how, because the mechanism is
+  less obvious than the words: `ask_foreground` (offered to a subagent only when its run has an inbox that can
+  answer) announces the question through the inbox, which the host records in `pendingQuestions()` and emits
+  as a `question` event, and then **awaits the next instruction for that task**. The foreground sees the
+  question in `list_subagents`, answers with `send_subagent_instruction`, and the answer arrives as the tool's
+  result. Cancellation and shutdown end the wait with `null`, because a run parked on a question nobody will
+  answer would make teardown hang. `cancellation.ts`'s `clarification-request` / `instruction-request` events
+  remain *unused* by this path — the run uses the host's `question` event — so that union is a second,
+  unimplemented description of the same idea rather than the thing that runs.
 - **No Worker-host path.** A real Worker pool would post the `INSTRUCTION` command `instruct` already
   returns; `worker-protocol.ts` validates it. That translation is unbuilt because no Worker host exists
   (§6's deviation).

@@ -239,14 +239,99 @@ export function listSubagentsTool(port: SubagentPort): AgentTool {
       const tree = port.host.tree();
       const counts = port.host.counts();
       if (tree.length === 0) return success("No subagents have been delegated in this session.", []);
+      /**
+       * §12's "requests for clarification", from the other side.
+       *
+       * A subagent waiting on an answer showed up here as "running", which is true and useless: the task is
+       * making no progress and cannot, and the only thing that moves it is this agent sending an instruction.
+       * The question is therefore printed with the task, and first, because a review that reads three lines and
+       * stops must see it.
+       */
+      const questions = port.host.pendingQuestions();
       const lines = [
         `Running ${String(counts.running)} of at most ${String(counts.max)}; queued ${String(counts.queued)}; total ${String(tree.length)}.`,
       ];
+      if (questions.size > 0) {
+        lines.push(
+          `${String(questions.size)} task(s) are waiting for an answer from you. Answer with \`send_subagent_instruction\`, or they will proceed without one.`,
+        );
+      }
       for (const task of tree) {
         const status = task.result === null ? task.status : `${task.status} — ${task.result.summary}`;
-        lines.push(`- ${task.id}: ${status}`);
+        const question = questions.get(task.id);
+        lines.push(`- ${task.id}: ${status}${question === undefined ? "" : ` — ASKS: ${question}`}`);
       }
-      return success(lines.join("\n"), tree.map((task) => ({ id: task.id, status: task.status, result: task.result })));
+      return success(
+        lines.join("\n"),
+        tree.map((task) => ({
+          id: task.id,
+          status: task.status,
+          result: task.result,
+          ...(questions.has(task.id) ? { question: questions.get(task.id) } : {}),
+        })),
+      );
+    },
+  );
+}
+
+/**
+ * `send_subagent_instruction` — §12's "the foreground agent must be able to send instructions to a running
+ * subagent", as a tool.
+ *
+ * Without this the channel existed and only the *user* could drive it: the panel's instruct field went through
+ * `host.instruct`, and the agent that delegates had no way to answer a subagent's question. That made §12's
+ * clarification half useless — a subagent could ask, and only a person could reply.
+ *
+ * A failure is reported as a failure, never as a delivered instruction: `host.instruct` refuses when the task
+ * is not running or its runner opened no channel, and those refusals are the cases where the agent must know
+ * its text reached nobody.
+ */
+function sendInstructionTool(port: SubagentPort): AgentTool {
+  return defineTool(
+    {
+      name: "send_subagent_instruction",
+      description:
+        "Send an instruction to a subagent that is still running. Use this to answer a question it asked " +
+        "(see list_subagents), to correct a plan that is going wrong, or to add a requirement you forgot. " +
+        "The text is folded into the subagent's next turn. It is not delivered to a task that has finished or " +
+        "was cancelled — the error says which, and you must not assume it was received.",
+      // Not a read: it changes another run's next turn.
+      readOnly: false,
+      parameters: {
+        type: "object",
+        properties: {
+          task_id: { type: "string", description: "The id of the running subagent, as list_subagents reports it." },
+          instruction: {
+            type: "string",
+            description:
+              "What to tell it. One or two sentences, phrased as an instruction to the agent doing the work; " +
+              "if it asked a question, answer it directly.",
+          },
+        },
+        required: ["task_id", "instruction"],
+        description: "One instruction for one running subagent",
+      },
+    },
+    async (args) => {
+      const taskId = typeof args.task_id === "string" ? args.task_id.trim() : "";
+      const instruction = typeof args.instruction === "string" ? args.instruction.trim() : "";
+      if (taskId.length === 0) return failure("send_subagent_instruction needs a `task_id`.");
+      if (instruction.length === 0) {
+        // An empty instruction is not a no-op: a subagent waiting for an answer would receive nothing and keep
+        // waiting, which reads to it as silence.
+        return failure("send_subagent_instruction needs a non-empty `instruction`; nothing was delivered.");
+      }
+      const outcome = port.host.instruct(taskId, instruction);
+      if (!outcome.ok) {
+        return failure(`The instruction was not delivered: ${outcome.reason}`, { delivered: false, reason: outcome.reason });
+      }
+      const waiting = port.host.pendingQuestions().has(taskId);
+      return success(
+        waiting
+          ? `Delivered to "${taskId}", which was waiting for an answer and will resume with it.`
+          : `Delivered to "${taskId}", which will see it on its next turn.`,
+        { delivered: true, taskId },
+      );
     },
   );
 }
@@ -258,7 +343,7 @@ export function listSubagentsTool(port: SubagentPort): AgentTool {
  * repository could only guess, and §11's whole point is that integration is decided on evidence.
  */
 export function subagentTools(port: SubagentPort): readonly AgentTool[] {
-  const tools: AgentTool[] = [spawnSubagentTool(port), listSubagentsTool(port)];
+  const tools: AgentTool[] = [spawnSubagentTool(port), listSubagentsTool(port), sendInstructionTool(port)];
   if (port.integration !== undefined) {
     tools.push(reviewIntegrationTool({ ...port, facts: port.integration }));
   }
