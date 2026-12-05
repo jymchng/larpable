@@ -251,8 +251,10 @@ weaker setting than a header the page has to attach deliberately. So:
 
 **This is not configured yet.** Until it is, `/auth/providers` reports
 `"available": false` for Google, `/auth/google/start` answers `503 google_not_configured`, and
-the app must show the row disabled with the reason rather than sending people to an error page
-(the sidebar does exactly that when its `onSignIn` prop is absent).
+the app must show the row disabled with the reason rather than sending people to an error page.
+The sidebar does exactly that: `AppSidebar`'s `signInUnavailable` prop is the sentence to give
+it (see [the sidebar contract](#5-the-sidebar-contract) below), and without `onSignIn` at all it
+falls back to its own "not wired into this build" hint.
 
 1. **Google Cloud Console** → *APIs & Services* → *Credentials* → **Create credentials** →
    **OAuth client ID** → application type **Web application**.
@@ -313,7 +315,25 @@ preview deployment (a Netlify deploy preview, `localhost:5173`) means adding its
 and redeploying the service — a redirect to an origin that is not on the list is refused with
 `400 redirect_not_allowed`, which is the correct failure and not a bug.
 
-## 5. Planned providers
+## 5. The sidebar contract
+
+The sidebar is where a person starts signing in and where they see who they are, so the
+component's props are the integration point (`src/ui/app-sidebar.tsx`):
+
+| Prop | Type | What the shell passes |
+| --- | --- | --- |
+| `onSignIn` | `() => void` (optional) | `auth.signIn` — a full-page navigation to the service. The row is enabled only when this is present. |
+| `signInUnavailable` | `string \| null` (optional) | Why sign-in cannot start right now, in the user's words — derived from `/auth/providers` and the request's outcome. A non-empty string disables the row and becomes its hint. |
+| `account` | `{ name: string \| null; email: string; picture: string \| null } \| null` (optional) | `auth.user` while signed in, else `null`. This is the whole signed-in state as the row renders it: the short name (`Priya`, or the email's local part), the photo with fallback initials, `data-signed-in="true"`. |
+| `onSignOut` | `() => void` (optional) | `auth.signOut`. It draws the `sidebar-sign-out` control — the row's trailing slot expanded, its own row in the collapsed rail — so signing out is one press on a desktop and on a phone. |
+
+Both the signed-in and signed-out states keep the same `data-testid="sidebar-login"`, so a
+click-through does not have to know which state it is looking at; `data-signed-in="true"` is the
+distinguishing attribute. With none of these supplied the row is a disabled control that says
+sign-in is not wired into this build — never a dead-looking button, and never a lie about
+accounts not existing.
+
+## 6. Planned providers
 
 `services/auth/src/oauth.js` has a `PROVIDERS` descriptor table. Google is the only entry
 today; GitHub and a password ("basic") flow are planned. Everything provider-specific lives in
@@ -339,7 +359,7 @@ one-time hand-off — are shared and already tested (`services/auth/test/flow.te
 A password flow is a different shape (no redirect, no `state`; it needs its own rate limiting,
 a password hash, and a reset path) and is not started.
 
-## 6. Security decisions worth knowing
+## 7. Security decisions worth knowing
 
 - **Only verified email counts.** `PROVIDERS.google.identity()` returns
   `profile.email_verified === true` and nothing else; `"true"`, `1`, absent or null all fail
@@ -366,7 +386,7 @@ a password hash, and a reset path) and is not started.
 - **Sign-out is idempotent** and answers `204` even for an unknown token: telling a caller that
   a token was not valid is a way to test tokens.
 
-## 7. Known limitations
+## 8. Known limitations
 
 Honest list, as of 2026-12-05:
 
@@ -398,7 +418,7 @@ Honest list, as of 2026-12-05:
   [`security.md`](security.md)'s first known limitation and the reason a preview origin is
   planned.
 
-## 8. Running it locally
+## 9. Running it locally
 
 ```bash
 cd services/auth

@@ -29,8 +29,10 @@
  * `data-testid` (`sidebar-login`) across both so anything looking for the entry point finds it:
  *
  * - **Signed out** — a real, enabled button labelled "Login" when the shell supplies
- *   `onSignIn`; disabled with an honest hint when it does not (a build with no auth wired up
- *   says so rather than opening an error page).
+ *   `onSignIn`; disabled with an honest hint when it does not, or when the shell says why
+ *   sign-in cannot start right now (`signInUnavailable` — the service reported no usable
+ *   provider). A build with no auth wired up, or a deployment whose OAuth client is missing,
+ *   says so rather than opening an error page.
  * - **Signed in** — the same row becomes the account: the person's short name (or the
  *   email's local part), their photo as an avatar, `data-signed-in="true"`. Pressing it opens
  *   Settings, where the account lives; signing out is the separate `sidebar-sign-out` control
@@ -184,6 +186,14 @@ export interface AppSidebarProps {
    * instead of a button that leads nowhere.
    */
   onSignIn?: () => void;
+  /**
+   * Why sign-in cannot start *right now*, in the user's words — the account service reported no
+   * usable provider (`/auth/providers` → `available: false`), or it could not be reached. A
+   * non-empty string disables the row and becomes its hint, which is the difference between
+   * "the button is disabled" and "the button is disabled and here is who can fix it". Leave it
+   * absent and the row is enabled whenever `onSignIn` is.
+   */
+  signInUnavailable?: string | null;
   /** The signed-in person, or null/absent while signed out. */
   account?: SidebarAccount | null;
   /** Revoke the session. The `sidebar-sign-out` control is offered only when this is supplied. */
@@ -226,6 +236,7 @@ export function AppSidebar({
   helpUrl = null,
   onOpenPalette,
   onSignIn,
+  signInUnavailable = null,
   account = null,
   onSignOut,
   onDismiss,
@@ -367,15 +378,22 @@ export function AppSidebar({
             onClick={act(onOpenSettings)}
           />
           {account === null ? (
-            // Signed out. Enabled only when the shell can actually start a sign-in; a render
-            // with no `onSignIn` says so in the hint rather than opening a dead end.
+            // Signed out. Enabled only when the shell can actually start a sign-in *and* the
+            // service says a provider is usable; each refusal has its own true sentence rather
+            // than one vague "not available".
             <SidebarRow
               {...row}
               testId="sidebar-login"
               label="Login"
-              hint={onSignIn === undefined ? LOGIN_UNAVAILABLE_HINT : LOGIN_HINT}
+              hint={
+                signInUnavailable !== null && signInUnavailable !== ""
+                  ? signInUnavailable
+                  : onSignIn === undefined
+                    ? LOGIN_UNAVAILABLE_HINT
+                    : LOGIN_HINT
+              }
               icon={LogIn}
-              disabled={onSignIn === undefined}
+              disabled={onSignIn === undefined || (signInUnavailable !== null && signInUnavailable !== "")}
               onClick={onSignIn === undefined ? undefined : act(onSignIn)}
             />
           ) : (

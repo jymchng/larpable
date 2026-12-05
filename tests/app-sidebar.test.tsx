@@ -374,8 +374,22 @@ describe("AppSidebar", () => {
     expect(calls).toEqual(["sign-out"]);
   });
 
-  it("stays signed out — Login, not an account — when no account is passed", () => {
-    const root = mounted({ onSignIn: () => undefined });
+  it("disables Login with the shell's own reason when the service has no usable provider", () => {
+    const calls: string[] = [];
+    const reason = "Google sign-in is not configured on this deployment yet";
+    const root = mounted({ onSignIn: () => calls.push("sign-in"), signInUnavailable: reason });
+    const login = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
+    expect(login.disabled).toBe(true);
+    // The reason is the hint, not the generic "not wired into this build" sentence.
+    expect(login.title).toBe(reason);
+    act(() => login.click());
+    expect(calls).toEqual([]);
+    // An empty string means "nothing wrong", not "disabled with no explanation".
+    const empty = mounted({ onSignIn: () => calls.push("sign-in"), signInUnavailable: "" });
+    expect(empty.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!.disabled).toBe(false);
+  });
+
+  it("stays signed out — Login, not an account — when no account is passed", () => {    const root = mounted({ onSignIn: () => undefined });
     const row = root.querySelector<HTMLButtonElement>('[data-testid="sidebar-login"]')!;
     expect(row.getAttribute("data-signed-in")).toBeNull();
     expect(row.textContent).toBe("Login");
