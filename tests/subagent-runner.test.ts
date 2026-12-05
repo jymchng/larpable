@@ -78,18 +78,21 @@ async function environment(tree: Record<string, string> = {}): Promise<FakeEnvir
 /** A provider that runs `onGenerate` for each request, so a test can script or drive the loop by hand. */
 function scriptedProvider(
   turns: { text?: string; toolCalls?: { id?: string; name: string; arguments?: Record<string, unknown> }[] }[],
-): LLMProvider & { requests: number } {
+): LLMProvider & { requests: number; seen: ConversationMessage[][] } {
   let index = 0;
   const provider = {
     id: "scripted",
     model: "scripted",
     requests: 0,
+    /** The messages each request carried, so a test can assert what the *model* was told, not just that it ran. */
+    seen: [] as ConversationMessage[][],
     async generate(
-      _messages: readonly ConversationMessage[],
+      messages: readonly ConversationMessage[],
       _tools: readonly ToolDefinition[],
       options: GenerateOptions = {},
     ): Promise<LLMResponse> {
       provider.requests += 1;
+      provider.seen.push([...messages]);
       const turn = turns[Math.min(index, turns.length - 1)];
       index += 1;
       if (options.signal?.aborted === true) throw new Error("aborted");
@@ -193,6 +196,72 @@ describe("createLoopSubagentRunner: event mapping (§12)", () => {
       openInstructions: () => ({ drain: () => [] }),
     });
     expect(provider.requests[0]!.tools.map((tool) => tool.name)).not.toContain("ask_foreground");
+  });
+
+  it("carries a real ask_foreground call through the loop and feeds the answer back (§12)", async () => {
+    /**
+     * The round trip, driven through the **real runner** rather than a hand-written one.
+     *
+     * The other tests in this file check the *gate* (is the tool offered?) and `subagent-clarification` checks
+     * the host's waiting machinery. Neither proves the two are joined: that a model calling `ask_foreground`
+     * actually parks the run, that the answer arrives as the tool's result, and that the loop carries on from
+     * there. This does, with a scripted provider standing in for the model — the strongest check available
+     * while the OpenRouter key is exhausted.
+     */
+    const env = await environment({ "src/App.tsx": "x" });
+    const provider = scriptedProvider([
+      {
+        text: "I need to know which heading.",
+        toolCalls: [{ name: "ask_foreground", arguments: { question: "H1 or H2?" } }],
+      },
+      { text: "Answer received; I will use H2." },
+    ]);
+
+    let announced = 0;
+    let sawQuestionWhileWaiting: string | null = null;
+    const inbox: InstructionInbox = {
+      drain: () => [],
+      // The host's real implementation waits; here the answer is supplied immediately, which is the only
+      // difference from a live session and does not weaken the join: the runner has no idea which it is.
+      ask: async (question) => {
+        expect(question).toBe("H1 or H2?");
+        return "Use H2.";
+      },
+      announceQuestion: () => {
+        announced += 1;
+        sawQuestionWhileWaiting = "H1 or H2?";
+        return () => undefined;
+      },
+    };
+
+    const runner = createLoopSubagentRunner({ provider, environment: env, root: WORKSPACE, git: fakeGit({}) });
+    const { reports, report } = recorder();
+    const outcome = await runner.run({
+      task: task(),
+      worktree: null,
+      signal: new AbortController().signal,
+      report,
+      openInstructions: () => inbox,
+    });
+
+    // The question reached the parent as activity *before* the wait, so a panel shows it while blocking.
+    expect(announced).toBe(1);
+    expect(sawQuestionWhileWaiting).toBe("H1 or H2?");
+    expect(reports.some((entry) => entry.kind === "message" && entry.text.includes("asks: H1 or H2?"))).toBe(true);
+
+    // The loop continued for a second turn — and the answer is what the model was *given* there.
+    //
+    // This assertion is the whole test. An earlier version checked `outcome.summary` contained "H2", which was
+    // satisfied by the second turn's own scripted text: it passed even with the tool discarding the answer
+    // entirely (caught by mutation). Reading the tool-result message is the only way to prove the answer
+    // travelled from the inbox, through the tool, into the conversation the model saw.
+    expect(provider.requests).toBe(2);
+    const second = provider.seen[1]!;
+    const answer = second.find((message) => message.role === "tool" && message.name === "ask_foreground");
+    expect(answer).toBeDefined();
+    expect(answer?.role === "tool" ? answer.content : "").toContain("Use H2.");
+    expect(answer?.role === "tool" ? answer.isError : true).toBe(false);
+    expect(outcome.summary).toContain("H2");
   });
 
   it("summarises a call by its most identifying argument, and refuses to echo broken JSON", () => {
